@@ -11,8 +11,8 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > se guarda, con galería, búsqueda, etiquetas, favoritos y reconocimiento de
 > texto (HU-23, HU-25, HU-26). Y ya graba la pantalla a MP4, con pausa y
 > reanudación (HU-08), y captura páginas enteras recorriéndolas (HU-04). Exporta
-> a PNG, JPEG, BMP, WebP y PDF de varias páginas (HU-29). Todo lo demás está en
-> [`plan_snat.md`](plan_snat.md).
+> a PNG, JPEG, BMP, WebP y PDF de varias páginas (HU-29), y sabe tapar lo que no
+> debe salir (HU-17). Todo lo demás está en [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 
@@ -139,6 +139,24 @@ variante manual de HU-05, donde desplazas tú y Snat solo une.
 
 Los detalles y los tres afinados que hicieron falta están en
 [`docs/adr/0005`](docs/adr/0005-captura-con-desplazamiento.md).
+
+## Tapar lo que no debe salir
+
+El editor trae tres herramientas para ocultar: **difuminar**, **pixelar** y
+**tapar**. No son la misma cosa con distinto aspecto, y la diferencia importa:
+
+- **Tapar** sustituye la zona por un bloque de color. Es la **única que
+  garantiza** que lo de debajo no se puede recuperar, porque esos píxeles dejan
+  de existir en la imagen exportada.
+- **Difuminar** y **pixelar** transforman los píxeles en vez de sustituirlos.
+  Con intensidad baja, y sobre todo con pixelado sobre texto corto —un PIN, un
+  nombre—, hay ataques publicados que recuperan el original probando candidatos
+  hasta dar con el que produce el mismo resultado.
+
+Por eso son tipos distintos y no una opción, y por eso la barra lo advierte
+mientras están activas en vez de dejarlo a la intuición.
+
+Ninguna de las tres toca el archivo original: protegen la copia que exportas.
 
 ## Formatos de salida
 

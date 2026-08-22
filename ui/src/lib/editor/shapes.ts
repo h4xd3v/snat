@@ -10,7 +10,7 @@
 
 import Konva from 'konva'
 
-import { anchorOf, type Annotation } from './model'
+import { anchorOf, type Annotation, type Mask } from './model'
 
 /** Nombre con el que se marcan los nodos de anotación dentro del lienzo. */
 export const NODE_NAME = 'annotation'
@@ -32,8 +32,93 @@ const FONT = 'Inter, system-ui, sans-serif'
  * Las coordenadas son las de la imagen capturada: el escenario ya lleva
  * aplicado el factor de ajuste a la ventana, así que aquí no hay que escalar
  * nada.
+ *
+ * `backdrop` es la captura de fondo. Solo la necesitan las ocultaciones de
+ * HU-17: difuminar exige tener los píxeles que hay debajo, y un rectángulo o
+ * una flecha no.
  */
-export function toNode(annotation: Annotation): Konva.Shape {
+export function toNode(annotation: Annotation, backdrop?: HTMLImageElement): Konva.Shape {
+  if (annotation.kind === 'blur' || annotation.kind === 'pixelate') {
+    return maskNode(annotation, backdrop)
+  }
+  if (annotation.kind === 'redact') {
+    const { box } = annotation
+    return new Konva.Rect({
+      id: annotation.id,
+      name: NODE_NAME,
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      // Sin trazo y con relleno opaco: lo que se busca es que no se vea nada,
+      // no señalar la zona.
+      fill: annotation.style.color,
+    })
+  }
+
+  return drawnNode(annotation)
+}
+
+/**
+ * Recorta la captura de fondo y le aplica el filtro que toque.
+ *
+ * El nodo es la propia imagen de fondo recortada a la caja, no una figura
+ * encima: así el filtro trabaja sobre los píxeles reales y lo que se ve es lo
+ * que acabará en el archivo.
+ *
+ * Sin `backdrop` —la imagen aún no cargó— se cae a un bloque sólido. Es más
+ * seguro que dejar la zona transparente y que el usuario crea que ya está tapada.
+ */
+function maskNode(annotation: Mask, backdrop?: HTMLImageElement): Konva.Shape {
+  const { box } = annotation
+  const placement = {
+    id: annotation.id,
+    name: NODE_NAME,
+    x: box.x,
+    y: box.y,
+    width: box.width,
+    height: box.height,
+  };
+
+  if (backdrop === undefined) {
+    return new Konva.Rect({ ...placement, fill: '#0D1B2A' })
+  }
+
+  const node = new Konva.Image({
+    ...placement,
+    image: backdrop,
+    crop: { x: box.x, y: box.y, width: box.width, height: box.height },
+  })
+
+  applyMaskFilter(node, annotation)
+  return node
+}
+
+/**
+ * Aplica el filtro de una ocultación y deja el nodo listo para dibujarse.
+ *
+ * Konva solo pasa filtros sobre nodos cacheados, así que hay que rehacer la
+ * caché cada vez que cambia la zona o la intensidad.
+ */
+export function applyMaskFilter(node: Konva.Image, annotation: Mask) {
+  const strength = Math.max(1, annotation.style.maskStrength)
+
+  if (annotation.kind === 'pixelate') {
+    node.filters([Konva.Filters.Pixelate])
+    node.pixelSize(strength)
+  } else {
+    node.filters([Konva.Filters.Blur])
+    node.blurRadius(strength)
+  }
+
+  // Una caja de menos de un píxel no se puede cachear y Konva avisa por consola.
+  if (node.width() >= 1 && node.height() >= 1) {
+    node.cache()
+  }
+}
+
+/** Construye el nodo de una anotación de trazo: flechas, cajas y texto. */
+function drawnNode(annotation: Annotation): Konva.Shape {
   const { color, strokeWidth, fill, fontSize } = annotation.style
   const common = {
     id: annotation.id,
@@ -86,6 +171,12 @@ export function toNode(annotation: Annotation): Konva.Shape {
       })
     }
 
+    case 'blur':
+    case 'pixelate':
+    case 'redact':
+      // Los trata `toNode` antes de llegar aquí; el compilador necesita la rama.
+      throw new Error('una ocultación no se dibuja como trazo')
+
     case 'text':
       return new Konva.Text({
         id: annotation.id,
@@ -119,5 +210,5 @@ function pointsOf(segment: { from: { x: number; y: number }; to: { x: number; y:
  * estirándolo, para que el cuerpo de la letra sea un número redondo.
  */
 export function isResizable(annotation: Annotation): boolean {
-  return annotation.kind === 'rect' || annotation.kind === 'ellipse'
+  return annotation.kind !== 'arrow' && annotation.kind !== 'line' && annotation.kind !== 'text'
 }

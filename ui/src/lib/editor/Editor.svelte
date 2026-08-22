@@ -15,7 +15,7 @@
   import { assetUrl, exportEdited, type ExportTargets } from '../ipc'
   import { toAppError, type AppError, type CaptureOutcome } from '../types'
   import * as model from './model'
-  import { isResizable, toNode } from './shapes'
+  import { applyMaskFilter, isResizable, toNode } from './shapes'
   import Toolbar from './Toolbar.svelte'
 
   interface Props {
@@ -186,7 +186,10 @@
       if (point === null) return
 
       draftNode?.destroy()
-      draftNode = toNode(model.createAnnotation(tool, style, drawingFrom, point, 'draft'))
+      draftNode = toNode(
+        model.createAnnotation(tool, style, drawingFrom, point, 'draft'),
+        picture ?? undefined,
+      )
       draftNode.listening(false)
       uiLayer?.add(draftNode)
       uiLayer?.batchDraw()
@@ -250,13 +253,20 @@
     shapeLayer.destroyChildren()
 
     for (const annotation of doc.annotations) {
-      const node = toNode(annotation)
+      const node = toNode(annotation, picture ?? undefined)
       node.draggable(tool === 'select')
 
       node.on('click tap', () => {
         if (tool === 'select') selectedId = annotation.id
       })
       node.on('dragend transformend', () => absorb(annotation, node))
+
+      // Una ocultación enseña los píxeles de debajo, así que al arrastrarla hay
+      // que volver a recortar en cada paso. Sin esto, la zona difuminada
+      // viajaría con el ratón en vez de revelar lo que va tapando.
+      if (model.isMask(annotation) && node instanceof Konva.Image) {
+        node.on('dragmove transform', () => recrop(annotation, node))
+      }
 
       shapeLayer.add(node)
     }
@@ -270,6 +280,15 @@
 
     shapeLayer.batchDraw()
     uiLayer?.batchDraw()
+  }
+
+  /** Vuelve a recortar y filtrar una ocultación que se está moviendo. */
+  function recrop(annotation: model.Mask, node: Konva.Image) {
+    const width = Math.max(1, node.width() * node.scaleX())
+    const height = Math.max(1, node.height() * node.scaleY())
+
+    node.crop({ x: node.x(), y: node.y(), width, height })
+    applyMaskFilter(node, annotation)
   }
 
   /** Traslada al modelo lo que el usuario le hizo al nodo arrastrándolo. */
@@ -390,6 +409,9 @@
     r: 'rect',
     e: 'ellipse',
     t: 'text',
+    b: 'blur',
+    p: 'pixelate',
+    x: 'redact',
   }
 </script>
 

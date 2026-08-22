@@ -11,6 +11,8 @@ import {
   defaultStyle,
   emptyDoc,
   find,
+  isIrreversible,
+  isMask,
   isSubstantial,
   nextId,
   noTransform,
@@ -331,5 +333,68 @@ describe('transformFromNode', () => {
     const moved = applyTransform(arrow, transformFromNode(arrow, { x: 7, y: -3, scaleX: 1, scaleY: 1 }))
 
     expect(moved).toMatchObject({ from: { x: 17, y: 7 }, to: { x: 97, y: 37 } })
+  })
+})
+
+describe('ocultaciones (HU-17)', () => {
+  const boxes = ['blur', 'pixelate', 'redact'] as const
+
+  it.each(boxes)('%s se crea con la caja del arrastre', (kind) => {
+    const mask = createAnnotation(kind, style, { x: 30, y: 30 }, { x: 10, y: 10 }, '1')
+    expect(mask).toMatchObject({ kind, box: { x: 10, y: 10, width: 20, height: 20 } })
+  })
+
+  it.each(boxes)('%s cuenta como ocultación', (kind) => {
+    expect(isMask(createAnnotation(kind, style, { x: 0, y: 0 }, { x: 9, y: 9 }, '1'))).toBe(true)
+  })
+
+  it('un rectángulo normal no es una ocultación', () => {
+    const rect = createAnnotation('rect', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '1')
+    expect(isMask(rect)).toBe(false)
+  })
+
+  it('solo tapar garantiza que no se recupere lo de debajo', () => {
+    // Es la distinción que la interfaz advierte; si esto cambia, el aviso miente.
+    const of = (kind: 'blur' | 'pixelate' | 'redact') =>
+      isIrreversible(createAnnotation(kind, style, { x: 0, y: 0 }, { x: 9, y: 9 }, '1'))
+
+    expect(of('redact')).toBe(true)
+    expect(of('blur')).toBe(false)
+    expect(of('pixelate')).toBe(false)
+  })
+
+  it.each(boxes)('%s de un solo clic se descarta', (kind) => {
+    const dot = createAnnotation(kind, style, { x: 5, y: 5 }, { x: 5, y: 5 }, '1')
+    expect(isSubstantial(dot)).toBe(false)
+  })
+
+  it.each(boxes)('%s con superficie se conserva', (kind) => {
+    const mask = createAnnotation(kind, style, { x: 0, y: 0 }, { x: 40, y: 20 }, '1')
+    expect(isSubstantial(mask)).toBe(true)
+  })
+
+  it.each(boxes)('%s se mueve como cualquier caja', (kind) => {
+    const mask = createAnnotation(kind, style, { x: 0, y: 0 }, { x: 40, y: 20 }, '1')
+    const moved = applyTransform(mask, { dx: 10, dy: -5, scaleX: 1, scaleY: 1 })
+
+    expect(moved).toMatchObject({ box: { x: 10, y: -5, width: 40, height: 20 } })
+  })
+
+  it.each(boxes)('%s vuelve entera de su nodo en reposo', (kind) => {
+    const mask = createAnnotation(kind, style, { x: 12, y: 8 }, { x: 60, y: 40 }, '1')
+    const transform = transformFromNode(mask, restingPlacement(mask))
+
+    expect(applyTransform(mask, transform)).toEqual(mask)
+  })
+
+  it('la intensidad viaja en el estilo, como el color', () => {
+    const strong = { ...style, maskStrength: 28 }
+    const mask = createAnnotation('blur', strong, { x: 0, y: 0 }, { x: 40, y: 20 }, '1')
+
+    expect(mask.style.maskStrength).toBe(28)
+  })
+
+  it('el estilo por defecto trae una intensidad utilizable', () => {
+    expect(defaultStyle().maskStrength).toBeGreaterThan(0)
   })
 })

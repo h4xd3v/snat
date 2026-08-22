@@ -28,7 +28,16 @@ export interface Box {
 }
 
 /** Herramienta activa en la barra. `select` no crea nada, solo elige. */
-export type Tool = 'select' | 'arrow' | 'line' | 'rect' | 'ellipse' | 'text'
+export type Tool =
+  | 'select'
+  | 'arrow'
+  | 'line'
+  | 'rect'
+  | 'ellipse'
+  | 'text'
+  | 'blur'
+  | 'pixelate'
+  | 'redact'
 
 /** Tipos de anotación que se pueden dibujar. Es {@link Tool} sin `select`. */
 export type AnnotationKind = Exclude<Tool, 'select'>
@@ -46,6 +55,13 @@ export interface Style {
   fill: string | null
   /** Cuerpo de la tipografía, en píxeles de la imagen. */
   fontSize: number
+  /**
+   * Intensidad de la ocultación (HU-17): radio del difuminado o lado del
+   * bloque de pixelado, en píxeles de la imagen.
+   *
+   * Cuanto más alta, menos queda de lo que había debajo. Ver [`Mask`].
+   */
+  maskStrength: number
 }
 
 interface Common {
@@ -66,6 +82,29 @@ export interface Shape extends Common {
   box: Box
 }
 
+/**
+ * Anotación que tapa lo que hay debajo (HU-17).
+ *
+ * # Cuál de las tres usar
+ *
+ * `redact` sustituye la zona por un bloque de color y es la **única que
+ * garantiza** que lo tapado no se puede recuperar: los píxeles originales
+ * dejan de existir en la imagen exportada.
+ *
+ * `blur` y `pixelate` transforman los píxeles en vez de sustituirlos. Con
+ * intensidad baja, y sobre todo con pixelado sobre texto corto —un número de
+ * cuatro cifras, un nombre—, existen ataques publicados que recuperan el
+ * original probando candidatos hasta dar con el que produce el mismo resultado.
+ * Sirven para quitar ruido de una captura, no para proteger un secreto.
+ *
+ * Esa diferencia es la razón de que sean tipos distintos y no una opción, y de
+ * que la interfaz lo advierta en vez de dejarlo a la intuición.
+ */
+export interface Mask extends Common {
+  kind: 'blur' | 'pixelate' | 'redact'
+  box: Box
+}
+
 /** Anotación de texto, anclada por su esquina superior izquierda. */
 export interface TextNote extends Common {
   kind: 'text'
@@ -74,7 +113,7 @@ export interface TextNote extends Common {
 }
 
 /** Cualquier anotación del documento. */
-export type Annotation = Segment | Shape | TextNote
+export type Annotation = Segment | Shape | Mask | TextNote
 
 /** El documento: las anotaciones en orden, de la más al fondo a la más al frente. */
 export interface Doc {
@@ -88,7 +127,7 @@ export function emptyDoc(): Doc {
 
 /** Estilo inicial: rojo de marca, trazo visible sobre capturas de interfaz. */
 export function defaultStyle(): Style {
-  return { color: '#E63946', strokeWidth: 4, fill: null, fontSize: 24 }
+  return { color: '#E63946', strokeWidth: 4, fill: null, fontSize: 24, maskStrength: 14 }
 }
 
 /**
@@ -142,6 +181,9 @@ export function createAnnotation(
       return { id, kind, style, from, to }
     case 'rect':
     case 'ellipse':
+    case 'blur':
+    case 'pixelate':
+    case 'redact':
       return { id, kind, style, box: boxFrom(from, to) }
     case 'text':
       return { id, kind, style, at: from, text: '' }
@@ -167,6 +209,9 @@ export function isSubstantial(annotation: Annotation): boolean {
     }
     case 'rect':
     case 'ellipse':
+    case 'blur':
+    case 'pixelate':
+    case 'redact':
       return annotation.box.width >= MINIMUM && annotation.box.height >= MINIMUM
     case 'text':
       return annotation.text.trim().length > 0
@@ -196,6 +241,24 @@ export function replace(doc: Doc, annotation: Annotation): Doc {
       current.id === annotation.id ? annotation : current,
     ),
   }
+}
+
+/** `true` si la anotación tapa lo que hay debajo (HU-17). */
+export function isMask(annotation: Annotation): annotation is Mask {
+  return (
+    annotation.kind === 'blur' ||
+    annotation.kind === 'pixelate' ||
+    annotation.kind === 'redact'
+  )
+}
+
+/**
+ * `true` si la ocultación garantiza que lo tapado no se puede recuperar.
+ *
+ * Solo la redacción sólida lo garantiza; ver [`Mask`].
+ */
+export function isIrreversible(annotation: Annotation): boolean {
+  return annotation.kind === 'redact'
 }
 
 /** Busca una anotación por identificador. */
@@ -255,7 +318,10 @@ export function applyTransform(annotation: Annotation, transform: Transform): An
       }
     }
     case 'rect':
-    case 'ellipse': {
+    case 'ellipse':
+    case 'blur':
+    case 'pixelate':
+    case 'redact': {
       const { box } = annotation
       return {
         ...annotation,
@@ -298,6 +364,9 @@ export function anchorOf(annotation: Annotation): Point {
     case 'line':
       return { x: 0, y: 0 }
     case 'rect':
+    case 'blur':
+    case 'pixelate':
+    case 'redact':
       return { x: annotation.box.x, y: annotation.box.y }
     case 'ellipse':
       return {

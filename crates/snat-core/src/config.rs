@@ -247,7 +247,11 @@ impl Config {
             Err(source) => return Err(CoreError::io(path, source)),
         };
 
-        let config: Self = serde_json::from_str(&raw)
+        // En Windows, el Bloc de notas y PowerShell escriben UTF-8 con marca de
+        // orden de bytes, y `serde_json` la rechaza en la primera columna. Sin
+        // quitarla, un usuario que abriera su configuración para cambiar una
+        // línea perdería todos sus ajustes sin enterarse.
+        let config: Self = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
             .map_err(|source| CoreError::Parse { path: path.to_path_buf(), source })?;
         config.validate()?;
         Ok(config)
@@ -411,6 +415,31 @@ mod tests {
 
         let err = Config::load_from(&path).unwrap_err();
         assert!(matches!(err, CoreError::Parse { .. }));
+    }
+
+    #[test]
+    fn a_file_with_a_byte_order_mark_still_loads() {
+        // Es lo que deja el Bloc de notas de Windows al guardar en UTF-8.
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+
+        let json = serde_json::to_string_pretty(&Config::with_defaults()).unwrap();
+        std::fs::write(&path, format!("\u{feff}{json}")).unwrap();
+
+        assert_eq!(Config::load_from(&path).unwrap(), Config::with_defaults());
+    }
+
+    #[test]
+    fn a_file_with_a_byte_order_mark_keeps_its_values() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+
+        let mut original = Config::with_defaults();
+        original.capture.delay_seconds = 7;
+        let json = serde_json::to_string_pretty(&original).unwrap();
+        std::fs::write(&path, format!("\u{feff}{json}")).unwrap();
+
+        assert_eq!(Config::load_from(&path).unwrap().capture.delay_seconds, 7);
     }
 
     #[test]

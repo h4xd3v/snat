@@ -51,6 +51,39 @@
     { id: 'text', label: 'Texto', hint: 'Escribir una nota (T)', glyph: 'T' },
   ]
 
+  /**
+   * Herramientas para tapar (HU-17), separadas de las de dibujar.
+   *
+   * La redacción va la última y es la que la interfaz recomienda: es la única
+   * que garantiza que lo tapado no se puede recuperar. Ver `Mask` en el modelo.
+   */
+  const MASKS: { id: Tool; label: string; hint: string; glyph: string }[] = [
+    {
+      id: 'blur',
+      label: 'Difuminar',
+      hint: 'Emborrona la zona (B). No garantiza que no se pueda recuperar',
+      glyph: '◍',
+    },
+    {
+      id: 'pixelate',
+      label: 'Pixelar',
+      hint: 'Cuadricula la zona (P). No garantiza que no se pueda recuperar',
+      glyph: '▩',
+    },
+    {
+      id: 'redact',
+      label: 'Tapar',
+      hint: 'Sustituye la zona por un bloque (X). La única opción segura',
+      glyph: '█',
+    },
+  ]
+
+  /** Intensidades de ocultación, en píxeles. */
+  const STRENGTHS = [6, 14, 28]
+
+  const masking = $derived(tool === 'blur' || tool === 'pixelate' || tool === 'redact')
+  const reversible = $derived(tool === 'blur' || tool === 'pixelate')
+
   /** Paleta de la guía de estilo, más los colores que se leen sobre cualquier fondo. */
   const COLORS = ['#E63946', '#F1FAEE', '#0D1B2A', '#F4A261', '#2A9D8F', '#457B9D']
 
@@ -61,6 +94,22 @@
 <div class="toolbar">
   <div class="group" role="group" aria-label="Herramientas">
     {#each TOOLS as item (item.id)}
+      <button
+        type="button"
+        class="tool"
+        class:active={tool === item.id}
+        title={item.hint}
+        aria-label={item.label}
+        aria-pressed={tool === item.id}
+        onclick={() => ontool(item.id)}
+      >
+        <span aria-hidden="true">{item.glyph}</span>
+      </button>
+    {/each}
+  </div>
+
+  <div class="group" role="group" aria-label="Ocultar">
+    {#each MASKS as item (item.id)}
       <button
         type="button"
         class="tool"
@@ -89,6 +138,24 @@
       ></button>
     {/each}
   </div>
+
+  {#if masking && tool !== 'redact'}
+    <div class="group" role="group" aria-label="Intensidad">
+      {#each STRENGTHS as amount (amount)}
+        <button
+          type="button"
+          class="width"
+          class:active={style.maskStrength === amount}
+          title="Intensidad {amount}"
+          aria-label="Intensidad {amount}"
+          aria-pressed={style.maskStrength === amount}
+          onclick={() => onstyle({ ...style, maskStrength: amount })}
+        >
+          <span class="bar" style="height: {Math.min(amount / 2, 14)}px"></span>
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="group" role="group" aria-label="Grosor">
     {#each WIDTHS as width (width)}
@@ -132,6 +199,14 @@
       Borrar
     </button>
   </div>
+
+  {#if reversible}
+    <p class="warning" role="status">
+      Difuminar y pixelar transforman los píxeles, no los borran: sobre textos
+      cortos se han publicado ataques que recuperan el original. Para un secreto
+      de verdad, usa <strong>Tapar</strong>.
+    </p>
+  {/if}
 
   <div class="group end" role="group" aria-label="Salida">
     <button type="button" class="ghost" onclick={onclose} title="Volver sin exportar (Esc)">
@@ -244,6 +319,17 @@
     background: color-mix(in srgb, var(--snat-red) 18%, transparent);
     border-color: var(--snat-red);
     color: var(--text-primary);
+  }
+
+  .warning {
+    flex-basis: 100%;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    background: color-mix(in srgb, var(--snat-red) 10%, transparent);
+    border-left: 3px solid var(--snat-red);
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
   }
 
   .fill {
