@@ -11,6 +11,7 @@
   import MonitorMap from './lib/MonitorMap.svelte'
   import Presets from './lib/Presets.svelte'
   import Recorder from './lib/Recorder.svelte'
+  import ScrollingCapture from './lib/ScrollingCapture.svelte'
   import Preview from './lib/Preview.svelte'
   import Settings from './lib/Settings.svelte'
   import {
@@ -231,6 +232,14 @@
             Todos los monitores
           </button>
         {/if}
+
+        <ScrollingCapture
+          oncapture={(result) => {
+            outcome = result
+            editing = config?.output.openEditor ?? false
+          }}
+          onerror={(failure) => (error = failure)}
+        />
       </div>
 
       {#if config && config.capture.delaySeconds > 0}

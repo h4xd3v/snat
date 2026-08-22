@@ -92,6 +92,16 @@ export function finishWindowCapture(windowId: number): Promise<CaptureOutcome> {
   return call<CaptureOutcome>('finish_window_capture', { windowId })
 }
 
+/**
+ * Captura una ventana entera recorriéndola de arriba abajo (HU-04).
+ *
+ * Tarda segundos: manda la rueda del ratón a la ventana, espera a que repinte
+ * y va uniendo lo capturado.
+ */
+export function captureScrolling(windowId: number): Promise<CaptureOutcome | null> {
+  return call<CaptureOutcome | null>('capture_scrolling', { windowId })
+}
+
 /** Cierra el overlay sin capturar. */
 export function cancelOverlay(): Promise<void> {
   return call<void>('cancel_overlay')

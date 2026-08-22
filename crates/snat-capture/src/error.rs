@@ -56,6 +56,13 @@ pub enum CaptureError {
         region: Rect,
     },
 
+    /// Las capturas no se pudieron coser en una sola imagen (HU-04, HU-05).
+    #[error("no se pudieron unir las capturas: {reason}")]
+    Stitch {
+        /// Qué impidió el cosido.
+        reason: String,
+    },
+
     /// Se pidió una región vacía.
     #[error("la región seleccionada no tiene superficie")]
     EmptyRegion,

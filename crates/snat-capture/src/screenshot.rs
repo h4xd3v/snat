@@ -33,6 +33,8 @@ pub enum CaptureSource {
     },
     /// Una captura que pasó por el editor y trae anotaciones (HU-15).
     Edited,
+    /// Varias capturas cosidas siguiendo el desplazamiento (HU-04, HU-05).
+    Scrolling,
 }
 
 impl CaptureSource {
@@ -45,6 +47,7 @@ impl CaptureSource {
             Self::Region => "Región",
             Self::Window { app, .. } => app,
             Self::Edited => "Edición",
+            Self::Scrolling => "Página",
         }
     }
 }

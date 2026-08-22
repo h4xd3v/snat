@@ -10,7 +10,8 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > texto, con deshacer y rehacer (HU-15). Y la biblioteca indexa cada captura que
 > se guarda, con galería, búsqueda, etiquetas, favoritos y reconocimiento de
 > texto (HU-23, HU-25, HU-26). Y ya graba la pantalla a MP4, con pausa y
-> reanudación (HU-08). Todo lo demás está en [`plan_snat.md`](plan_snat.md).
+> reanudación (HU-08), y captura páginas enteras recorriéndolas (HU-04). Todo lo
+> demás está en [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 
@@ -121,3 +122,19 @@ conexión y sin FFmpeg no hay grabación, y la interfaz lo avisa antes de empeza
 
 El porqué de todo esto está en
 [`docs/adr/0004`](docs/adr/0004-grabacion-de-pantalla.md).
+
+## Página completa
+
+«Página completa…» recorre una ventana mandándole la rueda del ratón y une los
+fotogramas en una sola imagen. Detecta sola qué parte de la ventana se desplaza,
+así que el resultado es el contenido y no cincuenta copias de la barra de
+herramientas.
+
+Funciona con el Explorador y con las aplicaciones de desplazamiento clásico.
+**No funciona con los navegadores basados en Chromium**, que componen todo en
+una sola ventana y no atienden la rueda sintética; ahí se obtiene solo lo
+visible. El motor de cosido, que es la parte difícil, ya está listo para la
+variante manual de HU-05, donde desplazas tú y Snat solo une.
+
+Los detalles y los tres afinados que hicieron falta están en
+[`docs/adr/0005`](docs/adr/0005-captura-con-desplazamiento.md).

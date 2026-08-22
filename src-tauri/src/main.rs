@@ -74,6 +74,7 @@ fn main() {
             commands::start_window_capture,
             commands::finish_region_capture,
             commands::finish_window_capture,
+            commands::capture_scrolling,
             commands::cancel_overlay,
             commands::cancel_countdown,
             commands::run_capture,

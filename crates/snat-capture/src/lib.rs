@@ -30,6 +30,8 @@ pub mod cursor;
 pub mod error;
 pub mod monitor;
 pub mod screenshot;
+pub mod scroll;
+pub mod stitch;
 pub mod window;
 
 pub use capture::{
@@ -40,4 +42,6 @@ pub use cursor::{CursorImage, capture_cursor};
 pub use error::{CaptureError, Result};
 pub use monitor::{MonitorInfo, list_monitors, primary_monitor, virtual_desktop_bounds};
 pub use screenshot::{CaptureSource, Screenshot};
+pub use scroll::{ScrollOptions, capture_scrolling};
+pub use stitch::{Fingerprint, detect_scroll, stitch};
 pub use window::{WindowInfo, capture_window, list_windows, window_at};

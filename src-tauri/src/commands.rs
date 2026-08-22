@@ -444,6 +444,33 @@ pub fn reveal_in_explorer(path: PathBuf, app: AppHandle) -> Result<()> {
     })
 }
 
+/// Captura una ventana entera recorriéndola de arriba abajo (HU-04).
+///
+/// Devuelve `None` si el usuario canceló durante la cuenta regresiva.
+///
+/// # Errors
+///
+/// Falla si la ventana ya no existe o si los fotogramas no se pueden unir,
+/// cosa que ocurre cuando el contenido salta mientras se captura.
+#[tauri::command]
+pub async fn capture_scrolling(window_id: u32, app: AppHandle) -> Result<Option<CaptureOutcome>> {
+    let config = app.state::<AppState>().config();
+    let delivery = Delivery::from_config(&config);
+
+    // Snat no debe salir en la captura, y recorrer la página lleva segundos.
+    let indexer = app.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let page =
+            snat_capture::capture_scrolling(window_id, &snat_capture::ScrollOptions::default())?;
+        flow::deliver_and_index(&indexer, &page, &config, delivery)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    Ok(Some(outcome))
+}
+
 // --- Grabación de vídeo (HU-08) ---
 
 /// Lo que la interfaz necesita saber de la grabación en curso.
