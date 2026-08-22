@@ -201,6 +201,20 @@ export function revealInExplorer(path: string): Promise<void> {
   return call<void>('reveal_in_explorer', { path })
 }
 
+/**
+ * Extrae el texto de una captura y lo guarda en su ficha (HU-23).
+ *
+ * @returns el texto reconocido, que puede ser vacío si no había nada legible.
+ */
+export function recognizeText(id: number): Promise<string> {
+  return call<string>('recognize_text', { id })
+}
+
+/** `true` si Windows tiene instalado algún idioma de reconocimiento. */
+export function ocrAvailable(): Promise<boolean> {
+  return call<boolean>('ocr_available')
+}
+
 /** Abre un archivo con la aplicación predeterminada del sistema. */
 export function openPath(path: string): Promise<void> {
   return call<void>('open_path', { path })

@@ -15,6 +15,7 @@ tauri-build = { version = "2.6.3", features = [] }
 snat-capture.workspace = true
 snat-core.workspace = true
 snat-library.workspace = true
+snat-ocr.workspace = true
 
 chrono.workspace = true
 serde.workspace = true

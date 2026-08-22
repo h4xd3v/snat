@@ -1,0 +1,25 @@
+[package]
+name = "snat-ocr"
+description = "Reconocimiento de texto de Snat sobre Windows.Media.Ocr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+image.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+windows.workspace = true
+windows-future.workspace = true
+
+[dev-dependencies]
+# Solo para la prueba de extremo a extremo: reconocer texto de la pantalla real
+# es la única forma de comprobar la conversión de píxeles sin empotrar una
+# tipografía solo para eso.
+snat-capture.workspace = true
+
+[lints]
+workspace = true

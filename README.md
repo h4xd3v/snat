@@ -8,8 +8,9 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > opcional, copia al portapapeles y guardado automático (HU-01, 02, 03, 06, 07 y
 > 30). El editor de anotaciones ya dibuja flechas, líneas, rectángulos, elipses y
 > texto, con deshacer y rehacer (HU-15). Y la biblioteca indexa cada captura que
-> se guarda, con galería, búsqueda, etiquetas y favoritos (HU-25, HU-26). Todo lo
-> demás está en [`plan_snat.md`](plan_snat.md).
+> se guarda, con galería, búsqueda, etiquetas, favoritos y reconocimiento de
+> texto (HU-23, HU-25, HU-26). Todo lo demás está en
+> [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 
@@ -35,7 +36,8 @@ Snat/
 ├── crates/
 │   ├── snat-core/      # Tipos, configuración, presets. Sin dependencias de Windows.
 │   ├── snat-capture/   # Motor de captura sobre Windows Graphics Capture.
-│   └── snat-library/   # Índice SQLite: galería, búsqueda, etiquetas, favoritos.
+│   ├── snat-library/   # Índice SQLite: galería, búsqueda, etiquetas, favoritos.
+│   └── snat-ocr/       # Reconocimiento de texto sobre Windows.Media.Ocr.
 ├── src-tauri/          # Aplicación Tauri 2: comandos, bandeja, estado.
 ├── ui/                 # Frontend Svelte 5 + TypeScript.
 │   └── src/lib/editor/ # Editor de anotaciones: modelo puro + lienzo Konva.
@@ -44,8 +46,8 @@ Snat/
 └── docs/adr/           # Decisiones de arquitectura y su porqué.
 ```
 
-Los crates `snat-record` y `snat-ocr` que describe el plan se añadirán en sus
-fases respectivas (4 y 3). Crearlos vacíos ahora solo alargaría cada compilación.
+El crate `snat-record` que describe el plan llegará en la Fase 4. Crearlo vacío
+ahora solo alargaría cada compilación.
 
 ## Desarrollo
 
@@ -99,3 +101,9 @@ portapapeles no se indexan: no dejan archivo al que apuntar.
 El índice no vigila el disco. Si mueves o borras una captura desde el Explorador,
 su ficha sigue ahí; «Quitar del índice» la retira sin tocar el archivo. Las
 miniaturas son caché: borrarlas no rompe nada, solo deja huecos en la galería.
+
+«Extraer texto» pasa la captura por el OCR de Windows y guarda el resultado en
+su ficha, con lo que esa captura pasa a encontrarse buscando por lo que *ponía*
+dentro. Depende de que el sistema tenga instalado algún idioma de
+reconocimiento (Configuración › Hora e idioma › Idioma); si no lo tiene, el
+botón no aparece.

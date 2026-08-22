@@ -125,6 +125,26 @@ impl Screenshot {
         Ok(Self::new(image, bounds, source))
     }
 
+    /// Carga una captura ya guardada en disco.
+    ///
+    /// El formato se deduce del contenido y no de la extensión, para que un PNG
+    /// llamado `.jpg` —cosa que pasa— se abra igual. Los límites se declaran en
+    /// el origen: un archivo no sabe de qué parte del escritorio salió.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`CaptureError::Io`] si el archivo no se puede leer y
+    /// [`CaptureError::Decode`] si no es una imagen reconocible.
+    pub fn from_file(path: &Path, source: CaptureSource) -> Result<Self> {
+        let bytes = std::fs::read(path).map_err(|err| CaptureError::io(path, err))?;
+
+        let decoded = image::load_from_memory(&bytes).map_err(CaptureError::Decode)?;
+        let image = decoded.into_rgba8();
+        let bounds = Rect::new(0, 0, image.width(), image.height());
+
+        Ok(Self::new(image, bounds, source))
+    }
+
     /// Píxeles modificables, para componer encima de la captura.
     ///
     /// Lo usa el puntero del ratón (ver [`crate::cursor`]); las anotaciones del
@@ -374,6 +394,51 @@ mod tests {
     #[test]
     fn a_thumbnail_can_be_encoded() {
         assert!(sample(1600, 900).thumbnail(320).encode(ImageFormat::Png, 100).is_ok());
+    }
+
+    #[test]
+    fn a_saved_capture_can_be_loaded_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("captura.png");
+        sample(21, 13).save_to(&path, ImageFormat::Png, 100).unwrap();
+
+        let loaded = Screenshot::from_file(&path, CaptureSource::Region).unwrap();
+
+        assert_eq!((loaded.width(), loaded.height()), (21, 13));
+        assert_eq!(*loaded.image().get_pixel(0, 0), image::Rgba([230, 57, 70, 255]));
+    }
+
+    #[test]
+    fn loading_a_jpeg_works_regardless_of_its_name() {
+        // El formato sale del contenido: un JPEG llamado «.png» debe abrirse.
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("mentiroso.png");
+        std::fs::write(&path, sample(16, 16).encode(ImageFormat::Jpeg, 90).unwrap()).unwrap();
+
+        assert!(Screenshot::from_file(&path, CaptureSource::Region).is_ok());
+    }
+
+    #[test]
+    fn loading_a_missing_file_reports_the_path() {
+        let err = Screenshot::from_file(
+            Path::new(
+                r"C:
+o\existe.png",
+            ),
+            CaptureSource::Region,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CaptureError::Io { .. }));
+    }
+
+    #[test]
+    fn loading_something_that_is_not_an_image_is_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("notas.txt");
+        std::fs::write(&path, "esto no es una imagen").unwrap();
+
+        let err = Screenshot::from_file(&path, CaptureSource::Region).unwrap_err();
+        assert!(matches!(err, CaptureError::Decode(_)));
     }
 
     #[test]

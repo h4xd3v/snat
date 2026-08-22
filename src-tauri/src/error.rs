@@ -63,6 +63,10 @@ pub enum AppError {
     #[error(transparent)]
     Library(#[from] snat_library::LibraryError),
 
+    /// Fallo del reconocimiento de texto (HU-23).
+    #[error(transparent)]
+    Ocr(#[from] snat_ocr::OcrError),
+
     /// La biblioteca no está disponible en esta sesión.
     ///
     /// Ocurre si el archivo no se pudo abrir al arrancar. Snat sigue capturando;
@@ -102,6 +106,7 @@ impl AppError {
             Self::Export { .. } => "export",
             Self::Library(_) => "library",
             Self::NoLibrary => "no-library",
+            Self::Ocr(_) => "ocr",
             Self::NotImplemented { .. } => "unsupported",
         }
     }

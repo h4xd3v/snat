@@ -369,6 +369,47 @@ pub fn forget_capture(id: i64, delete_file: bool, app: AppHandle) -> Result<()> 
     Ok(())
 }
 
+/// Extrae el texto de una captura y lo guarda en su ficha (HU-23).
+///
+/// Es lo que convierte la biblioteca en algo que se puede buscar por lo que
+/// *ponía* dentro de la captura, no solo por su nombre. El texto se persiste
+/// para no volver a reconocer lo mismo cada vez que se busca.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoLibrary`] sin biblioteca, [`AppError::Ocr`] si
+/// Windows no tiene idioma de reconocimiento instalado o el motor falla, y un
+/// error de captura si el archivo ya no se puede leer.
+#[tauri::command]
+pub async fn recognize_text(id: i64, app: AppHandle) -> Result<String> {
+    let capture = with_library(&app, |library| library.get(id))?;
+
+    // Decodificar la imagen y reconocerla cuesta cientos de milisegundos; en el
+    // hilo de la interfaz congelaría la galería.
+    let recognized = tauri::async_runtime::spawn_blocking(move || {
+        let shot = snat_capture::Screenshot::from_file(
+            &capture.path,
+            snat_capture::CaptureSource::Region,
+        )?;
+        Ok::<_, AppError>(snat_ocr::recognize(shot.image())?)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    with_library(&app, |library| library.set_text(id, &recognized.text))?;
+
+    tracing::info!(id, characters = recognized.text.len(), "texto extraído de una captura");
+    Ok(recognized.text)
+}
+
+/// `true` si el sistema puede reconocer texto (HU-23).
+///
+/// La interfaz lo consulta para no ofrecer un botón que va a fallar.
+#[tauri::command]
+pub fn ocr_available() -> bool {
+    snat_ocr::is_available()
+}
+
 /// Abre un archivo con la aplicación predeterminada del sistema.
 ///
 /// La galería lo usa para ver una captura a tamaño completo: la imagen vive en

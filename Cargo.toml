@@ -1,6 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/snat-core", "crates/snat-capture", "crates/snat-library", "src-tauri"]
+members = [
+    "crates/snat-core",
+    "crates/snat-capture",
+    "crates/snat-library",
+    "crates/snat-ocr",
+    "src-tauri",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +21,7 @@ repository = "https://github.com/snat-app/snat"
 snat-core = { path = "crates/snat-core" }
 snat-capture = { path = "crates/snat-capture" }
 snat-library = { path = "crates/snat-library" }
+snat-ocr = { path = "crates/snat-ocr" }
 
 # Serialización y errores
 serde = { version = "1.0.229", features = ["derive"] }
@@ -35,10 +42,22 @@ xcap = { version = "0.9.7", features = ["wgc"] }
 # componerlo sobre la captura (HU-01). La versión es la que Tauri ya arrastra,
 # para no compilar una tercera copia de los bindings.
 windows = { version = "0.62.2", features = [
+    # Puntero del ratón (HU-01).
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
+    # Reconocimiento de texto (HU-23).
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Globalization",
 ] }
+
+# Los tipos de las operaciones asíncronas de WinRT viven en su propio crate y
+# `windows` no los reexporta, así que hay que nombrarlo para poder esperar a que
+# el OCR termine. La versión debe ser la misma que arrastra `windows`, o los
+# tipos no encajarían.
+windows-future = "0.3.2"
 
 # Persistencia de la biblioteca (Fase 3). `bundled` compila SQLite desde su
 # fuente: evita depender de una biblioteca del sistema que en Windows no existe

@@ -88,6 +88,8 @@ fn main() {
             commands::add_tag,
             commands::remove_tag,
             commands::forget_capture,
+            commands::recognize_text,
+            commands::ocr_available,
             commands::open_path,
             commands::reveal_in_explorer,
         ])

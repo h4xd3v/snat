@@ -12,7 +12,9 @@
     assetUrl,
     forgetCapture,
     listTags,
+    ocrAvailable,
     openPath,
+    recognizeText,
     removeTag,
     revealInExplorer,
     searchLibrary,
@@ -36,6 +38,16 @@
   let openId = $state<number | null>(null)
   /** Etiqueta que se está escribiendo en el panel de detalle. */
   let draftTag = $state('')
+  /** `true` si Windows puede reconocer texto; si no, el botón sobra. */
+  let canRecognize = $state(false)
+  /** Captura cuyo OCR está en marcha. */
+  let recognizing = $state<number | null>(null)
+
+  $effect(() => {
+    void ocrAvailable()
+      .then((available) => (canRecognize = available))
+      .catch(() => (canRecognize = false))
+  })
 
   const open = $derived(captures.find((capture) => capture.id === openId) ?? null)
   const filtered = $derived(search.trim() !== '' || activeTag !== null || favoritesOnly)
@@ -217,9 +229,13 @@
 
       <p class="path data" title={owner.path}>{owner.path}</p>
 
-      {#if owner.text}
+      {#if owner.text !== null}
         <p class="eyebrow">Texto reconocido</p>
-        <p class="ocr">{owner.text}</p>
+        {#if owner.text.trim() === ''}
+          <p class="ocr empty">No se encontró texto legible en esta captura.</p>
+        {:else}
+          <p class="ocr">{owner.text}</p>
+        {/if}
       {/if}
 
       <p class="eyebrow">Etiquetas</p>
@@ -246,6 +262,23 @@
       </div>
 
       <div class="actions">
+        {#if canRecognize}
+          <button
+            type="button"
+            disabled={recognizing === owner.id}
+            title="Lee el texto de la imagen y lo deja buscable"
+            onclick={async () => {
+              recognizing = owner.id
+              try {
+                await act(() => recognizeText(owner.id))
+              } finally {
+                recognizing = null
+              }
+            }}
+          >
+            {recognizing === owner.id ? 'Leyendo…' : owner.text ? 'Releer texto' : 'Extraer texto'}
+          </button>
+        {/if}
         <button type="button" onclick={() => act(() => openPath(owner.path))}>Abrir</button>
         <button type="button" onclick={() => act(() => revealInExplorer(owner.path))}>
           Ver en la carpeta
@@ -463,6 +496,11 @@
     font-size: var(--text-sm);
     overflow-y: auto;
     white-space: pre-wrap;
+  }
+
+  .ocr.empty {
+    color: var(--text-muted);
+    font-style: italic;
   }
 
   .tag-editor {

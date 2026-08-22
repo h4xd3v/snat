@@ -3879,6 +3879,7 @@ dependencies = [
  "snat-capture",
  "snat-core",
  "snat-library",
+ "snat-ocr",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
@@ -3932,6 +3933,18 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.19",
  "tracing",
+]
+
+[[package]]
+name = "snat-ocr"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "snat-capture",
+ "thiserror 2.0.19",
+ "tracing",
+ "windows 0.62.2",
+ "windows-future 0.3.2",
 ]
 
 [[package]]
