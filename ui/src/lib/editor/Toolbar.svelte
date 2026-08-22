@@ -12,12 +12,19 @@
     hasSelection: boolean
     /** `true` si no hay ninguna anotación todavía. */
     empty: boolean
+    /** `true` mientras se está eligiendo la zona a conservar (HU-18). */
+    cropping: boolean
+    /** `true` si ya hay una zona elegida que se pueda aplicar. */
+    canApplyCrop: boolean
     ontool: (tool: Tool) => void
     onstyle: (style: Style) => void
     onundo: () => void
     onredo: () => void
     ondelete: () => void
     onexport: (targets: ExportTargets) => void
+    oncrop: () => void
+    onapplycrop: () => void
+    oncancelcrop: () => void
     onclose: () => void
   }
 
@@ -35,6 +42,11 @@
     onredo,
     ondelete,
     onexport,
+    cropping,
+    canApplyCrop,
+    oncrop,
+    onapplycrop,
+    oncancelcrop,
     onclose,
   }: Props = $props()
 
@@ -92,6 +104,20 @@
 </script>
 
 <div class="toolbar">
+  {#if cropping}
+    <!-- En modo recorte la barra se reduce a lo único que se puede hacer: no
+         tiene sentido ofrecer una flecha mientras se elige qué conservar. -->
+    <div class="group" role="group" aria-label="Recorte">
+      <span class="prompt">Arrastra sobre la imagen la zona que quieres conservar.</span>
+    </div>
+
+    <div class="group end" role="group" aria-label="Confirmar recorte">
+      <button type="button" class="ghost" onclick={oncancelcrop}>Cancelar (Esc)</button>
+      <button type="button" class="primary" disabled={!canApplyCrop} onclick={onapplycrop}>
+        Recortar
+      </button>
+    </div>
+  {:else}
   <div class="group" role="group" aria-label="Herramientas">
     {#each TOOLS as item (item.id)}
       <button
@@ -182,6 +208,17 @@
     </label>
   </div>
 
+  <div class="group" role="group" aria-label="Imagen">
+    <button
+      type="button"
+      class="ghost"
+      title="Quedarse solo con una parte de la captura (C)"
+      onclick={oncrop}
+    >
+      Recortar…
+    </button>
+  </div>
+
   <div class="group" role="group" aria-label="Historial">
     <button type="button" class="ghost" disabled={!canUndo} onclick={onundo} title="Deshacer (Ctrl+Z)">
       Deshacer
@@ -230,6 +267,7 @@
       {busy ? 'Guardando…' : 'Guardar'}
     </button>
   </div>
+  {/if}
 </div>
 
 <style>
@@ -319,6 +357,11 @@
     background: color-mix(in srgb, var(--snat-red) 18%, transparent);
     border-color: var(--snat-red);
     color: var(--text-primary);
+  }
+
+  .prompt {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
 
   .warning {

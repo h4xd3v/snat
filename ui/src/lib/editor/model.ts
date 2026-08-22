@@ -115,14 +115,30 @@ export interface TextNote extends Common {
 /** Cualquier anotación del documento. */
 export type Annotation = Segment | Shape | Mask | TextNote
 
-/** El documento: las anotaciones en orden, de la más al fondo a la más al frente. */
+/**
+ * Lo que se está editando.
+ *
+ * No son solo las anotaciones: el recorte (HU-18) también forma parte del
+ * documento, y por eso entra en el historial. Recortar y deshacer el recorte
+ * tienen que funcionar igual que dibujar y deshacer el dibujo.
+ */
 export interface Doc {
+  /** Anotaciones en orden, de la más al fondo a la más al frente. */
   annotations: Annotation[]
+  /**
+   * Región de la captura original que se está mostrando, o `null` si se ve
+   * entera.
+   *
+   * Va siempre en coordenadas de la **captura original**, no del recorte
+   * anterior: así recortar dos veces no obliga a encadenar conversiones para
+   * saber qué trozo de la imagen hay que pintar.
+   */
+  crop: Box | null
 }
 
-/** Documento sin anotaciones. */
+/** Documento sin anotaciones y sin recortar. */
 export function emptyDoc(): Doc {
-  return { annotations: [] }
+  return { annotations: [], crop: null }
 }
 
 /** Estilo inicial: rojo de marca, trazo visible sobre capturas de interfaz. */
@@ -220,12 +236,12 @@ export function isSubstantial(annotation: Annotation): boolean {
 
 /** Documento con una anotación más, al frente de las demás. */
 export function add(doc: Doc, annotation: Annotation): Doc {
-  return { annotations: [...doc.annotations, annotation] }
+  return { ...doc, annotations: [...doc.annotations, annotation] }
 }
 
 /** Documento sin la anotación indicada. Si no existe, devuelve uno equivalente. */
 export function remove(doc: Doc, id: AnnotationId): Doc {
-  return { annotations: doc.annotations.filter((annotation) => annotation.id !== id) }
+  return { ...doc, annotations: doc.annotations.filter((annotation) => annotation.id !== id) }
 }
 
 /**
@@ -237,6 +253,7 @@ export function remove(doc: Doc, id: AnnotationId): Doc {
  */
 export function replace(doc: Doc, annotation: Annotation): Doc {
   return {
+    ...doc,
     annotations: doc.annotations.map((current) =>
       current.id === annotation.id ? annotation : current,
     ),
@@ -406,6 +423,52 @@ export function transformFromNode(annotation: Annotation, node: NodePlacement): 
 
   const anchor = anchorOf(annotation)
   return { dx: node.x - anchor.x, dy: node.y - anchor.y, scaleX, scaleY }
+}
+
+/**
+ * Documento recortado a una región (HU-18).
+ *
+ * `box` va en coordenadas de **lo que se está viendo ahora**, que es lo que el
+ * usuario acaba de arrastrar. El recorte guardado, en cambio, se compone con el
+ * que ya hubiera para quedar siempre referido a la captura original.
+ *
+ * Las anotaciones se desplazan con la imagen: recortar mueve el origen de
+ * coordenadas, y una flecha que señalaba algo tiene que seguir señalándolo.
+ *
+ * Nada se descarta por quedar fuera. El lienzo recorta lo que no cabe, y si el
+ * usuario deshace el recorte quiere encontrarse su trabajo donde lo dejó, no un
+ * documento al que le faltan cosas.
+ */
+export function cropDoc(doc: Doc, box: Box): Doc {
+  const origin = doc.crop ?? { x: 0, y: 0, width: 0, height: 0 }
+
+  const moved = doc.annotations.map((annotation) =>
+    applyTransform(annotation, { dx: -box.x, dy: -box.y, scaleX: 1, scaleY: 1 }),
+  )
+
+  return {
+    annotations: moved,
+    crop: {
+      x: origin.x + box.x,
+      y: origin.y + box.y,
+      width: box.width,
+      height: box.height,
+    },
+  }
+}
+
+/**
+ * Tamaño de lo que se ve, que es el del recorte o el de la captura entera.
+ */
+export function visibleSize(doc: Doc, full: { width: number; height: number }) {
+  return doc.crop === null
+    ? full
+    : { width: doc.crop.width, height: doc.crop.height }
+}
+
+/** Región de la captura original que hay que pintar de fondo. */
+export function sourceRegion(doc: Doc, full: { width: number; height: number }): Box {
+  return doc.crop ?? { x: 0, y: 0, width: full.width, height: full.height }
 }
 
 /**

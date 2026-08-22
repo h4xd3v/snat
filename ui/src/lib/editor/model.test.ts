@@ -8,6 +8,7 @@ import {
   canUndo,
   commit,
   createAnnotation,
+  cropDoc,
   defaultStyle,
   emptyDoc,
   find,
@@ -20,8 +21,10 @@ import {
   remove,
   restingPlacement,
   replace,
+  sourceRegion,
   startHistory,
   transformFromNode,
+  visibleSize,
   undo,
   type Annotation,
   type Doc,
@@ -396,5 +399,110 @@ describe('ocultaciones (HU-17)', () => {
 
   it('el estilo por defecto trae una intensidad utilizable', () => {
     expect(defaultStyle().maskStrength).toBeGreaterThan(0)
+  })
+})
+
+describe('recorte (HU-18)', () => {
+  const full = { width: 800, height: 600 }
+
+  /** Documento con una flecha de (100,100) a (300,200). */
+  function withMarkedArrow(): Doc {
+    return add(
+      emptyDoc(),
+      createAnnotation('arrow', style, { x: 100, y: 100 }, { x: 300, y: 200 }, '1'),
+    )
+  }
+
+  it('un documento nuevo se ve entero', () => {
+    expect(emptyDoc().crop).toBeNull()
+    expect(visibleSize(emptyDoc(), full)).toEqual(full)
+  })
+
+  it('sin recorte, la región de origen es la captura entera', () => {
+    expect(sourceRegion(emptyDoc(), full)).toEqual({ x: 0, y: 0, width: 800, height: 600 })
+  })
+
+  it('recortar guarda la región y el tamaño visible pasa a ser el suyo', () => {
+    const cropped = cropDoc(emptyDoc(), { x: 50, y: 20, width: 400, height: 300 })
+
+    expect(cropped.crop).toEqual({ x: 50, y: 20, width: 400, height: 300 })
+    expect(visibleSize(cropped, full)).toEqual({ width: 400, height: 300 })
+  })
+
+  it('las anotaciones se desplazan con la imagen', () => {
+    // La flecha señalaba (100,100); tras recortar desde (40,30) debe seguir
+    // señalando lo mismo, que ahora está en (60,70).
+    const cropped = cropDoc(withMarkedArrow(), { x: 40, y: 30, width: 400, height: 300 })
+
+    expect(cropped.annotations[0]).toMatchObject({
+      from: { x: 60, y: 70 },
+      to: { x: 260, y: 170 },
+    })
+  })
+
+  it('nada se descarta por quedar fuera del recorte', () => {
+    // Si se descartara, deshacer el recorte devolvería un documento incompleto.
+    const cropped = cropDoc(withMarkedArrow(), { x: 500, y: 400, width: 200, height: 150 })
+    expect(cropped.annotations).toHaveLength(1)
+  })
+
+  it('dos recortes se componen contra la captura original', () => {
+    // El segundo va en coordenadas del primero, pero lo guardado es absoluto.
+    const once = cropDoc(emptyDoc(), { x: 100, y: 50, width: 400, height: 300 })
+    const twice = cropDoc(once, { x: 20, y: 10, width: 100, height: 80 })
+
+    expect(twice.crop).toEqual({ x: 120, y: 60, width: 100, height: 80 })
+  })
+
+  it('la región de origen tras dos recortes apunta al sitio correcto', () => {
+    const once = cropDoc(emptyDoc(), { x: 100, y: 50, width: 400, height: 300 })
+    const twice = cropDoc(once, { x: 20, y: 10, width: 100, height: 80 })
+
+    expect(sourceRegion(twice, full)).toEqual({ x: 120, y: 60, width: 100, height: 80 })
+  })
+
+  it('las anotaciones acumulan los dos desplazamientos', () => {
+    const once = cropDoc(withMarkedArrow(), { x: 40, y: 30, width: 400, height: 300 })
+    const twice = cropDoc(once, { x: 10, y: 20, width: 200, height: 150 })
+
+    expect(twice.annotations[0]).toMatchObject({ from: { x: 50, y: 50 } })
+  })
+
+  it('recortar no muta el documento que recibe', () => {
+    const before = withMarkedArrow()
+    cropDoc(before, { x: 40, y: 30, width: 400, height: 300 })
+
+    expect(before.crop).toBeNull()
+    expect(before.annotations[0]).toMatchObject({ from: { x: 100, y: 100 } })
+  })
+
+  it('deshacer un recorte devuelve la imagen entera y las anotaciones a su sitio', () => {
+    // Es la razón de que el recorte viva en el documento y no aparte.
+    const start = withMarkedArrow()
+    const history = commit(startHistory(start), cropDoc(start, { x: 40, y: 30, width: 400, height: 300 }))
+
+    const back = undo(history).present
+
+    expect(back.crop).toBeNull()
+    expect(back.annotations[0]).toMatchObject({ from: { x: 100, y: 100 } })
+  })
+
+  it('añadir una anotación conserva el recorte', () => {
+    const cropped = cropDoc(emptyDoc(), { x: 40, y: 30, width: 400, height: 300 })
+    const drawn = add(cropped, createAnnotation('rect', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '1'))
+
+    expect(drawn.crop).toEqual(cropped.crop)
+  })
+
+  it('borrar una anotación conserva el recorte', () => {
+    const cropped = cropDoc(withMarkedArrow(), { x: 40, y: 30, width: 400, height: 300 })
+    expect(remove(cropped, '1').crop).toEqual(cropped.crop)
+  })
+
+  it('reemplazar una anotación conserva el recorte', () => {
+    const cropped = cropDoc(withMarkedArrow(), { x: 40, y: 30, width: 400, height: 300 })
+    const moved = applyTransform(cropped.annotations[0]!, { dx: 5, dy: 5, scaleX: 1, scaleY: 1 })
+
+    expect(replace(cropped, moved).crop).toEqual(cropped.crop)
   })
 })

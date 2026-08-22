@@ -37,6 +37,10 @@
   let scale = $state(1)
   /** Texto en curso de escritura, con su ancla en píxeles de la imagen. */
   let typing = $state<{ at: model.Point; value: string } | null>(null)
+  /** `true` mientras se elige la zona a conservar (HU-18). */
+  let cropping = $state(false)
+  /** Zona elegida, en coordenadas de lo que se ve ahora. */
+  let cropDraft = $state<model.Box | null>(null)
 
   let host = $state<HTMLDivElement | null>(null)
   let typingField = $state<HTMLInputElement | null>(null)
@@ -52,6 +56,7 @@
   // Konva no es reactivo y no debe serlo: son objetos con identidad que se
   // mutan, no valores que se reemplazan.
   let stage: Konva.Stage | null = null
+  let backdropNode: Konva.Image | null = null
   let shapeLayer: Konva.Layer | null = null
   let uiLayer: Konva.Layer | null = null
   let transformer: Konva.Transformer | null = null
@@ -93,7 +98,8 @@
       stage = new Konva.Stage({ container: element, width: image.naturalWidth, height: image.naturalHeight })
 
       const background = new Konva.Layer({ listening: false })
-      background.add(new Konva.Image({ image, x: 0, y: 0 }))
+      backdropNode = new Konva.Image({ image, x: 0, y: 0 })
+      background.add(backdropNode)
       stage.add(background)
 
       shapeLayer = new Konva.Layer()
@@ -133,6 +139,7 @@
       observer?.disconnect()
       stage?.destroy()
       stage = null
+      backdropNode = null
       shapeLayer = null
       uiLayer = null
       transformer = null
@@ -144,8 +151,12 @@
   function fit() {
     if (stage === null || picture === null || host === null) return
 
-    const width = picture.naturalWidth
-    const height = picture.naturalHeight
+    // Lo que se ajusta es el recorte vigente, no la captura entera (HU-18).
+    const visible = model.visibleSize(doc, {
+      width: picture.naturalWidth,
+      height: picture.naturalHeight,
+    })
+    const { width, height } = visible
     if (width === 0 || height === 0) return
 
     const next = Math.min(host.clientWidth / width, host.clientHeight / height, 1)
@@ -161,6 +172,12 @@
 
   function attachStageHandlers(target: Konva.Stage) {
     target.on('mousedown touchstart', (event) => {
+      if (cropping) {
+        drawingFrom = target.getRelativePointerPosition()
+        cropDraft = null
+        return
+      }
+
       // Pulsar el fondo con la herramienta de selección deselecciona.
       if (tool === 'select') {
         if (event.target === target || event.target.getLayer()?.listening() === false) {
@@ -180,6 +197,14 @@
     })
 
     target.on('mousemove touchmove', () => {
+      if (cropping) {
+        const point = target.getRelativePointerPosition()
+        if (drawingFrom !== null && point !== null) {
+          cropDraft = model.boxFrom(drawingFrom, point)
+        }
+        return
+      }
+
       if (drawingFrom === null || tool === 'select' || tool === 'text') return
 
       const point = target.getRelativePointerPosition()
@@ -196,6 +221,15 @@
     })
 
     target.on('mouseup touchend', () => {
+      if (cropping) {
+        drawingFrom = null
+        // Un recorte de unos pocos píxeles casi siempre es un clic sin querer.
+        if (cropDraft !== null && (cropDraft.width < 8 || cropDraft.height < 8)) {
+          cropDraft = null
+        }
+        return
+      }
+
       if (drawingFrom === null || tool === 'select' || tool === 'text') return
 
       const point = target.getRelativePointerPosition()
@@ -244,11 +278,32 @@
     void doc
     void selectedId
     void tool
+    void cropping
+    void cropDraft
     render()
   })
 
   function render() {
     if (shapeLayer === null || transformer === null) return
+
+    // El fondo enseña solo la región recortada (HU-18). Se hace aquí y no al
+    // montar porque el recorte vive en el documento y puede deshacerse.
+    if (backdropNode !== null && picture !== null) {
+      const region = model.sourceRegion(doc, {
+        width: picture.naturalWidth,
+        height: picture.naturalHeight,
+      })
+
+      backdropNode.crop({
+        x: region.x,
+        y: region.y,
+        width: region.width,
+        height: region.height,
+      })
+      backdropNode.size({ width: region.width, height: region.height })
+      backdropNode.getLayer()?.batchDraw()
+      fit()
+    }
 
     shapeLayer.destroyChildren()
 
@@ -271,6 +326,8 @@
       shapeLayer.add(node)
     }
 
+    drawCropOverlay()
+
     const node = selectedId === null ? undefined : shapeLayer.findOne(`#${CSS.escape(selectedId)}`)
     if (node !== undefined && selected !== null && isResizable(selected)) {
       transformer.nodes([node])
@@ -280,6 +337,66 @@
 
     shapeLayer.batchDraw()
     uiLayer?.batchDraw()
+  }
+
+  /**
+   * Dibuja el velo y el marco de la zona a conservar (HU-18).
+   *
+   * El velo va por fuera y no por dentro: lo que hay que ver con claridad es lo
+   * que se queda, no lo que se va.
+   */
+  function drawCropOverlay() {
+    if (uiLayer === null || picture === null) return
+
+    uiLayer.findOne('#crop-veil')?.destroy()
+    uiLayer.findOne('#crop-frame')?.destroy()
+    if (!cropping) return
+
+    const visible = model.visibleSize(doc, {
+      width: picture.naturalWidth,
+      height: picture.naturalHeight,
+    })
+    const box = cropDraft
+
+    const veil = new Konva.Shape({
+      id: 'crop-veil',
+      listening: false,
+      fill: 'rgba(13, 27, 42, 0.62)',
+      sceneFunc: (context, shape) => {
+        context.beginPath()
+        context.rect(0, 0, visible.width, visible.height)
+        if (box !== null) {
+          // Un segundo camino en sentido inverso deja el interior sin pintar,
+          // por la regla de par e impar: ese hueco es justo lo que se conserva.
+          context.moveTo(box.x, box.y)
+          context.lineTo(box.x, box.y + box.height)
+          context.lineTo(box.x + box.width, box.y + box.height)
+          context.lineTo(box.x + box.width, box.y)
+          context.closePath()
+        }
+        context.fillStrokeShape(shape)
+      },
+    })
+    uiLayer.add(veil)
+
+    if (box !== null) {
+      uiLayer.add(
+        new Konva.Rect({
+          id: 'crop-frame',
+          listening: false,
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+          stroke: '#E63946',
+          strokeWidth: 2,
+          strokeScaleEnabled: false,
+          dash: [8, 6],
+        }),
+      )
+    }
+
+    uiLayer.batchDraw()
   }
 
   /** Vuelve a recortar y filtrar una ocultación que se está moviendo. */
@@ -309,6 +426,22 @@
 
   // --- Acciones de la barra ---
 
+  /** Confirma el recorte elegido (HU-18). */
+  function applyCrop() {
+    const box = cropDraft
+    cropDraft = null
+    cropping = false
+    if (box === null) return
+
+    selectedId = null
+    commit(model.cropDoc(doc, box))
+  }
+
+  function cancelCrop() {
+    cropDraft = null
+    cropping = false
+  }
+
   function removeSelected() {
     if (selectedId === null) return
     commit(model.remove(doc, selectedId))
@@ -324,6 +457,10 @@
 
   async function exportTo(targets: ExportTargets) {
     if (stage === null || uiLayer === null) return
+
+    // Exportar en mitad de un recorte sin confirmar sería ambiguo; se sale del
+    // modo y se exporta lo que se ve.
+    cancelCrop()
 
     busy = true
     // Los tiradores de selección no forman parte de la imagen.
@@ -384,7 +521,8 @@
       return
     }
     if (event.key === 'Escape') {
-      if (selectedId !== null) selectedId = null
+      if (cropping) cancelCrop()
+      else if (selectedId !== null) selectedId = null
       else onclose()
       return
     }
@@ -392,6 +530,15 @@
     // Atajos de herramienta. Van con la tecla suelta, sin modificador, como en
     // cualquier editor gráfico; por eso se descartan las combinaciones antes.
     if (control || event.altKey) return
+
+    // Recortar no es una herramienta de dibujo, así que va aparte del mapa.
+    if (event.key.toLowerCase() === 'c') {
+      event.preventDefault()
+      cropping = true
+      cropDraft = null
+      selectedId = null
+      return
+    }
 
     const shortcut = SHORTCUTS[event.key.toLowerCase()]
     if (shortcut !== undefined) {
@@ -435,10 +582,19 @@
     onredo={() => (history = model.redo(history))}
     ondelete={removeSelected}
     onexport={exportTo}
+    {cropping}
+    canApplyCrop={cropDraft !== null}
+    oncrop={() => {
+      cropping = true
+      cropDraft = null
+      selectedId = null
+    }}
+    onapplycrop={applyCrop}
+    oncancelcrop={cancelCrop}
     {onclose}
   />
 
-  <div class="canvas" class:drawing={tool !== 'select'}>
+  <div class="canvas" class:drawing={tool !== 'select' || cropping}>
     <div class="stage" bind:this={host}></div>
 
     {#if typing !== null}
