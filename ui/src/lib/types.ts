@@ -95,6 +95,38 @@ export interface Config {
   runAtStartup: boolean
 }
 
+/** Una captura indexada en la biblioteca. Refleja `snat_library::Capture`. */
+export interface Capture {
+  id: number
+  /** Archivo en disco. Puede haber desaparecido si el usuario lo movió. */
+  path: string
+  /** Miniatura para la galería; `null` si no se pudo generar. */
+  thumbnail: string | null
+  /** Instante de la captura en RFC 3339, hora local. */
+  capturedAt: string
+  source: string
+  width: number
+  height: number
+  bytes: number
+  favorite: boolean
+  /** Texto reconocido por OCR, cuando lo haya (HU-23). */
+  text: string | null
+  /** Etiquetas del usuario, en orden alfabético. */
+  tags: string[]
+}
+
+/** Filtros de la galería. Refleja `snat_library::Query`. */
+export interface LibraryQuery {
+  text?: string | null
+  tag?: string | null
+  favoritesOnly?: boolean
+  limit?: number
+  offset?: number
+}
+
+/** Una etiqueta con cuántas capturas la llevan. */
+export type TagCount = [name: string, count: number]
+
 /** Lo que el overlay recibe al abrirse. Refleja `overlay::OverlayContext`. */
 export interface OverlayContext {
   mode: 'region' | 'window'

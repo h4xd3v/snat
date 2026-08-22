@@ -1,0 +1,537 @@
+<script lang="ts">
+  /**
+   * Galería de la biblioteca de capturas (HU-25, HU-26).
+   *
+   * Muestra miniaturas, no las capturas a tamaño real: la imagen vive en la
+   * carpeta que elija el usuario, y darle al WebView acceso a toda esa carpeta
+   * solo para enseñarla saldría caro. Ver a tamaño completo abre el archivo con
+   * el visor del sistema.
+   */
+  import {
+    addTag,
+    assetUrl,
+    forgetCapture,
+    listTags,
+    openPath,
+    removeTag,
+    revealInExplorer,
+    searchLibrary,
+    setFavorite,
+  } from './ipc'
+  import { toAppError, type AppError, type Capture, type TagCount } from './types'
+
+  interface Props {
+    onerror: (error: AppError) => void
+  }
+
+  let { onerror }: Props = $props()
+
+  let captures = $state<Capture[]>([])
+  let tags = $state<TagCount[]>([])
+  let search = $state('')
+  let activeTag = $state<string | null>(null)
+  let favoritesOnly = $state(false)
+  let loading = $state(true)
+  /** Captura cuyo panel de detalle está abierto. */
+  let openId = $state<number | null>(null)
+  /** Etiqueta que se está escribiendo en el panel de detalle. */
+  let draftTag = $state('')
+
+  const open = $derived(captures.find((capture) => capture.id === openId) ?? null)
+  const filtered = $derived(search.trim() !== '' || activeTag !== null || favoritesOnly)
+
+  $effect(() => {
+    // Estas tres lecturas son las que disparan una búsqueda nueva.
+    void search
+    void activeTag
+    void favoritesOnly
+    void reload()
+  })
+
+  async function reload() {
+    loading = true
+    try {
+      ;[captures, tags] = await Promise.all([
+        searchLibrary({
+          text: search.trim() === '' ? null : search,
+          tag: activeTag,
+          favoritesOnly,
+        }),
+        listTags(),
+      ])
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      loading = false
+    }
+  }
+
+  /** Ejecuta una acción y refresca; los fallos se muestran sin romper la vista. */
+  async function act(run: () => Promise<unknown>) {
+    try {
+      await run()
+      await reload()
+    } catch (failure) {
+      onerror(toAppError(failure))
+    }
+  }
+
+  function commitTag(capture: Capture) {
+    const name = draftTag.trim()
+    draftTag = ''
+    if (name === '') return
+    void act(() => addTag(capture.id, name))
+  }
+
+  /** Fecha en el formato corto que cabe bajo una miniatura. */
+  function whenOf(capture: Capture): string {
+    return new Date(capture.capturedAt).toLocaleString('es-ES', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  }
+
+  function sizeOf(capture: Capture): string {
+    const mb = capture.bytes / 1024 / 1024
+    return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(capture.bytes / 1024)} KB`
+  }
+
+  function clearFilters() {
+    search = ''
+    activeTag = null
+    favoritesOnly = false
+  }
+</script>
+
+<div class="library">
+  <div class="filters">
+    <input
+      type="search"
+      class="search"
+      placeholder="Buscar por nombre, origen o texto…"
+      bind:value={search}
+      aria-label="Buscar en la biblioteca"
+    />
+
+    <button
+      type="button"
+      class="chip"
+      class:active={favoritesOnly}
+      aria-pressed={favoritesOnly}
+      onclick={() => (favoritesOnly = !favoritesOnly)}
+    >
+      ★ Favoritas
+    </button>
+
+    {#each tags as [name, count] (name)}
+      <button
+        type="button"
+        class="chip"
+        class:active={activeTag === name}
+        aria-pressed={activeTag === name}
+        onclick={() => (activeTag = activeTag === name ? null : name)}
+      >
+        {name}<span class="count">{count}</span>
+      </button>
+    {/each}
+
+    {#if filtered}
+      <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
+    {/if}
+  </div>
+
+  {#if loading && captures.length === 0}
+    <p class="note">Cargando la biblioteca…</p>
+  {:else if captures.length === 0}
+    <div class="placeholder">
+      {#if filtered}
+        <p>Ninguna captura coincide con estos filtros.</p>
+        <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
+      {:else}
+        <p>La biblioteca está vacía.</p>
+        <p class="hint">
+          Cada captura que se guarde en disco aparecerá aquí. Las que solo van al
+          portapapeles no dejan archivo que catalogar.
+        </p>
+      {/if}
+    </div>
+  {:else}
+    <ul class="grid">
+      {#each captures as capture (capture.id)}
+        <li class="card" class:selected={openId === capture.id}>
+          <button
+            type="button"
+            class="shot"
+            onclick={() => (openId = openId === capture.id ? null : capture.id)}
+            aria-label="Detalles de la captura de {capture.source} del {whenOf(capture)}"
+          >
+            {#if capture.thumbnail}
+              <img src={assetUrl(capture.thumbnail)} alt="" loading="lazy" />
+            {:else}
+              <span class="missing">sin miniatura</span>
+            {/if}
+          </button>
+
+          <div class="meta">
+            <span class="when data">{whenOf(capture)}</span>
+            <button
+              type="button"
+              class="star"
+              class:on={capture.favorite}
+              title={capture.favorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
+              aria-label={capture.favorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
+              aria-pressed={capture.favorite}
+              onclick={() => act(() => setFavorite(capture.id, !capture.favorite))}
+            >
+              ★
+            </button>
+          </div>
+
+          {#if capture.tags.length > 0}
+            <p class="tags">{capture.tags.join(' · ')}</p>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if open}
+    <!-- Se fija aquí una sola vez: dentro de los manejadores, `open` ya no está
+         acotado a «no nulo» y TypeScript no puede saber que sigue habiendo una. -->
+    {@const owner = open}
+    <aside class="detail">
+      <header>
+        <h3>{owner.source}</h3>
+        <button type="button" class="clear" onclick={() => (openId = null)} aria-label="Cerrar">
+          ✕
+        </button>
+      </header>
+
+      <dl>
+        <div><dt>Fecha</dt><dd class="data">{whenOf(owner)}</dd></div>
+        <div><dt>Tamaño</dt><dd class="data">{owner.width} × {owner.height} px</dd></div>
+        <div><dt>Archivo</dt><dd class="data">{sizeOf(owner)}</dd></div>
+      </dl>
+
+      <p class="path data" title={owner.path}>{owner.path}</p>
+
+      {#if owner.text}
+        <p class="eyebrow">Texto reconocido</p>
+        <p class="ocr">{owner.text}</p>
+      {/if}
+
+      <p class="eyebrow">Etiquetas</p>
+      <div class="tag-editor">
+        {#each owner.tags as name (name)}
+          <button
+            type="button"
+            class="chip removable"
+            title="Quitar «{name}»"
+            onclick={() => act(() => removeTag(owner.id, name))}
+          >
+            {name} ✕
+          </button>
+        {/each}
+        <input
+          class="new-tag"
+          placeholder="Añadir…"
+          bind:value={draftTag}
+          onkeydown={(event) => {
+            if (event.key === 'Enter') commitTag(owner)
+          }}
+          onblur={() => commitTag(owner)}
+        />
+      </div>
+
+      <div class="actions">
+        <button type="button" onclick={() => act(() => openPath(owner.path))}>Abrir</button>
+        <button type="button" onclick={() => act(() => revealInExplorer(owner.path))}>
+          Ver en la carpeta
+        </button>
+        <button
+          type="button"
+          class="danger"
+          title="La quita de la biblioteca; el archivo se queda donde está"
+          onclick={() => {
+            openId = null
+            void act(() => forgetCapture(owner.id, false))
+          }}
+        >
+          Quitar del índice
+        </button>
+      </div>
+    </aside>
+  {/if}
+</div>
+
+<style>
+  .library {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    flex: 1;
+    min-height: 0;
+  }
+
+  .filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .search {
+    flex: 1;
+    min-width: 18ch;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+  }
+
+  .chip {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+    padding: var(--space-1) var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  .chip:hover {
+    color: var(--text-primary);
+  }
+
+  .chip.active {
+    background: color-mix(in srgb, var(--snat-red) 18%, transparent);
+    border-color: var(--snat-red);
+    color: var(--text-primary);
+  }
+
+  .chip .count {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .clear {
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .shot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 4 / 3;
+    padding: 0;
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .card.selected .shot {
+    border-color: var(--snat-red);
+  }
+
+  .shot img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .missing {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .meta {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .when {
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+
+  .star {
+    padding: 0;
+    background: none;
+    border: none;
+    /* Apagada casi no se ve; encendida es lo único rojo de la tarjeta. */
+    color: var(--text-muted);
+    line-height: 1;
+  }
+
+  .star.on {
+    color: var(--snat-red);
+  }
+
+  .tags {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+  }
+
+  .detail header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .detail h3 {
+    margin: 0;
+    font-size: var(--text-base, 1rem);
+  }
+
+  .detail dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    margin: 0;
+  }
+
+  .detail dt {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .detail dd {
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .path {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ocr {
+    max-height: 8em;
+    margin: 0;
+    padding: var(--space-2);
+    background: var(--surface-1);
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+
+  .tag-editor {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .new-tag {
+    width: 12ch;
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-1);
+    border: 1px dashed var(--line-strong);
+    border-radius: 999px;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+  }
+
+  .actions button {
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-1);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .actions button:hover {
+    border-color: var(--snat-red);
+  }
+
+  .actions .danger:hover {
+    color: var(--snat-red-text);
+  }
+
+  .note,
+  .placeholder {
+    color: var(--text-secondary);
+  }
+
+  .placeholder {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    padding: var(--space-6);
+    background: var(--surface-1);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-lg);
+    text-align: center;
+  }
+
+  .placeholder p {
+    margin: 0;
+  }
+
+  .placeholder .hint {
+    max-width: 46ch;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+</style>

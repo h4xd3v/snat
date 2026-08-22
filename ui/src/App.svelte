@@ -7,6 +7,7 @@
    */
   import Countdown from './lib/Countdown.svelte'
   import Editor from './lib/editor/Editor.svelte'
+  import Library from './lib/Library.svelte'
   import MonitorMap from './lib/MonitorMap.svelte'
   import Presets from './lib/Presets.svelte'
   import Preview from './lib/Preview.svelte'
@@ -23,10 +24,11 @@
   } from './lib/ipc'
   import { toAppError, type AppError, type CaptureOutcome, type Config, type MonitorInfo } from './lib/types'
 
-  type View = 'capture' | 'presets' | 'settings'
+  type View = 'capture' | 'library' | 'presets' | 'settings'
 
   const VIEWS: { id: View; label: string }[] = [
     { id: 'capture', label: 'Capturar' },
+    { id: 'library', label: 'Biblioteca' },
     { id: 'presets', label: 'Presets' },
     { id: 'settings', label: 'Ajustes' },
   ]
@@ -252,6 +254,10 @@
           </p>
         </div>
       {/if}
+    </section>
+  {:else if view === 'library'}
+    <section class="panel">
+      <Library onerror={(failure) => (error = failure)} />
     </section>
   {:else if view === 'presets'}
     <section class="panel">

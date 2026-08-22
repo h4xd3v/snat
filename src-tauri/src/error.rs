@@ -59,6 +59,17 @@ pub enum AppError {
     #[error("la selección caducó; vuelve a lanzar la captura")]
     NoPendingCapture,
 
+    /// Fallo de la biblioteca de capturas.
+    #[error(transparent)]
+    Library(#[from] snat_library::LibraryError),
+
+    /// La biblioteca no está disponible en esta sesión.
+    ///
+    /// Ocurre si el archivo no se pudo abrir al arrancar. Snat sigue capturando;
+    /// solo la galería queda fuera de servicio.
+    #[error("la biblioteca de capturas no está disponible en esta sesión")]
+    NoLibrary,
+
     /// El editor mandó algo que no se puede exportar.
     #[error("no se pudo exportar la edición: {reason}")]
     Export {
@@ -89,6 +100,8 @@ impl AppError {
             Self::PresetNotFound { .. } => "preset",
             Self::NoPendingCapture => "expired",
             Self::Export { .. } => "export",
+            Self::Library(_) => "library",
+            Self::NoLibrary => "no-library",
             Self::NotImplemented { .. } => "unsupported",
         }
     }

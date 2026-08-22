@@ -13,6 +13,7 @@ mod events;
 mod export;
 mod flow;
 mod hotkeys;
+mod library;
 mod overlay;
 mod preview;
 mod state;
@@ -46,6 +47,7 @@ fn main() {
             app.manage(AppState::load());
             app.manage(hotkeys::Registry::default());
 
+            library::install(handle);
             tray::install(handle)?;
 
             // Un atajo ocupado por otra aplicación no debe impedir el arranque:
@@ -79,6 +81,14 @@ fn main() {
             commands::get_config,
             commands::save_config,
             commands::export_edited,
+            commands::search_library,
+            commands::count_library,
+            commands::list_tags,
+            commands::set_favorite,
+            commands::add_tag,
+            commands::remove_tag,
+            commands::forget_capture,
+            commands::open_path,
             commands::reveal_in_explorer,
         ])
         .on_window_event(|window, event| {

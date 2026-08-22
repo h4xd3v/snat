@@ -5,6 +5,7 @@ use std::sync::{Mutex, PoisonError};
 
 use snat_capture::{CursorImage, Screenshot, WindowInfo};
 use snat_core::Config;
+use snat_library::Library;
 
 /// Escritorio congelado mientras el overlay de selección está abierto.
 ///
@@ -33,6 +34,12 @@ pub struct AppState {
     /// Es atómica y no un `Mutex` porque la escribe el hilo de la interfaz (al
     /// pulsar Esc) mientras la lee el bucle de la cuenta atrás.
     countdown_cancelled: AtomicBool,
+    /// Índice de capturas (HU-25), o `None` si no se pudo abrir.
+    ///
+    /// Es opcional a propósito: una biblioteca ilegible no debe impedir
+    /// capturar, que es para lo que se abre Snat. La galería avisa y el resto
+    /// sigue funcionando.
+    library: Mutex<Option<Library>>,
 }
 
 impl AppState {
@@ -56,7 +63,27 @@ impl AppState {
             config: Mutex::new(config),
             pending: Mutex::new(None),
             countdown_cancelled: AtomicBool::new(false),
+            library: Mutex::new(None),
         }
+    }
+
+    /// Adopta la biblioteca ya abierta.
+    pub fn attach_library(&self, library: Library) {
+        *self.library.lock().unwrap_or_else(PoisonError::into_inner) = Some(library);
+    }
+
+    /// Ejecuta una operación sobre la biblioteca, si está disponible.
+    ///
+    /// El acceso va por closure para que el candado no salga de aquí: la
+    /// conexión de SQLite no es `Sync` y prestarla suelta invitaría a guardarla.
+    pub fn with_library<T>(&self, operation: impl FnOnce(&Library) -> T) -> Option<T> {
+        let guard = self.library.lock().unwrap_or_else(PoisonError::into_inner);
+        guard.as_ref().map(operation)
+    }
+
+    /// `true` si la biblioteca está disponible.
+    pub fn has_library(&self) -> bool {
+        self.library.lock().unwrap_or_else(PoisonError::into_inner).is_some()
     }
 
     /// Copia del estado actual de la configuración.
@@ -149,6 +176,23 @@ mod tests {
         state.cancel_countdown();
 
         assert!(state.countdown_cancelled());
+    }
+
+    #[test]
+    fn without_a_library_operations_are_skipped_instead_of_panicking() {
+        let state = AppState::with_config(Config::with_defaults());
+
+        assert!(!state.has_library());
+        assert!(state.with_library(|library| library.count()).is_none());
+    }
+
+    #[test]
+    fn an_attached_library_becomes_usable() {
+        let state = AppState::with_config(Config::with_defaults());
+        state.attach_library(Library::open_in_memory().unwrap());
+
+        assert!(state.has_library());
+        assert_eq!(state.with_library(|library| library.count().unwrap()), Some(0));
     }
 
     #[test]

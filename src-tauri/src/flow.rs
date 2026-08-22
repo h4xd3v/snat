@@ -208,6 +208,28 @@ pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result
     })
 }
 
+/// Entrega la captura y, si acabó en disco, la anota en la biblioteca (HU-25).
+///
+/// Va aparte de [`deliver`] porque son dos cosas distintas: entregar es ponerla
+/// donde el usuario la pidió, e indexar es acordarse de ella. Solo lo segundo
+/// necesita conocer la aplicación, y separarlas deja `deliver` comprobable sin
+/// levantar Tauri.
+///
+/// # Errors
+///
+/// Igual que [`deliver`]. Un fallo al indexar no es un error: la captura ya está
+/// entregada y el problema queda en el log.
+pub fn deliver_and_index(
+    app: &AppHandle,
+    shot: &Screenshot,
+    config: &Config,
+    delivery: Delivery,
+) -> Result<CaptureOutcome> {
+    let outcome = deliver(shot, config, delivery)?;
+    crate::library::index(app, shot, &outcome);
+    Ok(outcome)
+}
+
 /// Ejecuta una captura completa: oculta la ventana, espera, captura y entrega.
 ///
 /// Se ejecuta en el runtime asíncrono; la captura en sí va a un hilo aparte
@@ -241,9 +263,10 @@ pub async fn run(
 
     let outcome = {
         let config = config.clone();
+        let app = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let shot = target.capture(config.capture.include_cursor)?;
-            deliver(&shot, &config, delivery)
+            deliver_and_index(&app, &shot, &config, delivery)
         })
         .await
         .map_err(|err| AppError::Task { reason: err.to_string() })?

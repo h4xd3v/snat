@@ -41,6 +41,19 @@ pub fn library_db() -> Result<PathBuf> {
     Ok(config_dir()?.join("library.sqlite"))
 }
 
+/// Carpeta de miniaturas de la biblioteca: `%APPDATA%\snat\miniaturas`.
+///
+/// Van junto a la base de datos y no junto a las capturas a propósito: son
+/// caché, no documentos del usuario. Si se borran, la biblioteca sigue
+/// funcionando y la galería enseña el hueco.
+///
+/// # Errors
+///
+/// Igual que [`config_dir`].
+pub fn thumbnails_dir() -> Result<PathBuf> {
+    Ok(config_dir()?.join("miniaturas"))
+}
+
 /// Carpeta por defecto donde se guardan las capturas: `<Imágenes>\Snat`.
 ///
 /// # Errors
@@ -79,6 +92,11 @@ mod tests {
     fn config_dir_is_named_after_the_app() {
         let dir = config_dir().unwrap();
         assert_eq!(dir.file_name().and_then(|n| n.to_str()), Some(APP_DIR));
+    }
+
+    #[test]
+    fn thumbnails_live_next_to_the_database() {
+        assert_eq!(thumbnails_dir().unwrap().parent(), Some(config_dir().unwrap().as_path()));
     }
 
     #[test]

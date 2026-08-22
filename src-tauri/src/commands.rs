@@ -89,12 +89,13 @@ pub async fn finish_region_capture(region: Rect, app: AppHandle) -> Result<Captu
 
     close_overlay(&app);
 
+    let indexer = app.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let mut cropped = snat_capture::crop_to(&pending.desktop, region)?;
         if let Some(cursor) = &pending.cursor {
             cursor.blend_into(&mut cropped);
         }
-        flow::deliver(&cropped, &config, Delivery::from_config(&config))
+        flow::deliver_and_index(&indexer, &cropped, &config, Delivery::from_config(&config))
     })
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;
@@ -128,12 +129,13 @@ pub async fn finish_window_capture(window_id: u32, app: AppHandle) -> Result<Cap
         .map(|window| window.bounds)
         .ok_or(snat_capture::CaptureError::WindowNotFound { id: window_id })?;
 
+    let indexer = app.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let mut cropped = snat_capture::crop_to(&pending.desktop, bounds)?;
         if let Some(cursor) = &pending.cursor {
             cursor.blend_into(&mut cropped);
         }
-        flow::deliver(&cropped, &config, Delivery::from_config(&config))
+        flow::deliver_and_index(&indexer, &cropped, &config, Delivery::from_config(&config))
     })
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;
@@ -244,9 +246,10 @@ pub async fn export_edited(
 
     // Decodificar un PNG 4K y volver a codificarlo cuesta bastante más que un
     // fotograma; en el hilo de la interfaz congelaría el editor a media edición.
+    let indexer = app.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let shot = snat_capture::Screenshot::from_png(&bytes, snat_capture::CaptureSource::Edited)?;
-        flow::deliver(&shot, &config, delivery)
+        flow::deliver_and_index(&indexer, &shot, &config, delivery)
     })
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;
@@ -257,6 +260,132 @@ pub async fn export_edited(
         "edición exportada"
     );
     Ok(outcome)
+}
+
+// --- Biblioteca (HU-25, HU-26) ---
+
+/// Ejecuta una operación sobre la biblioteca o explica que no está disponible.
+fn with_library<T>(
+    app: &AppHandle,
+    operation: impl FnOnce(&snat_library::Library) -> snat_library::Result<T>,
+) -> Result<T> {
+    app.state::<AppState>()
+        .with_library(operation)
+        .ok_or(AppError::NoLibrary)?
+        .map_err(AppError::from)
+}
+
+/// Busca capturas en la biblioteca (HU-25).
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoLibrary`] si la biblioteca no se pudo abrir al
+/// arrancar, y el error de SQLite si la consulta falla.
+#[tauri::command]
+pub fn search_library(
+    query: snat_library::Query,
+    app: AppHandle,
+) -> Result<Vec<snat_library::Capture>> {
+    with_library(&app, |library| library.list(&query))
+}
+
+/// Cuántas capturas hay indexadas.
+///
+/// # Errors
+///
+/// Igual que [`search_library`].
+#[tauri::command]
+pub fn count_library(app: AppHandle) -> Result<u32> {
+    with_library(&app, snat_library::Library::count)
+}
+
+/// Etiquetas en uso, con cuántas capturas tiene cada una (HU-26).
+///
+/// # Errors
+///
+/// Igual que [`search_library`].
+#[tauri::command]
+pub fn list_tags(app: AppHandle) -> Result<Vec<(String, u32)>> {
+    with_library(&app, snat_library::Library::tags)
+}
+
+/// Marca o desmarca una captura como favorita (HU-26).
+///
+/// # Errors
+///
+/// Igual que [`search_library`].
+#[tauri::command]
+pub fn set_favorite(id: i64, favorite: bool, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.set_favorite(id, favorite))
+}
+
+/// Añade una etiqueta a una captura (HU-26).
+///
+/// # Errors
+///
+/// Igual que [`search_library`].
+#[tauri::command]
+pub fn add_tag(id: i64, tag: String, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.add_tag(id, &tag))
+}
+
+/// Quita una etiqueta de una captura (HU-26).
+///
+/// Las etiquetas que se quedan sin capturas se recogen aquí mismo, para que la
+/// lista de la galería no acumule nombres muertos.
+///
+/// # Errors
+///
+/// Igual que [`search_library`].
+#[tauri::command]
+pub fn remove_tag(id: i64, tag: String, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| {
+        library.remove_tag(id, &tag)?;
+        library.prune_tags()?;
+        Ok(())
+    })
+}
+
+/// Quita una captura de la biblioteca.
+///
+/// Con `delete_file` borra además el archivo del disco; sin él solo desaparece
+/// del índice y la imagen sigue donde estaba.
+///
+/// # Errors
+///
+/// Igual que [`search_library`]. Que el archivo no se pueda borrar no impide
+/// quitarlo del índice: queda en el log.
+#[tauri::command]
+pub fn forget_capture(id: i64, delete_file: bool, app: AppHandle) -> Result<()> {
+    let capture = with_library(&app, |library| library.get(id))?;
+
+    with_library(&app, |library| library.forget(id))?;
+    crate::library::forget_thumbnail(capture.thumbnail.as_deref());
+
+    if delete_file && let Err(err) = std::fs::remove_file(&capture.path) {
+        tracing::warn!(?err, path = %capture.path.display(), "no se pudo borrar la captura");
+    }
+
+    Ok(())
+}
+
+/// Abre un archivo con la aplicación predeterminada del sistema.
+///
+/// La galería lo usa para ver una captura a tamaño completo: la imagen vive en
+/// la carpeta que elija el usuario, y darle al WebView acceso a toda esa carpeta
+/// solo para enseñarla sería un precio demasiado alto.
+///
+/// # Errors
+///
+/// Falla si la ruta no existe o el sistema no sabe con qué abrirla.
+#[tauri::command]
+pub fn open_path(path: PathBuf, app: AppHandle) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt as _;
+
+    app.opener().open_path(path.to_string_lossy(), None::<&str>).map_err(|err| AppError::Opener {
+        path: path.display().to_string(),
+        reason: err.to_string(),
+    })
 }
 
 /// Abre el Explorador de Windows con el archivo indicado seleccionado.

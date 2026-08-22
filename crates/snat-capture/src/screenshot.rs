@@ -5,7 +5,7 @@ use std::path::Path;
 
 use chrono::{DateTime, Local};
 use image::codecs::jpeg::JpegEncoder;
-use image::{ImageFormat as EncoderFormat, RgbaImage};
+use image::{ImageFormat as EncoderFormat, RgbaImage, imageops};
 use snat_core::{ImageFormat, Rect};
 
 use crate::error::{CaptureError, Result};
@@ -131,6 +131,44 @@ impl Screenshot {
     /// editor no pasan por aquí, porque son no destructivas y viven en el canvas.
     pub const fn image_mut(&mut self) -> &mut RgbaImage {
         &mut self.image
+    }
+
+    /// Versión reducida de la captura para la galería (HU-25).
+    ///
+    /// El lado mayor pasa a medir `max_side` y el otro se ajusta manteniendo la
+    /// proporción. Una captura que ya sea más pequeña se devuelve tal cual: no
+    /// tiene sentido ampliarla para luego mostrarla reducida.
+    ///
+    /// Se usa un filtro triangular en vez de uno de mayor calidad porque una
+    /// miniatura de 320 px no llega a lucirlo y sí se nota el tiempo: esto corre
+    /// después de cada captura.
+    #[must_use]
+    pub fn thumbnail(&self, max_side: u32) -> Self {
+        let (width, height) = (self.image.width(), self.image.height());
+        let longest = width.max(height);
+
+        if max_side == 0 || longest <= max_side {
+            return self.clone();
+        }
+
+        // El redondeo puede dar cero en imágenes muy alargadas; una imagen de
+        // cero píxeles no se puede codificar.
+        let scale = f64::from(max_side) / f64::from(longest);
+        let scaled = |side: u32| ((f64::from(side) * scale).round() as u32).max(1);
+
+        let resized = imageops::resize(
+            &self.image,
+            scaled(width),
+            scaled(height),
+            imageops::FilterType::Triangle,
+        );
+
+        Self {
+            image: resized,
+            bounds: self.bounds,
+            source: self.source.clone(),
+            captured_at: self.captured_at,
+        }
     }
 
     /// Consume la captura y devuelve solo los píxeles.
@@ -291,6 +329,51 @@ mod tests {
     fn an_empty_payload_is_rejected() {
         let err = Screenshot::from_png(&[], CaptureSource::Edited).unwrap_err();
         assert!(matches!(err, CaptureError::Decode(_)));
+    }
+
+    #[test]
+    fn a_thumbnail_fits_inside_the_requested_side() {
+        let small = sample(1600, 900).thumbnail(320);
+        assert_eq!(small.width().max(small.height()), 320);
+    }
+
+    #[test]
+    fn a_thumbnail_keeps_the_proportions() {
+        let small = sample(1600, 900).thumbnail(320);
+        assert_eq!((small.width(), small.height()), (320, 180));
+    }
+
+    #[test]
+    fn a_tall_capture_is_reduced_by_its_height() {
+        let small = sample(600, 1200).thumbnail(300);
+        assert_eq!((small.width(), small.height()), (150, 300));
+    }
+
+    #[test]
+    fn a_capture_smaller_than_the_thumbnail_is_left_alone() {
+        let small = sample(100, 80).thumbnail(320);
+        assert_eq!((small.width(), small.height()), (100, 80));
+    }
+
+    #[test]
+    fn a_very_long_capture_never_collapses_to_zero() {
+        // 4000×3: el lado corto redondearía a cero sin el mínimo.
+        let small = sample(4000, 3).thumbnail(320);
+        assert!(small.height() >= 1, "alto {} no vale", small.height());
+    }
+
+    #[test]
+    fn a_thumbnail_keeps_the_metadata_of_its_capture() {
+        let original = sample(800, 600);
+        let small = original.thumbnail(100);
+
+        assert_eq!(small.bounds(), original.bounds());
+        assert_eq!(small.captured_at(), original.captured_at());
+    }
+
+    #[test]
+    fn a_thumbnail_can_be_encoded() {
+        assert!(sample(1600, 900).thumbnail(320).encode(ImageFormat::Png, 100).is_ok());
     }
 
     #[test]

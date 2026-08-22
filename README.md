@@ -7,8 +7,9 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > concreto, región y ventana, con temporizador, presets, atajos globales, puntero
 > opcional, copia al portapapeles y guardado automático (HU-01, 02, 03, 06, 07 y
 > 30). El editor de anotaciones ya dibuja flechas, líneas, rectángulos, elipses y
-> texto, con deshacer y rehacer (HU-15). Todo lo demás está en
-> [`plan_snat.md`](plan_snat.md).
+> texto, con deshacer y rehacer (HU-15). Y la biblioteca indexa cada captura que
+> se guarda, con galería, búsqueda, etiquetas y favoritos (HU-25, HU-26). Todo lo
+> demás está en [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 
@@ -33,7 +34,8 @@ siguientes son incrementales.
 Snat/
 ├── crates/
 │   ├── snat-core/      # Tipos, configuración, presets. Sin dependencias de Windows.
-│   └── snat-capture/   # Motor de captura sobre Windows Graphics Capture.
+│   ├── snat-capture/   # Motor de captura sobre Windows Graphics Capture.
+│   └── snat-library/   # Índice SQLite: galería, búsqueda, etiquetas, favoritos.
 ├── src-tauri/          # Aplicación Tauri 2: comandos, bandeja, estado.
 ├── ui/                 # Frontend Svelte 5 + TypeScript.
 │   └── src/lib/editor/ # Editor de anotaciones: modelo puro + lienzo Konva.
@@ -42,9 +44,8 @@ Snat/
 └── docs/adr/           # Decisiones de arquitectura y su porqué.
 ```
 
-Los crates `snat-record`, `snat-ocr` y `snat-library` que describe el plan se
-añadirán en sus fases respectivas (4, 3 y 3). Crearlos vacíos ahora solo
-alargaría cada compilación.
+Los crates `snat-record` y `snat-ocr` que describe el plan se añadirán en sus
+fases respectivas (4 y 3). Crearlos vacíos ahora solo alargaría cada compilación.
 
 ## Desarrollo
 
@@ -88,3 +89,13 @@ cargo run --release --manifest-path tools/icon-gen/Cargo.toml
 Se guarda en `%APPDATA%\snat\config.json` y se escribe de forma atómica. Un
 archivo ausente significa primer arranque; uno corrupto se registra en el log y
 se ignora sin sobrescribirlo, para que puedas recuperarlo.
+
+## Biblioteca
+
+Cada captura que llega a disco se indexa en `%APPDATA%\snat\library.sqlite`, con
+su miniatura en `%APPDATA%\snat\miniaturas`. Las capturas que solo van al
+portapapeles no se indexan: no dejan archivo al que apuntar.
+
+El índice no vigila el disco. Si mueves o borras una captura desde el Explorador,
+su ficha sigue ahí; «Quitar del índice» la retira sin tocar el archivo. Las
+miniaturas son caché: borrarlas no rompe nada, solo deja huecos en la galería.

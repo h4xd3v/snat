@@ -11,11 +11,14 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import {
   toAppError,
   type AppError,
+  type Capture,
   type CaptureKind,
   type CaptureOutcome,
   type Config,
+  type LibraryQuery,
   type MonitorInfo,
   type Rect,
+  type TagCount,
   type WindowInfo,
 } from './types'
 
@@ -151,9 +154,56 @@ export async function exportEdited(
   }
 }
 
+// --- Biblioteca (HU-25, HU-26) ---
+
+/** Busca capturas indexadas, de la más reciente a la más antigua. */
+export function searchLibrary(query: LibraryQuery = {}): Promise<Capture[]> {
+  return call<Capture[]>('search_library', { query })
+}
+
+/** Cuántas capturas hay indexadas. */
+export function countLibrary(): Promise<number> {
+  return call<number>('count_library')
+}
+
+/** Etiquetas en uso, con cuántas capturas lleva cada una. */
+export function listTags(): Promise<TagCount[]> {
+  return call<TagCount[]>('list_tags')
+}
+
+/** Marca o desmarca una captura como favorita. */
+export function setFavorite(id: number, favorite: boolean): Promise<void> {
+  return call<void>('set_favorite', { id, favorite })
+}
+
+/** Añade una etiqueta a una captura. */
+export function addTag(id: number, tag: string): Promise<void> {
+  return call<void>('add_tag', { id, tag })
+}
+
+/** Quita una etiqueta de una captura. */
+export function removeTag(id: number, tag: string): Promise<void> {
+  return call<void>('remove_tag', { id, tag })
+}
+
+/**
+ * Quita una captura de la biblioteca.
+ *
+ * @param deleteFile `true` borra además el archivo del disco; `false` lo deja
+ * donde está y solo lo saca del índice.
+ */
+export function forgetCapture(id: number, deleteFile: boolean): Promise<void> {
+  return call<void>('forget_capture', { id, deleteFile })
+}
+
 /** Abre el Explorador con el archivo seleccionado. */
 export function revealInExplorer(path: string): Promise<void> {
   return call<void>('reveal_in_explorer', { path })
+}
+
+/** Abre un archivo con la aplicación predeterminada del sistema. */
+export function openPath(path: string): Promise<void> {
+  return call<void>('open_path', { path })
 }
 
 /**

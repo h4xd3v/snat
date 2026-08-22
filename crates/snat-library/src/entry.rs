@@ -1,0 +1,141 @@
+//! Lo que la biblioteca guarda de cada captura (HU-25, HU-26).
+
+use std::path::PathBuf;
+
+use chrono::{DateTime, Local, Utc};
+use serde::Serialize;
+
+use crate::error::{LibraryError, Result};
+
+/// Datos de una captura recién guardada, antes de tener identificador.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewCapture {
+    /// Archivo definitivo en disco.
+    pub path: PathBuf,
+    /// Miniatura para la galería, si se pudo generar.
+    pub thumbnail: Option<PathBuf>,
+    /// Instante en que se tomó.
+    pub captured_at: DateTime<Local>,
+    /// Etiqueta del origen: nombre del monitor, la aplicación, «Región»…
+    pub source: String,
+    /// Anchura en píxeles.
+    pub width: u32,
+    /// Altura en píxeles.
+    pub height: u32,
+    /// Tamaño del archivo en bytes.
+    pub bytes: u64,
+}
+
+/// Una captura ya indexada, tal como la ve la galería.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capture {
+    /// Identificador dentro de la biblioteca.
+    pub id: i64,
+    /// Archivo en disco. Puede haber desaparecido: ver [`Capture::exists`].
+    pub path: PathBuf,
+    /// Miniatura para la galería.
+    pub thumbnail: Option<PathBuf>,
+    /// Instante de la captura, en RFC 3339 con la zona local.
+    pub captured_at: String,
+    /// Etiqueta del origen.
+    pub source: String,
+    /// Anchura en píxeles.
+    pub width: u32,
+    /// Altura en píxeles.
+    pub height: u32,
+    /// Tamaño del archivo en bytes.
+    pub bytes: u64,
+    /// Marcada como favorita (HU-26).
+    pub favorite: bool,
+    /// Texto reconocido por OCR, si se ha extraído (HU-23).
+    pub text: Option<String>,
+    /// Etiquetas del usuario, en orden alfabético (HU-26).
+    pub tags: Vec<String>,
+}
+
+impl Capture {
+    /// `true` si el archivo sigue estando donde la biblioteca cree.
+    ///
+    /// La biblioteca no vigila el disco: el usuario puede mover o borrar sus
+    /// capturas desde el Explorador, y la galería tiene que poder decirlo en vez
+    /// de enseñar un hueco.
+    #[must_use]
+    pub fn exists(&self) -> bool {
+        self.path.is_file()
+    }
+}
+
+/// Convierte un instante al texto que se guarda en la base de datos.
+///
+/// Se normaliza a UTC a propósito: así el texto ordena igual que el tiempo, que
+/// es lo que permite paginar por fecha sin convertir cada fila. En zonas con
+/// horario de verano, guardar la hora local con su desplazamiento rompería ese
+/// orden justo en el cambio de hora.
+pub(crate) fn encode_instant(instant: DateTime<Local>) -> String {
+    instant.with_timezone(&Utc).to_rfc3339()
+}
+
+/// Lee un instante guardado y lo devuelve en la zona local del usuario.
+pub(crate) fn decode_instant(id: i64, raw: &str) -> Result<DateTime<Local>> {
+    DateTime::parse_from_rfc3339(raw).map(|parsed| parsed.with_timezone(&Local)).map_err(|source| {
+        LibraryError::Corrupt { id, reason: format!("fecha «{raw}» ilegible: {source}") }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone as _;
+
+    use super::*;
+
+    #[test]
+    fn an_instant_survives_the_round_trip() {
+        let original = Local.with_ymd_and_hms(2026, 8, 21, 14, 5, 9).unwrap();
+        let decoded = decode_instant(1, &encode_instant(original)).unwrap();
+
+        assert_eq!(decoded, original);
+    }
+
+    #[test]
+    fn stored_instants_are_normalised_to_utc() {
+        let instant = Local.with_ymd_and_hms(2026, 8, 21, 14, 5, 9).unwrap();
+        let encoded = encode_instant(instant);
+
+        assert!(encoded.ends_with("+00:00"), "esperaba UTC, guardé {encoded}");
+    }
+
+    #[test]
+    fn stored_instants_sort_like_time() {
+        // Es la propiedad de la que depende ordenar por fecha en SQL.
+        let earlier = encode_instant(Local.with_ymd_and_hms(2026, 8, 21, 1, 0, 0).unwrap());
+        let later = encode_instant(Local.with_ymd_and_hms(2026, 8, 21, 23, 0, 0).unwrap());
+
+        assert!(earlier < later, "{earlier} debería ordenar antes que {later}");
+    }
+
+    #[test]
+    fn an_unreadable_date_names_the_row() {
+        let err = decode_instant(42, "ayer por la tarde").unwrap_err();
+        assert!(matches!(err, LibraryError::Corrupt { id: 42, .. }));
+    }
+
+    #[test]
+    fn a_capture_pointing_nowhere_reports_it() {
+        let capture = Capture {
+            id: 1,
+            path: PathBuf::from(r"C:\no\existe.png"),
+            thumbnail: None,
+            captured_at: String::new(),
+            source: "Región".to_owned(),
+            width: 10,
+            height: 10,
+            bytes: 100,
+            favorite: false,
+            text: None,
+            tags: Vec::new(),
+        };
+
+        assert!(!capture.exists());
+    }
+}
