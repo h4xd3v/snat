@@ -25,7 +25,7 @@
 use image::{Rgba, RgbaImage};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits,
-    GetObjectW, HBITMAP, HDC, ReleaseDC, RGBQUAD,
+    GetObjectW, HBITMAP, HDC, RGBQUAD, ReleaseDC,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CURSOR_SHOWING, CURSORINFO, CopyIcon, DestroyIcon, GetCursorInfo, GetIconInfo, HICON, ICONINFO,
@@ -103,10 +103,7 @@ impl CursorImage {
 /// Devuelve [`CaptureError::Cursor`] si el sistema rechaza alguna de las
 /// llamadas necesarias para leer el icono o sus mapas de bits.
 pub fn capture_cursor() -> Result<Option<CursorImage>> {
-    let mut info = CURSORINFO {
-        cbSize: size_of::<CURSORINFO>() as u32,
-        ..Default::default()
-    };
+    let mut info = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
 
     // SAFETY: `info` está inicializado y `cbSize` declara su tamaño real, que es
     // la única precondición de GetCursorInfo.
@@ -642,10 +639,7 @@ mod tests {
     use snat_core::Rect;
 
     fn cursor_at(x: i32, y: i32) -> CursorImage {
-        CursorImage {
-            image: RgbaImage::from_pixel(2, 2, Rgba([230, 57, 70, 255])),
-            origin: (x, y),
-        }
+        CursorImage { image: RgbaImage::from_pixel(2, 2, Rgba([230, 57, 70, 255])), origin: (x, y) }
     }
 
     fn shot_of(bounds: Rect, width: u32, height: u32) -> Screenshot {
@@ -685,6 +679,30 @@ mod tests {
         cursor_at(5_000, 5_000).blend_into(&mut shot);
 
         assert!(shot.image().pixels().all(|pixel| *pixel == Rgba([0, 0, 0, 255])));
+    }
+
+    #[test]
+    fn the_cursor_survives_a_crop_of_the_frozen_desktop() {
+        // Es el camino del overlay (HU-02, HU-03): se congela el escritorio, el
+        // usuario recorta, y el puntero se compone sobre el recorte. Sus límites
+        // ya no empiezan en el origen, que es donde falla restar a secas.
+        let desktop = shot_of(Rect::new(0, 0, 400, 300), 400, 300);
+        let mut cropped = crate::capture::crop_to(&desktop, Rect::new(100, 80, 120, 90)).unwrap();
+
+        cursor_at(150, 120).blend_into(&mut cropped);
+
+        assert_eq!(*cropped.image().get_pixel(50, 40), Rgba([230, 57, 70, 255]));
+    }
+
+    #[test]
+    fn a_cursor_outside_the_crop_does_not_appear_in_it() {
+        let desktop = shot_of(Rect::new(0, 0, 400, 300), 400, 300);
+        let mut cropped = crate::capture::crop_to(&desktop, Rect::new(100, 80, 120, 90)).unwrap();
+
+        // El puntero estaba en el escritorio, pero fuera de lo que se recortó.
+        cursor_at(10, 10).blend_into(&mut cropped);
+
+        assert!(cropped.image().pixels().all(|pixel| *pixel == Rgba([0, 0, 0, 255])));
     }
 
     #[test]

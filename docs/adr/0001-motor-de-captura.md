@@ -46,10 +46,17 @@ que mantener al día.
 
 **Limitaciones que esto nos impone y hay que resolver en Fase 1:**
 
-1. **El cursor nunca sale.** La ruta WGC de `xcap` llama a
-   `SetIsCursorCaptureEnabled(false)` sin ofrecer alternativa. La opción
-   «incluir puntero» de HU-01 exigirá componerlo a mano con `GetCursorInfo` +
-   `DrawIconEx` sobre la imagen ya capturada.
+1. **El cursor nunca sale.** ✅ *Resuelto en la Fase 1.* La ruta WGC de `xcap`
+   llama a `SetIsCursorCaptureEnabled(false)` sin ofrecer alternativa, así que
+   `snat_capture::cursor` lee el puntero aparte con `GetCursorInfo` y lo compone
+   sobre la imagen ya capturada cuando `capture.includeCursor` está activo.
+
+   Se descartó el `DrawIconEx` que preveía esta decisión: dibujar el icono sobre
+   un DIB con `DI_NORMAL` mezcla el cursor contra el fondo del propio DIB y
+   pierde el canal alfa de los cursores de 32 bits, que son la mayoría. En su
+   lugar se leen los dos mapas de bits del icono con `GetDIBits` y se componen a
+   mano, lo que además deja la lógica de decodificación en funciones puras que
+   se pueden probar sin pantalla.
 2. **Borde amarillo en Windows 10 antiguo.** `SetIsBorderRequired(false)` no
    existe antes de 20H1; ahí la captura llevará el borde de WGC. `xcap` lo
    intenta y lo ignora si falla, que es el comportamiento correcto.

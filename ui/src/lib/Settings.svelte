@@ -61,6 +61,20 @@
       </span>
     </label>
     <p class="hint">Tiempo antes de disparar, para colocar menús o ventanas.</p>
+
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={config.capture.includeCursor}
+        onchange={(e) =>
+          update({ capture: { ...config.capture, includeCursor: e.currentTarget.checked } })}
+      />
+      <span>Incluir el puntero del ratón</span>
+    </label>
+    <p class="hint">
+      El puntero se dibuja encima de la captura. En la selección de región o
+      ventana es el que había al abrir la selección, no el que mueves al elegir.
+    </p>
   </section>
 
   <section>

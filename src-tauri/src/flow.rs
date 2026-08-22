@@ -31,14 +31,42 @@ pub enum Target {
 }
 
 impl Target {
-    /// Ejecuta la captura correspondiente.
-    fn capture(self) -> Result<Screenshot> {
-        let shot = match self {
+    /// Ejecuta la captura correspondiente, con el puntero si se pide (HU-01).
+    fn capture(self, include_cursor: bool) -> Result<Screenshot> {
+        // El puntero se lee antes de capturar y no después: leerlo es inmediato
+        // y capturar cuesta decenas de milisegundos, así que este orden lo deja
+        // donde el usuario lo vio al disparar y no donde acabó el ratón.
+        let cursor = if include_cursor { read_cursor() } else { None };
+
+        let mut shot = match self {
             Self::Monitor(None) => snat_capture::capture_primary()?,
             Self::Monitor(Some(id)) => snat_capture::capture_monitor(id)?,
             Self::VirtualDesktop => snat_capture::capture_all_monitors()?,
         };
+
+        if let Some(cursor) = cursor {
+            cursor.blend_into(&mut shot);
+        }
         Ok(shot)
+    }
+}
+
+/// Lee el puntero del ratón para componerlo sobre una captura (HU-01).
+///
+/// Windows Graphics Capture no lo dibuja, así que hay que leerlo aparte. Un
+/// fallo aquí no invalida nada: la captura sale sin cursor y el motivo queda en
+/// el log, porque perder la flecha es mucho menos grave que perder la captura.
+pub fn read_cursor() -> Option<snat_capture::CursorImage> {
+    match snat_capture::capture_cursor() {
+        Ok(Some(cursor)) => Some(cursor),
+        Ok(None) => {
+            tracing::debug!("el puntero estaba oculto al capturar");
+            None
+        }
+        Err(err) => {
+            tracing::warn!(%err, "no se pudo leer el puntero; la captura sale sin él");
+            None
+        }
     }
 }
 
@@ -214,7 +242,8 @@ pub async fn run(
     let outcome = {
         let config = config.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            target.capture().and_then(|shot| deliver(&shot, &config, delivery))
+            let shot = target.capture(config.capture.include_cursor)?;
+            deliver(&shot, &config, delivery)
         })
         .await
         .map_err(|err| AppError::Task { reason: err.to_string() })?

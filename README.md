@@ -2,9 +2,12 @@
 
 Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 
-> **Estado: Fase 0 completada.** La aplicación vive en la bandeja del sistema,
-> enumera los monitores y captura pantalla completa con Windows Graphics
-> Capture. Todo lo demás está en [`plan_snat.md`](plan_snat.md).
+> **Estado: Fase 1 completada.** Snat vive en la bandeja del sistema y ya
+> reemplaza a la tecla Impr Pant: captura pantalla completa, monitor concreto,
+> región y ventana, con temporizador, presets, atajos globales, puntero opcional,
+> copia al portapapeles y guardado automático (HU-01, 02, 03, 06, 07 y 30).
+> El editor de anotaciones es la Fase 2. Todo lo demás está en
+> [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 

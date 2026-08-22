@@ -90,7 +90,10 @@ pub async fn finish_region_capture(region: Rect, app: AppHandle) -> Result<Captu
     close_overlay(&app);
 
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        let cropped = snat_capture::crop_to(&pending.desktop, region)?;
+        let mut cropped = snat_capture::crop_to(&pending.desktop, region)?;
+        if let Some(cursor) = &pending.cursor {
+            cursor.blend_into(&mut cropped);
+        }
         flow::deliver(&cropped, &config, Delivery::from_config(&config))
     })
     .await
@@ -104,7 +107,8 @@ pub async fn finish_region_capture(region: Rect, app: AppHandle) -> Result<Captu
 ///
 /// La imagen sale del escritorio congelado en vez de recapturar la ventana: así
 /// el resultado coincide exactamente con lo que el usuario vio resaltado, aunque
-/// la ventana se haya movido o cerrado mientras tanto.
+/// la ventana se haya movido o cerrado mientras tanto. El puntero, si la
+/// configuración lo pide, es el que había al abrir el overlay.
 ///
 /// # Errors
 ///
@@ -125,7 +129,10 @@ pub async fn finish_window_capture(window_id: u32, app: AppHandle) -> Result<Cap
         .ok_or(snat_capture::CaptureError::WindowNotFound { id: window_id })?;
 
     let outcome = tauri::async_runtime::spawn_blocking(move || {
-        let cropped = snat_capture::crop_to(&pending.desktop, bounds)?;
+        let mut cropped = snat_capture::crop_to(&pending.desktop, bounds)?;
+        if let Some(cursor) = &pending.cursor {
+            cursor.blend_into(&mut cropped);
+        }
         flow::deliver(&cropped, &config, Delivery::from_config(&config))
     })
     .await

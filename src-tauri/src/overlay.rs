@@ -70,7 +70,14 @@ pub async fn open(app: &AppHandle, mode: Mode) -> Result<()> {
         tokio::time::sleep(std::time::Duration::from_millis(120)).await;
     }
 
+    let include_cursor = app.state::<AppState>().config().capture.include_cursor;
+
     let frozen = tauri::async_runtime::spawn_blocking(move || {
+        // El puntero se lee antes de congelar, por lo mismo que en `flow`: así
+        // queda donde estaba al abrir el overlay. No se compone aquí; ver
+        // [`PendingCapture::cursor`].
+        let cursor = if include_cursor { crate::flow::read_cursor() } else { None };
+
         let desktop = snat_capture::capture_all_monitors()?;
         // Enumerar aquí y no en el frontend congela también el z-order: la
         // ventana que el usuario ve al frente es la que Snat resaltará.
@@ -78,7 +85,7 @@ pub async fn open(app: &AppHandle, mode: Mode) -> Result<()> {
             Mode::Window => snat_capture::list_windows().unwrap_or_default(),
             Mode::Region => Vec::new(),
         };
-        Ok::<_, snat_capture::CaptureError>(PendingCapture { desktop, windows })
+        Ok::<_, snat_capture::CaptureError>(PendingCapture { desktop, windows, cursor })
     })
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;

@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use snat_capture::{Screenshot, WindowInfo};
+use snat_capture::{CursorImage, Screenshot, WindowInfo};
 use snat_core::Config;
 
 /// Escritorio congelado mientras el overlay de selección está abierto.
@@ -15,6 +15,13 @@ pub struct PendingCapture {
     pub desktop: Screenshot,
     /// Ventanas visibles cuando se congeló, de la más al frente a la más al fondo.
     pub windows: Vec<WindowInfo>,
+    /// Puntero del ratón leído al congelar, si la configuración lo pide (HU-01).
+    ///
+    /// Se guarda aparte en lugar de componerlo ya sobre `desktop` a propósito:
+    /// el overlay muestra ese escritorio de fondo, y un puntero congelado al
+    /// lado del que el usuario está moviendo se ve como un error. Solo se
+    /// compone sobre el recorte final.
+    pub cursor: Option<CursorImage>,
 }
 
 /// Estado vivo de la aplicación.
@@ -162,7 +169,7 @@ mod tests {
             Rect::new(0, 0, 4, 4),
             CaptureSource::VirtualDesktop,
         );
-        state.set_pending(PendingCapture { desktop: shot, windows: Vec::new() });
+        state.set_pending(PendingCapture { desktop: shot, windows: Vec::new(), cursor: None });
 
         assert!(state.take_pending().is_some());
         assert!(state.take_pending().is_none(), "la segunda toma debe salir vacía");
