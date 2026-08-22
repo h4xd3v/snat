@@ -61,6 +61,12 @@
     { id: 'rect', label: 'Rectángulo', hint: 'Encuadrar una zona (R)', glyph: '▭' },
     { id: 'ellipse', label: 'Elipse', hint: 'Rodear un detalle (E)', glyph: '◯' },
     { id: 'text', label: 'Texto', hint: 'Escribir una nota (T)', glyph: 'T' },
+    {
+      id: 'step',
+      label: 'Paso',
+      hint: 'Marca numerada; cada clic pone la siguiente (S)',
+      glyph: '①',
+    },
   ]
 
   /**

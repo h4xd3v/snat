@@ -10,7 +10,14 @@
 
 import Konva from 'konva'
 
-import { anchorOf, type Annotation, type Mask } from './model'
+import {
+  anchorOf,
+  readableInk,
+  stepRadius,
+  type Annotation,
+  type Mask,
+  type Step,
+} from './model'
 
 /** Nombre con el que se marcan los nodos de anotación dentro del lienzo. */
 export const NODE_NAME = 'annotation'
@@ -37,9 +44,16 @@ const FONT = 'Inter, system-ui, sans-serif'
  * HU-17: difuminar exige tener los píxeles que hay debajo, y un rectángulo o
  * una flecha no.
  */
-export function toNode(annotation: Annotation, backdrop?: HTMLImageElement): Konva.Shape {
+export function toNode(
+  annotation: Annotation,
+  backdrop?: HTMLImageElement,
+  stepNumber?: number,
+): Konva.Shape {
   if (annotation.kind === 'blur' || annotation.kind === 'pixelate') {
     return maskNode(annotation, backdrop)
+  }
+  if (annotation.kind === 'step') {
+    return stepNode(annotation, stepNumber ?? 1)
   }
   if (annotation.kind === 'redact') {
     const { box } = annotation
@@ -117,6 +131,48 @@ export function applyMaskFilter(node: Konva.Image, annotation: Mask) {
   }
 }
 
+/**
+ * Dibuja una marca de paso: un disco con su número dentro (HU-16).
+ *
+ * Va en una sola figura con su propio pintado en vez de un grupo con un círculo
+ * y un texto. Un grupo obligaría a centrar el texto a mano cada vez que cambia
+ * el número —«1» y «10» no miden lo mismo— y aquí el lienzo lo centra solo.
+ */
+function stepNode(annotation: Step, number: number): Konva.Shape {
+  const radius = stepRadius(annotation.style)
+  const label = String(number)
+
+  return new Konva.Shape({
+    id: annotation.id,
+    name: NODE_NAME,
+    x: annotation.at.x,
+    y: annotation.at.y,
+    fill: annotation.style.color,
+    stroke: readableInk(annotation.style.color),
+    strokeWidth: Math.max(1, radius / 10),
+    sceneFunc: (context, shape) => {
+      context.beginPath()
+      context.arc(0, 0, radius, 0, Math.PI * 2, false)
+      context.closePath()
+      context.fillStrokeShape(shape)
+
+      context.fillStyle = readableInk(annotation.style.color)
+      context.font = `600 ${Math.round(radius * 1.15)}px ${FONT}`
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      // El desplazamiento compensa que la línea base de una cifra no cae
+      // exactamente en el centro óptico del disco.
+      context.fillText(label, 0, radius * 0.06)
+    },
+    hitFunc: (context, shape) => {
+      context.beginPath()
+      context.arc(0, 0, radius, 0, Math.PI * 2, false)
+      context.closePath()
+      context.fillStrokeShape(shape)
+    },
+  })
+}
+
 /** Construye el nodo de una anotación de trazo: flechas, cajas y texto. */
 function drawnNode(annotation: Annotation): Konva.Shape {
   const { color, strokeWidth, fill, fontSize } = annotation.style
@@ -174,8 +230,9 @@ function drawnNode(annotation: Annotation): Konva.Shape {
     case 'blur':
     case 'pixelate':
     case 'redact':
+    case 'step':
       // Los trata `toNode` antes de llegar aquí; el compilador necesita la rama.
-      throw new Error('una ocultación no se dibuja como trazo')
+      throw new Error('esta anotación no se dibuja como trazo')
 
     case 'text':
       return new Konva.Text({
@@ -210,5 +267,13 @@ function pointsOf(segment: { from: { x: number; y: number }; to: { x: number; y:
  * estirándolo, para que el cuerpo de la letra sea un número redondo.
  */
 export function isResizable(annotation: Annotation): boolean {
-  return annotation.kind !== 'arrow' && annotation.kind !== 'line' && annotation.kind !== 'text'
+  // Una marca de paso se agranda subiendo el cuerpo de letra en la barra, no
+  // estirándola: así todas las de una guía miden lo mismo.
+  return (
+    annotation.kind === 'rect' ||
+    annotation.kind === 'ellipse' ||
+    annotation.kind === 'blur' ||
+    annotation.kind === 'pixelate' ||
+    annotation.kind === 'redact'
+  )
 }

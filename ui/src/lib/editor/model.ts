@@ -38,6 +38,7 @@ export type Tool =
   | 'blur'
   | 'pixelate'
   | 'redact'
+  | 'step'
 
 /** Tipos de anotación que se pueden dibujar. Es {@link Tool} sin `select`. */
 export type AnnotationKind = Exclude<Tool, 'select'>
@@ -105,6 +106,25 @@ export interface Mask extends Common {
   box: Box
 }
 
+/**
+ * Marca de paso numerada (HU-16).
+ *
+ * # Por qué el número no se guarda aquí
+ *
+ * El número **no es un campo**: se deduce de la posición de la marca entre las
+ * demás marcas del documento. Guardarlo obligaría a mantenerlo a mano en cada
+ * borrado, cada deshacer y cada reordenación, y bastaría un olvido para tener
+ * dos pasos «3» o saltar del 2 al 4.
+ *
+ * Derivándolo, borrar el paso 2 de cinco renumera los siguientes sin que nadie
+ * tenga que acordarse, que es justo lo que se espera al montar una guía.
+ */
+export interface Step extends Common {
+  kind: 'step'
+  /** Centro de la marca, en píxeles de la imagen. */
+  at: Point
+}
+
 /** Anotación de texto, anclada por su esquina superior izquierda. */
 export interface TextNote extends Common {
   kind: 'text'
@@ -113,7 +133,7 @@ export interface TextNote extends Common {
 }
 
 /** Cualquier anotación del documento. */
-export type Annotation = Segment | Shape | Mask | TextNote
+export type Annotation = Segment | Shape | Mask | Step | TextNote
 
 /**
  * Lo que se está editando.
@@ -201,6 +221,10 @@ export function createAnnotation(
     case 'pixelate':
     case 'redact':
       return { id, kind, style, box: boxFrom(from, to) }
+    case 'step':
+      // Una marca de paso se pone de un clic: no tiene sentido arrastrarla para
+      // darle tamaño, así que se ancla donde se pulsó.
+      return { id, kind, style, at: from }
     case 'text':
       return { id, kind, style, at: from, text: '' }
   }
@@ -229,6 +253,9 @@ export function isSubstantial(annotation: Annotation): boolean {
     case 'pixelate':
     case 'redact':
       return annotation.box.width >= MINIMUM && annotation.box.height >= MINIMUM
+    case 'step':
+      // Siempre cuenta: nace de un clic y ya está completa.
+      return true
     case 'text':
       return annotation.text.trim().length > 0
   }
@@ -258,6 +285,52 @@ export function replace(doc: Doc, annotation: Annotation): Doc {
       current.id === annotation.id ? annotation : current,
     ),
   }
+}
+
+/**
+ * Número que le toca a una marca de paso, empezando en uno (HU-16).
+ *
+ * Es su posición entre las demás marcas, en el orden en que se pusieron.
+ * Devuelve `null` si la anotación no es una marca o ya no está en el documento.
+ */
+export function stepNumber(doc: Doc, id: AnnotationId): number | null {
+  const position = doc.annotations
+    .filter((annotation) => annotation.kind === 'step')
+    .findIndex((annotation) => annotation.id === id)
+
+  return position < 0 ? null : position + 1
+}
+
+/** Cuántas marcas de paso tiene el documento. */
+export function stepCount(doc: Doc): number {
+  return doc.annotations.filter((annotation) => annotation.kind === 'step').length
+}
+
+/**
+ * Radio de la marca, derivado del cuerpo de la tipografía.
+ *
+ * Va atado al tamaño de letra para que el número quepa siempre: subir el cuerpo
+ * y que el círculo no crezca dejaría el dígito fuera.
+ */
+export function stepRadius(style: Style): number {
+  return Math.max(10, style.fontSize)
+}
+
+/**
+ * Color de tinta que se lee sobre un fondo dado.
+ *
+ * La paleta de la barra lleva desde el blanco hueso hasta el navy casi negro, y
+ * un número blanco sobre el blanco no se ve. La luminancia decide.
+ */
+export function readableInk(background: string): string {
+  const hex = background.replace('#', '')
+  if (hex.length !== 6) return '#F1FAEE'
+
+  const channel = (at: number) => Number.parseInt(hex.slice(at, at + 2), 16)
+  // Coeficientes de luminancia percibida: el ojo ve mucho más el verde.
+  const luminance = (channel(0) * 299 + channel(2) * 587 + channel(4) * 114) / 1000
+
+  return luminance > 140 ? '#0D1B2A' : '#F1FAEE'
 }
 
 /** `true` si la anotación tapa lo que hay debajo (HU-17). */
@@ -350,6 +423,7 @@ export function applyTransform(annotation: Annotation, transform: Transform): An
         },
       }
     }
+    case 'step':
     case 'text':
       return { ...annotation, at: { x: annotation.at.x + dx, y: annotation.at.y + dy } }
   }
@@ -390,6 +464,7 @@ export function anchorOf(annotation: Annotation): Point {
         x: annotation.box.x + annotation.box.width / 2,
         y: annotation.box.y + annotation.box.height / 2,
       }
+    case 'step':
     case 'text':
       return annotation.at
   }

@@ -12,8 +12,8 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > texto (HU-23, HU-25, HU-26). Y ya graba la pantalla a MP4, con pausa y
 > reanudación (HU-08), y captura páginas enteras recorriéndolas (HU-04). Exporta
 > a PNG, JPEG, BMP, WebP y PDF de varias páginas (HU-29), y sabe tapar lo que no
-> debe salir (HU-17) y recortar la captura (HU-18). Todo lo demás está en
-> [`plan_snat.md`](plan_snat.md).
+> debe salir (HU-17), recortar la captura (HU-18) y numerar pasos (HU-16). Todo
+> lo demás está en [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 
@@ -140,6 +140,16 @@ variante manual de HU-05, donde desplazas tú y Snat solo une.
 
 Los detalles y los tres afinados que hicieron falta están en
 [`docs/adr/0005`](docs/adr/0005-captura-con-desplazamiento.md).
+
+## Guías paso a paso
+
+La herramienta **Paso** (tecla `S`) pone una marca numerada de un clic. Cada
+nueva toma el número siguiente.
+
+El número **no se guarda**: se deduce de la posición de la marca entre las
+demás. Por eso borrar el paso 2 de cinco renumera los siguientes sin que nadie
+tenga que acordarse, y deshacer devuelve la numeración anterior. Guardarlo
+habría bastado un olvido para acabar con dos pasos «3».
 
 ## Recortar
 

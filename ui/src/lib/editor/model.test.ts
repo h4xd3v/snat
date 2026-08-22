@@ -21,8 +21,12 @@ import {
   remove,
   restingPlacement,
   replace,
+  readableInk,
   sourceRegion,
   startHistory,
+  stepCount,
+  stepNumber,
+  stepRadius,
   transformFromNode,
   visibleSize,
   undo,
@@ -504,5 +508,105 @@ describe('recorte (HU-18)', () => {
     const moved = applyTransform(cropped.annotations[0]!, { dx: 5, dy: 5, scaleX: 1, scaleY: 1 })
 
     expect(replace(cropped, moved).crop).toEqual(cropped.crop)
+  })
+})
+
+describe('marcas de paso (HU-16)', () => {
+  /** Documento con `count` marcas puestas en fila. */
+  function withSteps(count: number): Doc {
+    let doc = emptyDoc()
+    for (let index = 0; index < count; index += 1) {
+      doc = add(
+        doc,
+        createAnnotation('step', style, { x: index * 40, y: 50 }, { x: 0, y: 0 }, String(index + 1)),
+      )
+    }
+    return doc
+  }
+
+  it('la primera marca es el paso uno', () => {
+    expect(stepNumber(withSteps(1), '1')).toBe(1)
+  })
+
+  it('las marcas se numeran en el orden en que se pusieron', () => {
+    const doc = withSteps(3)
+    expect([stepNumber(doc, '1'), stepNumber(doc, '2'), stepNumber(doc, '3')]).toEqual([1, 2, 3])
+  })
+
+  it('borrar una marca renumera las siguientes', () => {
+    // Es la razón de derivar el número en vez de guardarlo: al quitar el paso
+    // dos, el tres pasa a ser el dos sin que nadie tenga que acordarse.
+    const doc = remove(withSteps(3), '2')
+
+    expect(stepNumber(doc, '1')).toBe(1)
+    expect(stepNumber(doc, '3')).toBe(2)
+  })
+
+  it('una marca borrada ya no tiene número', () => {
+    expect(stepNumber(remove(withSteps(2), '1'), '1')).toBeNull()
+  })
+
+  it('lo que no es una marca no tiene número', () => {
+    const doc = add(
+      withSteps(1),
+      createAnnotation('rect', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '9'),
+    )
+    expect(stepNumber(doc, '9')).toBeNull()
+  })
+
+  it('las demás anotaciones no cuentan para la numeración', () => {
+    let doc = emptyDoc()
+    doc = add(doc, createAnnotation('arrow', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '1'))
+    doc = add(doc, createAnnotation('step', style, { x: 0, y: 0 }, { x: 0, y: 0 }, '2'))
+
+    expect(stepNumber(doc, '2')).toBe(1)
+    expect(stepCount(doc)).toBe(1)
+  })
+
+  it('deshacer devuelve la numeración anterior', () => {
+    const three = withSteps(3)
+    const history = commit(startHistory(three), remove(three, '1'))
+
+    expect(stepNumber(history.present, '2')).toBe(1)
+    expect(stepNumber(undo(history).present, '2')).toBe(2)
+  })
+
+  it('una marca siempre se conserva: nace completa de un clic', () => {
+    const mark = createAnnotation('step', style, { x: 5, y: 5 }, { x: 5, y: 5 }, '1')
+    expect(isSubstantial(mark)).toBe(true)
+  })
+
+  it('una marca se mueve como el texto', () => {
+    const mark = createAnnotation('step', style, { x: 10, y: 10 }, { x: 0, y: 0 }, '1')
+    const moved = applyTransform(mark, { dx: 5, dy: -3, scaleX: 1, scaleY: 1 })
+
+    expect(moved).toMatchObject({ at: { x: 15, y: 7 } })
+  })
+
+  it('el radio crece con el cuerpo de letra', () => {
+    // Si no creciera, un número de dos cifras se saldría del disco.
+    expect(stepRadius({ ...style, fontSize: 48 })).toBeGreaterThan(
+      stepRadius({ ...style, fontSize: 16 }),
+    )
+  })
+
+  it('el radio nunca baja de un mínimo legible', () => {
+    expect(stepRadius({ ...style, fontSize: 1 })).toBeGreaterThanOrEqual(10)
+  })
+
+  it('sobre un fondo claro el número va en tinta oscura', () => {
+    expect(readableInk('#F1FAEE')).toBe('#0D1B2A')
+  })
+
+  it('sobre un fondo oscuro el número va en tinta clara', () => {
+    expect(readableInk('#0D1B2A')).toBe('#F1FAEE')
+  })
+
+  it('sobre el rojo de marca el número se lee en claro', () => {
+    expect(readableInk('#E63946')).toBe('#F1FAEE')
+  })
+
+  it('un color que no se entiende no deja el número invisible', () => {
+    expect(readableInk('rgb(1,2,3)')).toBe('#F1FAEE')
   })
 })

@@ -193,6 +193,13 @@
         typing = { at: point, value: '' }
         return
       }
+      if (tool === 'step') {
+        // Un paso se coloca de un clic; arrastrarlo no le daría tamaño.
+        const mark = model.createAnnotation('step', style, point, point, model.nextId(doc))
+        commit(model.add(doc, mark))
+        selectedId = mark.id
+        return
+      }
       drawingFrom = point
     })
 
@@ -205,7 +212,8 @@
         return
       }
 
-      if (drawingFrom === null || tool === 'select' || tool === 'text') return
+      if (drawingFrom === null || tool === 'select' || tool === 'text' || tool === 'step')
+        return
 
       const point = target.getRelativePointerPosition()
       if (point === null) return
@@ -230,7 +238,8 @@
         return
       }
 
-      if (drawingFrom === null || tool === 'select' || tool === 'text') return
+      if (drawingFrom === null || tool === 'select' || tool === 'text' || tool === 'step')
+        return
 
       const point = target.getRelativePointerPosition()
       const from = drawingFrom
@@ -308,7 +317,11 @@
     shapeLayer.destroyChildren()
 
     for (const annotation of doc.annotations) {
-      const node = toNode(annotation, picture ?? undefined)
+      const node = toNode(
+        annotation,
+        picture ?? undefined,
+        model.stepNumber(doc, annotation.id) ?? undefined,
+      )
       node.draggable(tool === 'select')
 
       node.on('click tap', () => {
@@ -556,6 +569,7 @@
     r: 'rect',
     e: 'ellipse',
     t: 'text',
+    s: 'step',
     b: 'blur',
     p: 'pixelate',
     x: 'redact',
