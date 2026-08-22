@@ -1,0 +1,109 @@
+//! Punto de entrada de Snat.
+//!
+//! En release se compila como aplicación de ventanas para que no aparezca una
+//! consola detrás de la interfaz; en debug la consola se conserva porque ahí van
+//! las trazas.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod actions;
+mod commands;
+mod error;
+mod events;
+mod flow;
+mod hotkeys;
+mod overlay;
+mod preview;
+mod state;
+mod tray;
+
+use tauri::Manager as _;
+use tracing_subscriber::EnvFilter;
+
+use crate::state::AppState;
+
+fn main() {
+    init_tracing();
+
+    if let Err(err) = preview::purge_stale() {
+        tracing::warn!(?err, "no se pudieron limpiar las vistas previas anteriores");
+    }
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    hotkeys::on_shortcut(app, shortcut, event.state());
+                })
+                .build(),
+        )
+        .setup(|app| {
+            let handle = app.handle();
+
+            app.manage(AppState::load());
+            app.manage(hotkeys::Registry::default());
+
+            tray::install(handle)?;
+
+            // Un atajo ocupado por otra aplicación no debe impedir el arranque:
+            // `reload` ya los omite uno a uno y deja constancia en el log.
+            if let Err(err) = hotkeys::reload(handle) {
+                tracing::warn!(?err, "no se pudieron registrar los atajos globales");
+            }
+
+            if app.state::<AppState>().config().start_minimized
+                && let Some(window) = app.get_webview_window("main")
+                && let Err(err) = window.hide()
+            {
+                tracing::warn!(?err, "no se pudo arrancar minimizado en la bandeja");
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_monitors,
+            commands::list_windows,
+            commands::capture_screen,
+            commands::capture_desktop,
+            commands::start_region_capture,
+            commands::start_window_capture,
+            commands::finish_region_capture,
+            commands::finish_window_capture,
+            commands::cancel_overlay,
+            commands::cancel_countdown,
+            commands::run_capture,
+            commands::run_preset,
+            commands::get_config,
+            commands::save_config,
+            commands::reveal_in_explorer,
+        ])
+        .on_window_event(|window, event| {
+            // Cerrar la ventana principal esconde Snat en la bandeja en vez de
+            // salir: es una herramienta residente, no un documento.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
+                api.prevent_close();
+                if let Err(err) = window.hide() {
+                    tracing::warn!(?err, "no se pudo ocultar la ventana al cerrarla");
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .unwrap_or_else(|err| {
+            // Si Tauri no arranca no hay interfaz donde mostrar el fallo, así que
+            // la traza en consola y el código de salida son todo lo que queda.
+            tracing::error!(?err, "Snat no pudo arrancar");
+            std::process::exit(1);
+        });
+}
+
+/// Configura las trazas. `RUST_LOG` manda; si no está, se usa `info` para Snat.
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("snat=info,snat_capture=info,snat_core=info"));
+
+    tracing_subscriber::fmt().with_env_filter(filter).with_target(true).init();
+}

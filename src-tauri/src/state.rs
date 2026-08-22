@@ -1,0 +1,170 @@
+//! Estado compartido entre comandos, bandeja y atajos globales.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+use snat_capture::{Screenshot, WindowInfo};
+use snat_core::Config;
+
+/// Escritorio congelado mientras el overlay de selección está abierto.
+///
+/// Se captura **antes** de abrir el overlay para que este no salga en la imagen,
+/// y el recorte final se saca de aquí en vez de volver a capturar.
+pub struct PendingCapture {
+    /// El escritorio virtual completo, ya capturado.
+    pub desktop: Screenshot,
+    /// Ventanas visibles cuando se congeló, de la más al frente a la más al fondo.
+    pub windows: Vec<WindowInfo>,
+}
+
+/// Estado vivo de la aplicación.
+pub struct AppState {
+    config: Mutex<Config>,
+    pending: Mutex<Option<PendingCapture>>,
+    /// Bandera de cancelación de la cuenta regresiva.
+    ///
+    /// Es atómica y no un `Mutex` porque la escribe el hilo de la interfaz (al
+    /// pulsar Esc) mientras la lee el bucle de la cuenta atrás.
+    countdown_cancelled: AtomicBool,
+}
+
+impl AppState {
+    /// Carga la configuración del usuario.
+    ///
+    /// Un archivo corrupto no debe impedir que Snat arranque: se registra el
+    /// fallo y se sigue con los valores por defecto, sin sobrescribir el
+    /// original para que el usuario pueda recuperarlo.
+    pub fn load() -> Self {
+        let config = Config::load().unwrap_or_else(|err| {
+            tracing::warn!(?err, "configuración ilegible, se usan los valores por defecto");
+            Config::with_defaults()
+        });
+
+        Self::with_config(config)
+    }
+
+    /// Construye el estado a partir de una configuración ya cargada.
+    fn with_config(config: Config) -> Self {
+        Self {
+            config: Mutex::new(config),
+            pending: Mutex::new(None),
+            countdown_cancelled: AtomicBool::new(false),
+        }
+    }
+
+    /// Copia del estado actual de la configuración.
+    pub fn config(&self) -> Config {
+        self.config.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// Valida, persiste y adopta una nueva configuración.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve el error del núcleo si la configuración no es válida o no se
+    /// puede escribir. En ambos casos el estado en memoria queda intacto.
+    pub fn replace_config(&self, config: Config) -> snat_core::Result<()> {
+        config.save()?;
+        *self.config.lock().unwrap_or_else(PoisonError::into_inner) = config;
+        Ok(())
+    }
+
+    /// Guarda el escritorio congelado mientras dura el overlay.
+    pub fn set_pending(&self, pending: PendingCapture) {
+        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(pending);
+    }
+
+    /// Retira el escritorio congelado y lo devuelve.
+    ///
+    /// Consumirlo es lo correcto: cada apertura del overlay congela su propio
+    /// escritorio, y dejar el anterior daría un recorte de una imagen vieja.
+    pub fn take_pending(&self) -> Option<PendingCapture> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// Prepara una cuenta regresiva nueva.
+    pub fn begin_countdown(&self) {
+        self.countdown_cancelled.store(false, Ordering::Release);
+    }
+
+    /// Marca la cuenta regresiva en curso como cancelada.
+    pub fn cancel_countdown(&self) {
+        self.countdown_cancelled.store(true, Ordering::Release);
+    }
+
+    /// `true` si la cuenta regresiva en curso se canceló.
+    pub fn countdown_cancelled(&self) -> bool {
+        self.countdown_cancelled.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_returns_an_independent_copy() {
+        let state = AppState::with_config(Config::with_defaults());
+
+        let mut copy = state.config();
+        copy.start_minimized = true;
+
+        assert!(!state.config().start_minimized);
+    }
+
+    #[test]
+    fn state_survives_a_poisoned_lock() {
+        let state = std::sync::Arc::new(AppState::with_config(Config::with_defaults()));
+
+        let poisoner = std::sync::Arc::clone(&state);
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoner.config.lock();
+            panic!("envenena el mutex a propósito");
+        })
+        .join();
+
+        assert_eq!(state.config().output.jpeg_quality, 90);
+    }
+
+    #[test]
+    fn a_fresh_countdown_is_not_cancelled() {
+        let state = AppState::with_config(Config::with_defaults());
+        state.cancel_countdown();
+        state.begin_countdown();
+
+        assert!(!state.countdown_cancelled());
+    }
+
+    #[test]
+    fn cancelling_marks_the_countdown() {
+        let state = AppState::with_config(Config::with_defaults());
+        state.begin_countdown();
+        state.cancel_countdown();
+
+        assert!(state.countdown_cancelled());
+    }
+
+    #[test]
+    fn there_is_no_pending_capture_at_rest() {
+        let state = AppState::with_config(Config::with_defaults());
+        assert!(state.take_pending().is_none());
+    }
+
+    #[test]
+    fn taking_a_pending_capture_consumes_it() {
+        use image::RgbaImage;
+        use snat_capture::CaptureSource;
+        use snat_core::Rect;
+
+        let state = AppState::with_config(Config::with_defaults());
+        let shot = Screenshot::new(
+            RgbaImage::new(4, 4),
+            Rect::new(0, 0, 4, 4),
+            CaptureSource::VirtualDesktop,
+        );
+        state.set_pending(PendingCapture { desktop: shot, windows: Vec::new() });
+
+        assert!(state.take_pending().is_some());
+        assert!(state.take_pending().is_none(), "la segunda toma debe salir vacía");
+    }
+}

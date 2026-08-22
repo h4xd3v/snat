@@ -1,0 +1,9 @@
+edition = "2024"
+max_width = 100
+
+# Por defecto rustfmt parte cadenas a 60 y literales de struct a 18 columnas,
+# muy por debajo del ancho máximo. "Max" alinea esos límites con max_width y
+# evita partir en tres líneas expresiones que caben de sobra en una.
+use_small_heuristics = "Max"
+
+use_field_init_shorthand = true

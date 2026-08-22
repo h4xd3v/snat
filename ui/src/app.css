@@ -1,0 +1,131 @@
+/*
+ * Tokens de Snat.
+ *
+ * La paleta está fijada por la guía de marca (assets/brand/guia-de-estilo.md):
+ * rojo carmín para la acción, navy para el fondo, gris azulado para lo
+ * secundario y blanco roto para el texto. Nada de esto se improvisa en los
+ * componentes: si un color no está aquí, no se usa.
+ */
+
+:root {
+  /* Marca */
+  --snat-red: #e63946;
+  --snat-navy: #0d1b2a;
+  --snat-slate: #8d99ae;
+  --snat-bone: #f1faee;
+
+  /* El rojo de marca sobre navy da 4.17:1: suficiente para bordes, marcos y
+     anillos de foco (AA pide 3:1 en componentes) pero no para texto pequeño
+     (pide 4.5:1). De ahí estas dos derivaciones. */
+  --snat-red-text: #f2717a; /* 6.1:1 sobre navy */
+  --action: #be2d39; /* 5.4:1 con texto hueso encima */
+  --action-hover: #c92f3b; /* 5.0:1 */
+  --action-press: #a62731; /* 6.6:1 */
+
+  /* Superficies derivadas del navy */
+  --surface-0: #0d1b2a;
+  --surface-1: #122335;
+  --surface-2: #16293c;
+  --surface-3: #1e3448;
+
+  /* Texto */
+  --text-primary: var(--snat-bone);
+  --text-secondary: var(--snat-slate);
+  --text-muted: #5f6b7f;
+
+  /* Líneas */
+  --line: #22344a;
+  --line-strong: #2f4661;
+
+  /* Tipografía. Inter es la cara de marca; si no está instalada se cae a la
+     familia de sistema de Windows 11, que comparte proporciones. */
+  --font-ui: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-data: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  /* Escala de tipo: 12 / 13 / 15 / 20 / 28 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+
+  /* Espaciado en múltiplos de 4 */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius: 6px;
+  --radius-lg: 10px;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--surface-0);
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  /* El contenido de la app no se selecciona como si fuera una página web,
+     salvo donde se marque explícitamente. */
+  user-select: none;
+}
+
+#app {
+  height: 100%;
+}
+
+/* Etiqueta de sección: versalitas espaciadas, el registro «instrumento» que
+   pide una herramienta de precisión. */
+.eyebrow {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* Cifras: siempre en la cara de datos y con cifras tabulares, para que las
+   dimensiones no bailen al cambiar de captura. */
+.data {
+  font-family: var(--font-data);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--snat-red);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

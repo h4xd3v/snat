@@ -1,0 +1,447 @@
+<script lang="ts">
+  /**
+   * Ventana principal de Snat.
+   *
+   * Tres vistas —capturar, presets, ajustes— y una capa de cuenta regresiva que
+   * las tapa cuando hay un temporizador en marcha.
+   */
+  import Countdown from './lib/Countdown.svelte'
+  import MonitorMap from './lib/MonitorMap.svelte'
+  import Presets from './lib/Presets.svelte'
+  import Preview from './lib/Preview.svelte'
+  import Settings from './lib/Settings.svelte'
+  import {
+    captureDesktop,
+    captureScreen,
+    getConfig,
+    listMonitors,
+    saveConfig,
+    startRegionCapture,
+    startWindowCapture,
+    subscribe,
+  } from './lib/ipc'
+  import { toAppError, type AppError, type CaptureOutcome, type Config, type MonitorInfo } from './lib/types'
+
+  type View = 'capture' | 'presets' | 'settings'
+
+  const VIEWS: { id: View; label: string }[] = [
+    { id: 'capture', label: 'Capturar' },
+    { id: 'presets', label: 'Presets' },
+    { id: 'settings', label: 'Ajustes' },
+  ]
+
+  let view = $state<View>('capture')
+  let monitors = $state<MonitorInfo[]>([])
+  let selectedId = $state<number | null>(null)
+  let config = $state<Config | null>(null)
+  let outcome = $state<CaptureOutcome | null>(null)
+  let error = $state<AppError | null>(null)
+  let busy = $state(false)
+  /** Segundos que quedan de temporizador, o `null` si no hay ninguno en marcha. */
+  let countdown = $state<number | null>(null)
+
+  const selected = $derived(monitors.find((m) => m.id === selectedId) ?? null)
+
+  $effect(() => {
+    void load()
+
+    // La bandeja y los atajos capturan sin pasar por esta ventana; los eventos
+    // son la única forma de enterarse.
+    const subscription = subscribe({
+      onCapture: (result) => {
+        outcome = result
+        error = null
+        countdown = null
+        view = 'capture'
+      },
+      onFailure: (failure) => {
+        error = failure
+        countdown = null
+      },
+      onCountdown: (secondsLeft) => {
+        countdown = secondsLeft > 0 ? secondsLeft : null
+      },
+      onCountdownCancelled: () => (countdown = null),
+      onConfigChanged: (next) => (config = next),
+    })
+
+    return () => {
+      void subscription.then((unlisten) => unlisten.forEach((off) => off()))
+    }
+  })
+
+  async function load() {
+    try {
+      ;[monitors, config] = await Promise.all([listMonitors(), getConfig()])
+      selectedId ??= (monitors.find((m) => m.isPrimary) ?? monitors[0])?.id ?? null
+      error = null
+    } catch (failure) {
+      error = toAppError(failure)
+    }
+  }
+
+  /** Ejecuta una captura de la ventana principal y refleja su resultado. */
+  async function capture(run: () => Promise<CaptureOutcome | null | void>) {
+    busy = true
+    try {
+      const result = await run()
+      // Los overlays no devuelven nada: su resultado llega luego por evento.
+      if (result) outcome = result
+      error = null
+    } catch (failure) {
+      error = toAppError(failure)
+    } finally {
+      busy = false
+      countdown = null
+    }
+  }
+
+  /** Guarda la configuración y la adopta; si el backend la rechaza, no cambia nada. */
+  async function commit(next: Config) {
+    const previous = config
+    config = next
+    try {
+      await saveConfig(next)
+      error = null
+    } catch (failure) {
+      config = previous
+      error = toAppError(failure)
+    }
+  }
+</script>
+
+<div class="shell">
+  <header>
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 256 256" aria-hidden="true">
+        <rect width="256" height="256" rx="56" fill="var(--surface-2)" />
+        <path
+          d="M 178 88 C 178 68, 154 56, 124 56 C 94 56, 74 70, 74 92 C 74 114, 96 123, 126 128
+             C 156 133, 182 143, 182 167 C 182 189, 158 202, 128 202 C 98 202, 76 190, 73 170"
+          fill="none"
+          stroke="var(--snat-red)"
+          stroke-width="24"
+          stroke-linecap="round"
+        />
+      </svg>
+      <h1>Snat</h1>
+    </div>
+
+    <nav>
+      {#each VIEWS as item (item.id)}
+        <button
+          type="button"
+          class="tab"
+          class:active={view === item.id}
+          aria-current={view === item.id ? 'page' : undefined}
+          onclick={() => (view = item.id)}
+        >
+          {item.label}
+        </button>
+      {/each}
+    </nav>
+  </header>
+
+  {#if error}
+    <div class="error" role="alert">
+      <p class="headline">{error.message}</p>
+      {#each error.causes as cause (cause)}
+        <p class="cause">{cause}</p>
+      {/each}
+      <button type="button" onclick={() => (error = null)}>Descartar</button>
+    </div>
+  {/if}
+
+  {#if view === 'capture'}
+    <section class="monitors">
+      <div class="section-head">
+        <p class="eyebrow">Escritorio</p>
+        <button type="button" class="refresh" onclick={load}>Volver a detectar</button>
+      </div>
+
+      {#if monitors.length > 0}
+        <MonitorMap {monitors} {selectedId} onselect={(id) => (selectedId = id)} />
+      {:else}
+        <p class="empty">Sin monitores detectados. Conecta una pantalla y vuelve a detectar.</p>
+      {/if}
+
+      <div class="actions">
+        <button
+          type="button"
+          class="primary"
+          disabled={busy || monitors.length === 0}
+          onclick={() => capture(() => captureScreen(selectedId ?? undefined))}
+        >
+          {selected ? `Capturar ${selected.name}` : 'Capturar pantalla completa'}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onclick={() => capture(startRegionCapture)}
+        >
+          Región…
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onclick={() => capture(startWindowCapture)}
+        >
+          Ventana…
+        </button>
+        {#if monitors.length > 1}
+          <button type="button" disabled={busy} onclick={() => capture(captureDesktop)}>
+            Todos los monitores
+          </button>
+        {/if}
+      </div>
+
+      {#if config && config.capture.delaySeconds > 0}
+        <p class="delay-note data">Temporizador: {config.capture.delaySeconds} s</p>
+      {/if}
+    </section>
+
+    <section class="result">
+      <p class="eyebrow">Última captura</p>
+      {#if outcome}
+        <Preview {outcome} onerror={(failure) => (error = failure)} />
+      {:else}
+        <div class="placeholder">
+          <p>Todavía no has capturado nada.</p>
+          <p class="hint">
+            Usa los botones de arriba, un atajo global, o el icono de Snat en la bandeja
+            del sistema sin abrir esta ventana.
+          </p>
+        </div>
+      {/if}
+    </section>
+  {:else if view === 'presets'}
+    <section class="panel">
+      {#if config}
+        <Presets {config} onchange={commit} />
+      {/if}
+    </section>
+  {:else}
+    <section class="panel">
+      {#if config}
+        <Settings {config} onchange={commit} />
+      {/if}
+    </section>
+  {/if}
+</div>
+
+{#if countdown !== null}
+  <Countdown secondsLeft={countdown} />
+{/if}
+
+<style>
+  .shell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    height: 100%;
+    padding: var(--space-6) var(--space-8) var(--space-8);
+    overflow-y: auto;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .brand {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+  }
+
+  .mark {
+    width: 28px;
+    height: 28px;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  nav {
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  .tab {
+    position: relative;
+    padding: var(--space-2) var(--space-3);
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  .tab:hover {
+    color: var(--text-primary);
+  }
+
+  .tab.active {
+    color: var(--text-primary);
+  }
+
+  /* Subrayado rojo en la pestaña activa: el rojo marca lo que está en juego. */
+  .tab.active::after {
+    content: '';
+    position: absolute;
+    right: var(--space-3);
+    bottom: 0;
+    left: var(--space-3);
+    height: 2px;
+    background: var(--snat-red);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: var(--space-3);
+  }
+
+  .monitors,
+  .result,
+  .panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .result {
+    flex: 1;
+    gap: var(--space-3);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-4);
+  }
+
+  .actions button {
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    transition:
+      background-color 120ms ease,
+      border-color 120ms ease;
+  }
+
+  .actions button:hover:not(:disabled) {
+    border-color: var(--snat-red);
+  }
+
+  .actions .primary {
+    background: var(--action);
+    border-color: transparent;
+    color: var(--snat-bone);
+    font-weight: 600;
+  }
+
+  .actions .primary:hover:not(:disabled) {
+    background: var(--action-hover);
+  }
+
+  .actions .primary:active:not(:disabled) {
+    background: var(--action-press);
+  }
+
+  .actions button:disabled {
+    background: var(--surface-1);
+    border-color: var(--line);
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+
+  .delay-note {
+    margin: var(--space-3) 0 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .refresh {
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .refresh:hover {
+    color: var(--text-primary);
+  }
+
+  .error {
+    padding: var(--space-3) var(--space-4);
+    background: color-mix(in srgb, var(--snat-red) 12%, transparent);
+    border-left: 3px solid var(--snat-red);
+    border-radius: var(--radius);
+  }
+
+  .error .headline {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .error .cause {
+    margin: var(--space-1) 0 0;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  .error button {
+    margin-top: var(--space-2);
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--snat-red-text);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .empty,
+  .placeholder {
+    padding: var(--space-6);
+    background: var(--surface-1);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius-lg);
+    color: var(--text-secondary);
+  }
+
+  .placeholder {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    text-align: center;
+  }
+
+  .placeholder p {
+    margin: 0;
+  }
+
+  .placeholder .hint {
+    max-width: 46ch;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+</style>

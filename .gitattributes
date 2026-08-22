@@ -1,0 +1,21 @@
+# Normaliza los finales de línea: el repo guarda LF, Windows recibe CRLF.
+* text=auto eol=lf
+
+# Los .bat y .ps1 necesitan CRLF para ejecutarse bien en Windows.
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+
+# Binarios: nunca tocar.
+*.png binary
+*.ico binary
+*.jpg binary
+*.webp binary
+*.mp4 binary
+*.gif binary
+*.woff2 binary
+
+# Archivos generados: no ensucian los diffs de las revisiones.
+src-tauri/icons/* linguist-generated=true
+package-lock.json linguist-generated=true
+Cargo.lock linguist-generated=true

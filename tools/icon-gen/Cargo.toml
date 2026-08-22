@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "icon-gen"
+description = "Rasteriza los SVG de marca de Snat a los PNG e ICO que consume Tauri"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Fuera del workspace principal a propósito: resvg es una dependencia pesada que
+# solo hace falta cuando cambia la marca, y los iconos generados se versionan.
+
+[dependencies]
+ico = "0.5.0"
+resvg = "0.47.0"

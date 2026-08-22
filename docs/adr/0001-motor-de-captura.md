@@ -1,0 +1,71 @@
+# ADR 0001 — Dos motores de captura: `xcap` para imagen, `windows-capture` para vídeo
+
+- **Fecha:** 2026-07-29
+- **Estado:** aceptado
+- **Fase:** 0
+
+## Contexto
+
+El plan deja abierta la elección entre `windows-capture` y `xcap` para el motor
+de captura. Ambos envuelven [Windows Graphics Capture][wgc], la API que Microsoft
+recomienda desde Windows 10 1803 y la única que funciona con ventanas aceleradas
+por hardware, UWP y contenido protegido por DWM.
+
+Al revisar el código de ambos crates aparecen dos formas distintas:
+
+- **`windows-capture` 2.0** expone una sesión continua: se implementa el trait
+  `GraphicsCaptureApiHandler` y se recibe un `on_frame_arrival` por cada
+  fotograma, con encoder de vídeo incluido. Está construido para grabar.
+- **`xcap` 0.9** expone `Monitor::capture_image()` y `capture_region()`, que
+  abren una sesión, toman un fotograma y la cierran. Está construido para
+  capturar imágenes fijas.
+
+## Decisión
+
+Usar **`xcap` para las Fases 1–3** (captura de imagen) y **`windows-capture`
+para la Fase 4** (grabación de vídeo). Ambos conviven en el workspace sin
+conflicto: comparten `windows` 0.62 como dependencia transitiva.
+
+La feature `wgc` de `xcap` es **obligatoria** y así queda declarada en el
+`Cargo.toml` del workspace. Sin ella, `xcap` cae silenciosamente a GDI/BitBlt,
+que devuelve negro en ventanas aceleradas por hardware — exactamente el fallo
+que la mayoría de los usuarios reportaría como «Snat no captura mi navegador».
+
+Ningún tipo de estos crates cruza la frontera de `snat-capture`: el resto del
+proyecto ve `Screenshot`, `MonitorInfo` y `Rect`. Cambiar de backend, o mover
+también la imagen fija a `windows-capture` más adelante, no toca a nadie más.
+
+## Consecuencias
+
+**A favor.** Una sola llamada por captura, sin montar y desmontar un handler de
+streaming. `xcap` ya resuelve el recorte de región y la corrección de DPI por
+ventana, que en crudo son bastante código de COM.
+
+**En contra.** Dos dependencias donde podría haber una, y dos superficies de API
+que mantener al día.
+
+**Limitaciones que esto nos impone y hay que resolver en Fase 1:**
+
+1. **El cursor nunca sale.** La ruta WGC de `xcap` llama a
+   `SetIsCursorCaptureEnabled(false)` sin ofrecer alternativa. La opción
+   «incluir puntero» de HU-01 exigirá componerlo a mano con `GetCursorInfo` +
+   `DrawIconEx` sobre la imagen ya capturada.
+2. **Borde amarillo en Windows 10 antiguo.** `SetIsBorderRequired(false)` no
+   existe antes de 20H1; ahí la captura llevará el borde de WGC. `xcap` lo
+   intenta y lo ignora si falla, que es el comportamiento correcto.
+3. **Captura de ventana pendiente de evaluar.** HU-03 usará `xcap::Window`, cuyo
+   manejo de DPI por ventana todavía no hemos verificado en multi-monitor con
+   escalados distintos.
+
+## Alternativas descartadas
+
+- **DXGI Desktop Duplication en crudo.** Más rápido para vídeo, pero no captura
+  ventanas individuales ni respeta el aislamiento de sesión; además es bastante
+  código `unsafe` de COM para el mismo resultado en imagen fija.
+- **GDI `BitBlt`.** Funciona en todo Windows y es trivial, pero falla justo con
+  lo que la gente captura: navegadores, reproductores y aplicaciones UWP.
+- **Solo `windows-capture`.** Viable, pero obliga a montar un handler de
+  streaming y esperar un fotograma para cada captura fija. Se reevaluará en la
+  Fase 4, cuando el crate ya esté integrado por el grabador.
+
+[wgc]: https://learn.microsoft.com/windows/uwp/audio-video-camera/screen-capture

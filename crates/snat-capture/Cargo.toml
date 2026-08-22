@@ -1,0 +1,27 @@
+[package]
+name = "snat-capture"
+description = "Motor de captura de pantalla de Snat (Windows Graphics Capture)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+snat-core.workspace = true
+
+arboard.workspace = true
+chrono.workspace = true
+image.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+windows.workspace = true
+xcap.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

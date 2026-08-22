@@ -1,0 +1,88 @@
+[workspace]
+resolver = "3"
+members = ["crates/snat-core", "crates/snat-capture", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["Snat"]
+license = "MIT"
+repository = "https://github.com/snat-app/snat"
+
+[workspace.dependencies]
+# Crates internos
+snat-core = { path = "crates/snat-core" }
+snat-capture = { path = "crates/snat-capture" }
+
+# Serialización y errores
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+thiserror = "2.0.19"
+
+# Observabilidad
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+# Imagen y captura
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp"] }
+# La feature `wgc` es obligatoria: sin ella xcap cae a GDI/BitBlt, que devuelve
+# negro en ventanas aceleradas por hardware y en UWP.
+xcap = { version = "0.9.7", features = ["wgc"] }
+
+# API de Windows, solo para lo que xcap no cubre: leer el puntero del ratón y
+# componerlo sobre la captura (HU-01). La versión es la que Tauri ya arrastra,
+# para no compilar una tercera copia de los bindings.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Utilidades
+# `image-data` es la feature que permite poner imágenes (no solo texto) en el
+# portapapeles; sin ella `set_image` no existe.
+arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+directories = "6.0.0"
+
+# Runtime asíncrono. Tauri ya lo trae; se declara para poder usar `tokio::time`
+# en la cuenta regresiva sin arrastrar features que no necesitamos.
+tokio = { version = "1.53.1", default-features = false }
+
+# Testing
+tempfile = "3"
+
+# El workspace comparte perfiles y lints; ver [workspace.lints] más abajo.
+
+[profile.dev]
+# Las dependencias en modo debug hacen la captura y el decode de PNG inusablemente
+# lentos; compilarlas optimizadas cuesta una vez y acelera cada `cargo run`.
+opt-level = 0
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+codegen-units = 1
+lto = true
+panic = "abort"
+strip = true
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Sin unwrap/expect fuera de tests (ver clippy.toml para la excepción en tests).
+unwrap_used = "warn"
+expect_used = "warn"
+# Rendimiento y corrección: ver rust-best-practices cap. 2 y 3.
+redundant_clone = "warn"
+needless_collect = "warn"
+large_enum_variant = "warn"
+# El código debe documentar sus errores y pánicos.
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"

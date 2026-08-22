@@ -1,0 +1,156 @@
+/**
+ * Envoltorios tipados de los comandos de Tauri.
+ *
+ * Ningún componente llama a `invoke` directamente: así los nombres de comando
+ * viven en un solo sitio y el tipo de retorno se comprueba una vez.
+ */
+
+import { convertFileSrc, invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
+
+import {
+  toAppError,
+  type AppError,
+  type CaptureKind,
+  type CaptureOutcome,
+  type Config,
+  type MonitorInfo,
+  type Rect,
+  type WindowInfo,
+} from './types'
+
+/** Eventos que el backend emite por su cuenta. Reflejo de `src-tauri/src/events.rs`. */
+export const events = {
+  captureDone: 'snat://capture-done',
+  captureFailed: 'snat://capture-failed',
+  countdownTick: 'snat://countdown-tick',
+  countdownCancelled: 'snat://countdown-cancelled',
+  configChanged: 'snat://config-changed',
+} as const
+
+/**
+ * Ejecuta un comando y convierte cualquier rechazo en un {@link AppError}.
+ *
+ * @throws {AppError} siempre en forma normalizada, nunca una cadena suelta.
+ */
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args)
+  } catch (error) {
+    throw toAppError(error)
+  }
+}
+
+/** Enumera los monitores conectados. */
+export function listMonitors(): Promise<MonitorInfo[]> {
+  return call<MonitorInfo[]>('list_monitors')
+}
+
+/** Enumera las ventanas visibles, de la más al frente a la más al fondo. */
+export function listWindows(): Promise<WindowInfo[]> {
+  return call<WindowInfo[]>('list_windows')
+}
+
+/**
+ * Captura una pantalla completa.
+ *
+ * @param monitorId Monitor a capturar; `undefined` captura el primario.
+ * @returns `null` si el usuario canceló durante la cuenta regresiva.
+ */
+export function captureScreen(monitorId?: number): Promise<CaptureOutcome | null> {
+  return call<CaptureOutcome | null>('capture_screen', { monitorId })
+}
+
+/** Captura todos los monitores como una sola imagen. */
+export function captureDesktop(): Promise<CaptureOutcome | null> {
+  return call<CaptureOutcome | null>('capture_desktop')
+}
+
+/** Abre el overlay para elegir una región (HU-02). */
+export function startRegionCapture(): Promise<void> {
+  return call<void>('start_region_capture')
+}
+
+/** Abre el overlay para elegir una ventana (HU-03). */
+export function startWindowCapture(): Promise<void> {
+  return call<void>('start_window_capture')
+}
+
+/** Confirma la región elegida en el overlay. Solo lo llama el overlay. */
+export function finishRegionCapture(region: Rect): Promise<CaptureOutcome> {
+  return call<CaptureOutcome>('finish_region_capture', { region })
+}
+
+/** Confirma la ventana elegida en el overlay. Solo lo llama el overlay. */
+export function finishWindowCapture(windowId: number): Promise<CaptureOutcome> {
+  return call<CaptureOutcome>('finish_window_capture', { windowId })
+}
+
+/** Cierra el overlay sin capturar. */
+export function cancelOverlay(): Promise<void> {
+  return call<void>('cancel_overlay')
+}
+
+/** Cancela la cuenta regresiva en curso (HU-06). */
+export function cancelCountdown(): Promise<void> {
+  return call<void>('cancel_countdown')
+}
+
+/** Lanza una captura del tipo indicado; el resultado llega por evento. */
+export function runCapture(kind: CaptureKind): Promise<void> {
+  return call<void>('run_capture', { kind })
+}
+
+/** Ejecuta un preset guardado; el resultado llega por evento (HU-07). */
+export function runPreset(id: string): Promise<void> {
+  return call<void>('run_preset', { id })
+}
+
+/** Lee la configuración actual. */
+export function getConfig(): Promise<Config> {
+  return call<Config>('get_config')
+}
+
+/** Valida, guarda y adopta una configuración nueva. */
+export function saveConfig(config: Config): Promise<void> {
+  return call<void>('save_config', { config })
+}
+
+/** Abre el Explorador con el archivo seleccionado. */
+export function revealInExplorer(path: string): Promise<void> {
+  return call<void>('reveal_in_explorer', { path })
+}
+
+/**
+ * URL que el WebView puede cargar para una ruta del sistema de archivos.
+ *
+ * Solo funciona dentro del ámbito declarado en `tauri.conf.json`
+ * (`assetProtocol.scope`), que hoy es `%TEMP%\snat`.
+ */
+export function assetUrl(path: string): string {
+  return convertFileSrc(path)
+}
+
+/** Manejadores de los eventos que el backend emite sin que nadie los pida. */
+export interface BackendHandlers {
+  onCapture: (outcome: CaptureOutcome) => void
+  onFailure: (error: AppError) => void
+  onCountdown: (secondsLeft: number) => void
+  onCountdownCancelled: () => void
+  onConfigChanged: (config: Config) => void
+}
+
+/**
+ * Se suscribe a todos los eventos del backend.
+ *
+ * @returns las funciones de baja, que hay que invocar al desmontar.
+ */
+export function subscribe(handlers: BackendHandlers): Promise<UnlistenFn[]> {
+  return Promise.all([
+    listen<CaptureOutcome>(events.captureDone, (e) => handlers.onCapture(e.payload)),
+    listen<AppError>(events.captureFailed, (e) => handlers.onFailure(toAppError(e.payload))),
+    listen<number>(events.countdownTick, (e) => handlers.onCountdown(e.payload)),
+    listen(events.countdownCancelled, () => handlers.onCountdownCancelled()),
+    listen<Config>(events.configChanged, (e) => handlers.onConfigChanged(e.payload)),
+  ])
+}

@@ -1,0 +1,224 @@
+//! Comandos expuestos al frontend.
+//!
+//! Cada historia de usuario entra por aquí: el WebView no accede a la pantalla,
+//! ni al disco, ni a la configuración salvo a través de estos comandos.
+
+use std::path::PathBuf;
+
+use snat_core::{CaptureKind, Config, Rect};
+use tauri::{AppHandle, Emitter as _, Manager as _, State};
+
+use crate::actions::Action;
+use crate::error::{AppError, Result};
+use crate::events;
+use crate::flow::{self, CaptureOutcome, Delivery, Target};
+use crate::state::AppState;
+use crate::{actions, hotkeys, overlay};
+
+/// Enumera los monitores conectados (HU-01, multi-monitor).
+///
+/// # Errors
+///
+/// Falla si el sistema no reporta monitores activos.
+#[tauri::command]
+pub fn list_monitors() -> Result<Vec<snat_capture::MonitorInfo>> {
+    Ok(snat_capture::list_monitors()?)
+}
+
+/// Captura una pantalla completa (HU-01) con los ajustes globales.
+///
+/// Con `monitor_id` a `None` captura el monitor primario. Devuelve `None` si el
+/// usuario canceló durante la cuenta regresiva.
+///
+/// # Errors
+///
+/// Falla si la captura, la codificación o el guardado no se pueden completar.
+#[tauri::command]
+pub async fn capture_screen(
+    monitor_id: Option<u32>,
+    app: AppHandle,
+) -> Result<Option<CaptureOutcome>> {
+    let delivery = Delivery::from_config(&app.state::<AppState>().config());
+    flow::run(&app, Target::Monitor(monitor_id), delivery).await
+}
+
+/// Captura todos los monitores como una sola imagen.
+///
+/// # Errors
+///
+/// Igual que [`capture_screen`].
+#[tauri::command]
+pub async fn capture_desktop(app: AppHandle) -> Result<Option<CaptureOutcome>> {
+    let delivery = Delivery::from_config(&app.state::<AppState>().config());
+    flow::run(&app, Target::VirtualDesktop, delivery).await
+}
+
+/// Abre el overlay para elegir una región (HU-02).
+///
+/// # Errors
+///
+/// Falla si el escritorio no se puede congelar o el overlay no se puede abrir.
+#[tauri::command]
+pub async fn start_region_capture(app: AppHandle) -> Result<()> {
+    overlay::open(&app, overlay::Mode::Region).await
+}
+
+/// Abre el overlay para elegir una ventana (HU-03).
+///
+/// # Errors
+///
+/// Igual que [`start_region_capture`].
+#[tauri::command]
+pub async fn start_window_capture(app: AppHandle) -> Result<()> {
+    overlay::open(&app, overlay::Mode::Window).await
+}
+
+/// Recorta la región elegida en el overlay y la entrega (HU-02).
+///
+/// El recorte sale del escritorio ya congelado, no de una captura nueva: por eso
+/// el overlay nunca aparece en el resultado.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoPendingCapture`] si el overlay ya se había cerrado.
+#[tauri::command]
+pub async fn finish_region_capture(region: Rect, app: AppHandle) -> Result<CaptureOutcome> {
+    let state = app.state::<AppState>();
+    let pending = state.take_pending().ok_or(AppError::NoPendingCapture)?;
+    let config = state.config();
+
+    close_overlay(&app);
+
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let cropped = snat_capture::crop_to(&pending.desktop, region)?;
+        flow::deliver(&cropped, &config, Delivery::from_config(&config))
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    Ok(outcome)
+}
+
+/// Recorta la ventana elegida en el overlay y la entrega (HU-03).
+///
+/// La imagen sale del escritorio congelado en vez de recapturar la ventana: así
+/// el resultado coincide exactamente con lo que el usuario vio resaltado, aunque
+/// la ventana se haya movido o cerrado mientras tanto.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoPendingCapture`] si el overlay ya se había cerrado.
+#[tauri::command]
+pub async fn finish_window_capture(window_id: u32, app: AppHandle) -> Result<CaptureOutcome> {
+    let state = app.state::<AppState>();
+    let pending = state.take_pending().ok_or(AppError::NoPendingCapture)?;
+    let config = state.config();
+
+    close_overlay(&app);
+
+    let bounds = pending
+        .windows
+        .iter()
+        .find(|window| window.id == window_id)
+        .map(|window| window.bounds)
+        .ok_or(snat_capture::CaptureError::WindowNotFound { id: window_id })?;
+
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let cropped = snat_capture::crop_to(&pending.desktop, bounds)?;
+        flow::deliver(&cropped, &config, Delivery::from_config(&config))
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    Ok(outcome)
+}
+
+/// Cierra el overlay sin capturar nada (Esc).
+#[tauri::command]
+pub fn cancel_overlay(app: AppHandle) {
+    close_overlay(&app);
+}
+
+/// Cierra el overlay y devuelve el foco a quien lo tenía.
+fn close_overlay(app: &AppHandle) {
+    overlay::close(app);
+}
+
+/// Cancela la cuenta regresiva en curso (HU-06).
+#[tauri::command]
+pub fn cancel_countdown(state: State<'_, AppState>) {
+    state.cancel_countdown();
+}
+
+/// Ejecuta un preset guardado (HU-07).
+///
+/// No devuelve el resultado: un preset puede abrir el overlay, en cuyo caso la
+/// captura llega más tarde por evento.
+#[tauri::command]
+pub fn run_preset(id: String, app: AppHandle) {
+    actions::dispatch(&app, Action::RunPreset(id));
+}
+
+/// Lanza una captura del tipo indicado con los ajustes globales.
+#[tauri::command]
+pub fn run_capture(kind: CaptureKind, app: AppHandle) {
+    actions::dispatch(&app, Action::Capture(kind));
+}
+
+/// Enumera las ventanas visibles, de la más al frente a la más al fondo.
+///
+/// # Errors
+///
+/// Falla si el sistema rechaza la enumeración.
+#[tauri::command]
+pub fn list_windows() -> Result<Vec<snat_capture::WindowInfo>> {
+    Ok(snat_capture::list_windows()?)
+}
+
+/// Devuelve la configuración actual.
+#[tauri::command]
+pub fn get_config(state: State<'_, AppState>) -> Config {
+    state.config()
+}
+
+/// Valida, persiste y adopta una configuración nueva.
+///
+/// Vuelve a registrar los atajos globales, porque la configuración es donde
+/// viven, y avisa al resto de ventanas del cambio.
+///
+/// # Errors
+///
+/// Falla si algún valor está fuera de rango o si el archivo no se puede escribir.
+#[tauri::command]
+pub fn save_config(config: Config, app: AppHandle) -> Result<()> {
+    app.state::<AppState>().replace_config(config.clone())?;
+
+    // Atajos y menú de bandeja se derivan de la configuración; si uno de los dos
+    // no se puede rehacer, el resto del guardado sigue siendo válido.
+    if let Err(err) = hotkeys::reload(&app) {
+        tracing::warn!(?err, "no se pudieron recargar los atajos");
+    }
+    if let Err(err) = crate::tray::refresh(&app) {
+        tracing::warn!(?err, "no se pudo refrescar el menú de la bandeja");
+    }
+
+    let _ = app.emit(events::CONFIG_CHANGED, config);
+    Ok(())
+}
+
+/// Abre el Explorador de Windows con el archivo indicado seleccionado.
+///
+/// # Errors
+///
+/// Falla si la ruta no existe o el Explorador no se puede lanzar.
+#[tauri::command]
+pub fn reveal_in_explorer(path: PathBuf, app: AppHandle) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt as _;
+
+    app.opener().reveal_item_in_dir(&path).map_err(|err| AppError::Opener {
+        path: path.display().to_string(),
+        reason: err.to_string(),
+    })
+}

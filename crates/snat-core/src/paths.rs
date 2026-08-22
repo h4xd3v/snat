@@ -1,0 +1,104 @@
+//! Rutas estándar de Snat en el sistema de archivos.
+//!
+//! Todo lo que escribe Snat vive bajo `%APPDATA%\snat` (configuración y base de
+//! datos) o bajo la carpeta de imágenes del usuario (capturas guardadas).
+
+use std::path::{Path, PathBuf};
+
+use directories::{BaseDirs, UserDirs};
+
+use crate::error::{CoreError, Result};
+
+/// Nombre de la carpeta de la aplicación dentro de los directorios del sistema.
+const APP_DIR: &str = "snat";
+
+/// Directorio de configuración: `%APPDATA%\snat`.
+///
+/// # Errors
+///
+/// Devuelve [`CoreError::NoConfigDir`] si el sistema no expone un directorio de
+/// datos de usuario (perfiles corruptos o entornos de servicio sin perfil).
+pub fn config_dir() -> Result<PathBuf> {
+    let base = BaseDirs::new().ok_or(CoreError::NoConfigDir)?;
+    Ok(base.config_dir().join(APP_DIR))
+}
+
+/// Ruta del archivo de configuración principal.
+///
+/// # Errors
+///
+/// Igual que [`config_dir`].
+pub fn config_file() -> Result<PathBuf> {
+    Ok(config_dir()?.join("config.json"))
+}
+
+/// Ruta de la base de datos de la biblioteca de capturas (Fase 3).
+///
+/// # Errors
+///
+/// Igual que [`config_dir`].
+pub fn library_db() -> Result<PathBuf> {
+    Ok(config_dir()?.join("library.sqlite"))
+}
+
+/// Carpeta por defecto donde se guardan las capturas: `<Imágenes>\Snat`.
+///
+/// # Errors
+///
+/// Devuelve [`CoreError::NoConfigDir`] si no se puede resolver el perfil del
+/// usuario. Si el perfil existe pero no tiene carpeta de imágenes, cae en
+/// `<home>\Pictures\Snat`.
+pub fn default_output_dir() -> Result<PathBuf> {
+    let dirs = UserDirs::new().ok_or(CoreError::NoConfigDir)?;
+    let pictures =
+        dirs.picture_dir().map_or_else(|| dirs.home_dir().join("Pictures"), Path::to_path_buf);
+    Ok(pictures.join("Snat"))
+}
+
+/// Crea el directorio si no existe.
+///
+/// # Errors
+///
+/// Devuelve [`CoreError::Io`] si el directorio no se puede crear.
+pub fn ensure_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).map_err(|source| CoreError::io(dir, source))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_file_lives_inside_config_dir() {
+        let dir = config_dir().unwrap();
+        let file = config_file().unwrap();
+        assert_eq!(file.parent(), Some(dir.as_path()));
+    }
+
+    #[test]
+    fn config_dir_is_named_after_the_app() {
+        let dir = config_dir().unwrap();
+        assert_eq!(dir.file_name().and_then(|n| n.to_str()), Some(APP_DIR));
+    }
+
+    #[test]
+    fn default_output_dir_ends_in_snat() {
+        let dir = default_output_dir().unwrap();
+        assert_eq!(dir.file_name().and_then(|n| n.to_str()), Some("Snat"));
+    }
+
+    #[test]
+    fn ensure_dir_creates_nested_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let nested = tmp.path().join("a").join("b");
+        ensure_dir(&nested).unwrap();
+        assert!(nested.is_dir());
+    }
+
+    #[test]
+    fn ensure_dir_is_idempotent() {
+        let tmp = tempfile::tempdir().unwrap();
+        ensure_dir(tmp.path()).unwrap();
+        assert!(ensure_dir(tmp.path()).is_ok());
+    }
+}

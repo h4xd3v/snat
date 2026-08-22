@@ -1,0 +1,79 @@
+# Snat
+
+Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
+
+> **Estado: Fase 0 completada.** La aplicación vive en la bandeja del sistema,
+> enumera los monitores y captura pantalla completa con Windows Graphics
+> Capture. Todo lo demás está en [`plan_snat.md`](plan_snat.md).
+
+## Requisitos
+
+- Windows 10 (1803 o posterior) o Windows 11, x64
+- [Rust](https://rustup.rs) estable (el `rust-toolchain.toml` fija los componentes)
+- Node.js 22 o posterior
+- WebView2 Runtime — ya viene con Windows 11; el instalador lo descarga si falta
+
+## Empezar
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+El primer arranque compila unas 300 dependencias y tarda varios minutos; los
+siguientes son incrementales.
+
+## Estructura
+
+```
+Snat/
+├── crates/
+│   ├── snat-core/      # Tipos, configuración, presets. Sin dependencias de Windows.
+│   └── snat-capture/   # Motor de captura sobre Windows Graphics Capture.
+├── src-tauri/          # Aplicación Tauri 2: comandos, bandeja, estado.
+├── ui/                 # Frontend Svelte 5 + TypeScript.
+├── assets/brand/       # SVG de marca y guía de estilo. Fuente de la verdad del branding.
+├── tools/icon-gen/     # Rasteriza los SVG a PNG/ICO. Fuera del workspace a propósito.
+└── docs/adr/           # Decisiones de arquitectura y su porqué.
+```
+
+Los crates `snat-record`, `snat-ocr` y `snat-library` que describe el plan se
+añadirán en sus fases respectivas (4, 3 y 3). Crearlos vacíos ahora solo
+alargaría cada compilación.
+
+## Desarrollo
+
+| Comando | Qué hace |
+|---|---|
+| `npm run tauri dev` | Arranca la app con recarga en caliente de la interfaz. |
+| `npm run check` | Comprueba tipos de TypeScript y Svelte. |
+| `cargo test --workspace` | Tests de Rust. |
+| `cargo test --workspace -- --ignored` | Además, los que necesitan un monitor real. |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Lo mismo que exige la CI. |
+| `cargo fmt --all` | Formatea. |
+| `npm run tauri build` | Genera el instalador NSIS en `target/release/bundle/`. |
+
+Los iconos se regeneran solo cuando cambia la marca:
+
+```powershell
+cargo run --release --manifest-path tools/icon-gen/Cargo.toml
+```
+
+## Convenciones
+
+- **Sin `unwrap()` ni `expect()` fuera de tests.** Clippy lo comprueba; en tests
+  está permitido vía `clippy.toml`.
+- **Los errores llevan contexto.** `thiserror` en los crates de biblioteca, con
+  la ruta o el identificador implicado dentro de la variante.
+- **La lógica no vive en el frontend.** El WebView no toca la pantalla ni el
+  disco: todo pasa por un `#[tauri::command]`.
+- **Las imágenes no viajan por IPC.** Se escriben en `%TEMP%\snat` y al frontend
+  le llega la ruta, que carga con el protocolo `asset:`.
+- **Nada de colores fuera de la guía.** Los tokens están en `ui/src/app.css` y
+  las razones en [`assets/brand/guia-de-estilo.md`](assets/brand/guia-de-estilo.md).
+
+## Configuración
+
+Se guarda en `%APPDATA%\snat\config.json` y se escribe de forma atómica. Un
+archivo ausente significa primer arranque; uno corrupto se registra en el log y
+se ignora sin sobrescribirlo, para que puedas recuperarlo.

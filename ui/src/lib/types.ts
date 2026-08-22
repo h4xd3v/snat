@@ -1,0 +1,131 @@
+/**
+ * Tipos que cruzan el puente IPC.
+ *
+ * Son el reflejo exacto de las estructuras de Rust anotadas con `Serialize`.
+ * Si cambia una, cambia la otra: no hay generación automática todavía.
+ */
+
+/** Rectángulo en píxeles físicos del escritorio virtual. */
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Un monitor conectado. Refleja `snat_capture::MonitorInfo`. */
+export interface MonitorInfo {
+  id: number
+  name: string
+  bounds: Rect
+  /** Escalado de Windows: 1 = 100 %, 1.5 = 150 %. */
+  scaleFactor: number
+  isPrimary: boolean
+}
+
+/** Una ventana visible. Refleja `snat_capture::WindowInfo`. */
+export interface WindowInfo {
+  id: number
+  appName: string
+  title: string
+  bounds: Rect
+}
+
+/** Resultado de una captura. Refleja `flow::CaptureOutcome`. */
+export interface CaptureOutcome {
+  /** Ruta del PNG temporal; hay que pasarla por `convertFileSrc` para mostrarla. */
+  previewPath: string
+  width: number
+  height: number
+  bounds: Rect
+  source: string
+  /** Instante de la captura en RFC 3339. */
+  capturedAt: string
+  savedPath: string | null
+  savedBytes: number | null
+  copiedToClipboard: boolean
+  /** La captura salió bien pero algo de la entrega falló (portapapeles ocupado). */
+  warning: string | null
+}
+
+/** Qué se captura. Refleja `snat_core::CaptureKind`. */
+export type CaptureKind = 'monitor' | 'all_monitors' | 'region' | 'window' | 'scrolling'
+
+/** A dónde va la captura. Refleja `snat_core::Destination`. */
+export type Destination = 'file' | 'clipboard' | 'editor'
+
+/** Formato de archivo. Refleja `snat_core::ImageFormat`. */
+export type ImageFormat = 'png' | 'jpeg' | 'bmp' | 'webp'
+
+/** Un preset guardado. Refleja `snat_core::Preset`. */
+export interface Preset {
+  id: string
+  name: string
+  kind: CaptureKind
+  destinations: Destination[]
+  format: ImageFormat
+  hotkey?: string
+}
+
+/** Configuración completa. Refleja `snat_core::Config`. */
+export interface Config {
+  schemaVersion: number
+  capture: {
+    includeCursor: boolean
+    delaySeconds: number
+    showCountdown: boolean
+    playShutterSound: boolean
+  }
+  output: {
+    directory: string
+    format: ImageFormat
+    jpegQuality: number
+    filenameTemplate: string
+    copyToClipboard: boolean
+    autoSave: boolean
+    openEditor: boolean
+  }
+  hotkeys: {
+    fullscreen: string
+    region: string
+    window: string
+  }
+  presets: Preset[]
+  startMinimized: boolean
+  runAtStartup: boolean
+}
+
+/** Lo que el overlay recibe al abrirse. Refleja `overlay::OverlayContext`. */
+export interface OverlayContext {
+  mode: 'region' | 'window'
+  backgroundPath: string
+  desktop: Rect
+  windows: WindowInfo[]
+}
+
+/** Error de un comando. Refleja la serialización de `error::AppError`. */
+export interface AppError {
+  /** Categoría estable: `capture`, `config`, `preview`, `preset`, `expired`… */
+  kind: string
+  message: string
+  /** Cadena de causas, de la más externa a la más interna. */
+  causes: string[]
+}
+
+/**
+ * Normaliza cualquier valor rechazado por `invoke` a un {@link AppError}.
+ *
+ * Tauri devuelve el error ya serializado, pero un fallo del propio puente
+ * (comando inexistente, permiso denegado) llega como cadena suelta.
+ */
+export function toAppError(value: unknown): AppError {
+  if (typeof value === 'object' && value !== null && 'message' in value) {
+    const candidate = value as Partial<AppError>
+    return {
+      kind: candidate.kind ?? 'desconocido',
+      message: String(candidate.message),
+      causes: candidate.causes ?? [],
+    }
+  }
+  return { kind: 'desconocido', message: String(value), causes: [] }
+}

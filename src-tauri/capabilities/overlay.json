@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "Permisos del overlay de selección. Solo lo justo para pintarse y responder: no puede tocar la configuración ni abrir el Explorador.",
+  "windows": ["overlay"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:webview:allow-internal-toggle-devtools",
+    "core:app:allow-version"
+  ]
+}

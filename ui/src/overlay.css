@@ -1,0 +1,36 @@
+/*
+ * El overlay no comparte hoja de estilos con la interfaz principal: es una
+ * superficie a pantalla completa sin cromo, y hereda solo lo que necesita.
+ */
+
+:root {
+  --snat-red: #e63946;
+  --snat-bone: #f1faee;
+  --font-ui: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-data: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+  color: var(--snat-bone);
+  font-family: var(--font-ui);
+  /* Sobre el overlay el cursor es una herramienta de precisión, no un puntero. */
+  cursor: crosshair;
+  user-select: none;
+}
+
+#overlay {
+  width: 100%;
+  height: 100%;
+}

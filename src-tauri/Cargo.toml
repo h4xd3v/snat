@@ -1,0 +1,40 @@
+[package]
+name = "snat"
+description = "Snat — captura y grabación de pantalla para Windows"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2.6.3", features = [] }
+
+[dependencies]
+snat-capture.workspace = true
+snat-core.workspace = true
+
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# `protocol-asset` habilita el esquema `asset:` con el que el WebView carga las
+# vistas previas desde %TEMP%; su ámbito se declara en tauri.conf.json.
+tauri = { version = "2.11.5", features = ["tray-icon", "image-png", "protocol-asset"] }
+tauri-plugin-dialog = "2.7.2"
+tauri-plugin-global-shortcut = "2.3.2"
+tauri-plugin-opener = "2.5.4"
+
+tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+# Solo para construir capturas sintéticas en los tests.
+image.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Snat">
+  <title>Snat</title>
+  <!-- La «S» va como trazado y no como texto: así el icono se renderiza igual
+       en cualquier máquina, sin depender de que Inter esté instalada. -->
+  <path
+    d="M 186 82
+       C 186 58, 158 44, 124 44
+       C 90 44, 66 60, 66 86
+       C 66 112, 92 122, 126 128
+       C 160 134, 190 146, 190 174
+       C 190 200, 162 214, 128 214
+       C 94 214, 68 200, 64 176"
+    fill="none"
+    stroke="#E63946"
+    stroke-width="26"
+    stroke-linecap="round"
+    stroke-linejoin="round" />
+</svg>

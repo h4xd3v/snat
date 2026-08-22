@@ -1,0 +1,161 @@
+//! Errores que cruzan el puente IPC hacia la interfaz.
+
+use serde::Serialize;
+
+/// Alias de `Result` para los comandos de Tauri.
+pub type Result<T, E = AppError> = std::result::Result<T, E>;
+
+/// Fallo de un comando, en una forma que el frontend puede mostrar.
+#[derive(Debug, thiserror::Error)]
+pub enum AppError {
+    /// Fallo del motor de captura.
+    #[error(transparent)]
+    Capture(#[from] snat_capture::CaptureError),
+
+    /// Fallo del núcleo (configuración, rutas).
+    #[error(transparent)]
+    Core(#[from] snat_core::CoreError),
+
+    /// Fallo de la propia capa de Tauri.
+    #[error(transparent)]
+    Tauri(#[from] tauri::Error),
+
+    /// Fallo de escritura de la vista previa.
+    #[error("no se pudo escribir la vista previa en {path}")]
+    Preview {
+        /// Ruta implicada.
+        path: String,
+        /// Causa subyacente.
+        #[source]
+        source: std::io::Error,
+    },
+
+    /// No se pudo abrir la ruta en el Explorador de Windows.
+    #[error("no se pudo abrir {path} en el Explorador: {reason}")]
+    Opener {
+        /// Ruta implicada.
+        path: String,
+        /// Motivo devuelto por el sistema.
+        reason: String,
+    },
+
+    /// Una tarea en segundo plano se interrumpió antes de terminar.
+    #[error("la tarea de captura no llegó a terminar: {reason}")]
+    Task {
+        /// Motivo del runtime asíncrono.
+        reason: String,
+    },
+
+    /// Se pidió un preset que ya no está en la configuración.
+    #[error("el preset «{id}» ya no existe")]
+    PresetNotFound {
+        /// Identificador solicitado.
+        id: String,
+    },
+
+    /// El overlay respondió sin tener un escritorio congelado que recortar.
+    ///
+    /// Ocurre si la selección llega después de que el overlay se cerrara.
+    #[error("la selección caducó; vuelve a lanzar la captura")]
+    NoPendingCapture,
+
+    /// La función existe en el plan pero todavía no está implementada.
+    #[error("{feature}")]
+    NotImplemented {
+        /// Explicación para el usuario.
+        feature: &'static str,
+    },
+}
+
+impl AppError {
+    /// Categoría estable que el frontend puede usar para decidir qué mostrar.
+    ///
+    /// El mensaje puede cambiar de redacción; esta etiqueta no.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Capture(_) => "capture",
+            Self::Core(_) => "config",
+            Self::Tauri(_) => "ui",
+            Self::Preview { .. } => "preview",
+            Self::Opener { .. } => "opener",
+            Self::Task { .. } => "task",
+            Self::PresetNotFound { .. } => "preset",
+            Self::NoPendingCapture => "expired",
+            Self::NotImplemented { .. } => "unsupported",
+        }
+    }
+
+    /// Cadena de causas, de la más externa a la más interna.
+    ///
+    /// `thiserror` no la incluye en `Display`, y sin ella los errores del sistema
+    /// llegan a la interfaz como mensajes genéricos e inútiles para diagnosticar.
+    fn causes(&self) -> Vec<String> {
+        let mut causes = Vec::new();
+        let mut current = std::error::Error::source(self);
+        while let Some(err) = current {
+            causes.push(err.to_string());
+            current = err.source();
+        }
+        causes
+    }
+}
+
+impl Serialize for AppError {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+
+        let mut state = serializer.serialize_struct("AppError", 3)?;
+        state.serialize_field("kind", self.kind())?;
+        state.serialize_field("message", &self.to_string())?;
+        state.serialize_field("causes", &self.causes())?;
+        state.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use snat_capture::CaptureError;
+
+    use super::*;
+
+    #[test]
+    fn capture_failures_are_tagged_as_capture() {
+        let err = AppError::from(CaptureError::NoMonitors);
+        assert_eq!(err.kind(), "capture");
+    }
+
+    #[test]
+    fn serialized_error_carries_kind_and_message() {
+        let err = AppError::from(CaptureError::NoMonitors);
+        let json = serde_json::to_value(&err).unwrap();
+
+        assert_eq!(json["kind"], "capture");
+    }
+
+    #[test]
+    fn serialized_error_message_is_human_readable() {
+        let err = AppError::from(CaptureError::MonitorNotFound { id: 42 });
+        let json = serde_json::to_value(&err).unwrap();
+
+        assert_eq!(json["message"], "no existe ningún monitor con identificador 42");
+    }
+
+    #[test]
+    fn causes_expose_the_underlying_error_chain() {
+        let source = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "acceso denegado");
+        let err = AppError::Preview { path: "C:\\tmp\\x.png".to_owned(), source };
+
+        assert_eq!(err.causes(), vec!["acceso denegado".to_owned()]);
+    }
+
+    #[test]
+    fn an_expired_selection_is_tagged_so_the_ui_can_retry() {
+        assert_eq!(AppError::NoPendingCapture.kind(), "expired");
+    }
+
+    #[test]
+    fn an_unimplemented_feature_explains_itself() {
+        let err = AppError::NotImplemented { feature: "llega más adelante" };
+        assert_eq!(err.to_string(), "llega más adelante");
+    }
+}

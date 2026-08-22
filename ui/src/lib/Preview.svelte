@@ -1,0 +1,211 @@
+<script lang="ts">
+  /** Vista previa de la última captura, con sus datos y el acceso al archivo. */
+  import { assetUrl, revealInExplorer } from './ipc'
+  import { toAppError, type AppError, type CaptureOutcome } from './types'
+
+  interface Props {
+    outcome: CaptureOutcome
+    onerror: (error: AppError) => void
+  }
+
+  let { outcome, onerror }: Props = $props()
+
+  const src = $derived(assetUrl(outcome.previewPath))
+  const takenAt = $derived(
+    new Date(outcome.capturedAt).toLocaleTimeString('es-ES', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }),
+  )
+
+  /** Tamaño en unidades legibles; los archivos de captura van de KB a decenas de MB. */
+  function formatBytes(bytes: number): string {
+    const mb = bytes / 1024 / 1024
+    return mb >= 1 ? `${mb.toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`
+  }
+
+  async function reveal(path: string) {
+    try {
+      await revealInExplorer(path)
+    } catch (error) {
+      onerror(toAppError(error))
+    }
+  }
+</script>
+
+<figure class="preview">
+  <div class="frame">
+    <img {src} alt="Captura de {outcome.source} a las {takenAt}" />
+  </div>
+
+  <figcaption>
+    <dl>
+      <div>
+        <dt>Origen</dt>
+        <dd>{outcome.source}</dd>
+      </div>
+      <div>
+        <dt>Tamaño</dt>
+        <dd class="data">{outcome.width} × {outcome.height} px</dd>
+      </div>
+      <div>
+        <dt>Hora</dt>
+        <dd class="data">{takenAt}</dd>
+      </div>
+      {#if outcome.savedBytes !== null}
+        <div>
+          <dt>Archivo</dt>
+          <dd class="data">{formatBytes(outcome.savedBytes)}</dd>
+        </div>
+      {/if}
+      {#if outcome.copiedToClipboard}
+        <div>
+          <dt>Portapapeles</dt>
+          <dd>Copiada</dd>
+        </div>
+      {/if}
+    </dl>
+
+    {#if outcome.savedPath}
+      <button type="button" class="reveal" onclick={() => reveal(outcome.savedPath!)}>
+        Mostrar en el Explorador
+      </button>
+    {:else}
+      <p class="unsaved">Sin guardar: el guardado automático está desactivado.</p>
+    {/if}
+
+    {#if outcome.warning}
+      <!-- La captura salió bien; solo falló parte de la entrega. Se avisa sin la
+           gravedad de un error, porque la imagen no se ha perdido. -->
+      <p class="warning" role="status">{outcome.warning}</p>
+    {/if}
+  </figcaption>
+
+</figure>
+
+<style>
+  .preview {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-height: 0;
+    margin: 0;
+  }
+
+  .frame {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    padding: var(--space-3);
+    background:
+      /* Damero tenue: deja ver la transparencia de las zonas del escritorio
+         virtual que ningún monitor cubre. */
+      repeating-conic-gradient(var(--surface-1) 0% 25%, var(--surface-2) 0% 50%) 0 0 / 16px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+  }
+
+  .frame::before,
+  .frame::after {
+    content: '';
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--snat-red);
+    pointer-events: none;
+  }
+
+  .frame::before {
+    top: 8px;
+    left: 8px;
+    border-right: none;
+    border-bottom: none;
+  }
+
+  .frame::after {
+    right: 8px;
+    bottom: 8px;
+    border-left: none;
+    border-top: none;
+  }
+
+  img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    /* Los píxeles de una captura son datos, no fotografía: escalar suave es
+       correcto al reducir, que es lo único que hace la vista previa. */
+    border-radius: 2px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+  }
+
+  figcaption {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-3) var(--space-4);
+    align-items: end;
+  }
+
+  /* El aviso ocupa toda la anchura bajo los datos y el botón. */
+  .warning {
+    grid-column: 1 / -1;
+  }
+
+  dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-6);
+    margin: 0;
+  }
+
+  dt {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .reveal {
+    padding: var(--space-2) var(--space-3);
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    transition:
+      border-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .reveal:hover {
+    border-color: var(--snat-red);
+    color: var(--text-primary);
+  }
+
+  .unsaved {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .warning {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-1);
+    border-left: 2px solid var(--snat-red);
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+</style>

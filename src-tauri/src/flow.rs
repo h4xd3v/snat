@@ -1,0 +1,306 @@
+//! Orquestación de una captura de principio a fin.
+//!
+//! Una captura tiene siempre la misma forma —ocultarse, esperar, capturar,
+//! entregar— venga de la interfaz, de la bandeja o de un atajo global. Este
+//! módulo es esa forma; los tres puntos de entrada solo eligen el `CaptureKind`.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde::Serialize;
+use snat_capture::Screenshot;
+use snat_core::{CaptureKind, Config, Destination, Rect};
+use tauri::{AppHandle, Emitter as _, Manager as _};
+
+use crate::error::{AppError, Result};
+use crate::events;
+use crate::preview;
+use crate::state::AppState;
+
+/// Qué se captura en esta pasada.
+///
+/// Solo cubre lo que se puede capturar sin preguntar nada: región y ventana no
+/// aparecen aquí porque salen de recortar el escritorio que congeló el overlay,
+/// no de una captura propia. Ver [`crate::overlay`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// El monitor primario, o el indicado.
+    Monitor(Option<u32>),
+    /// Todos los monitores como una sola imagen.
+    VirtualDesktop,
+}
+
+impl Target {
+    /// Ejecuta la captura correspondiente.
+    fn capture(self) -> Result<Screenshot> {
+        let shot = match self {
+            Self::Monitor(None) => snat_capture::capture_primary()?,
+            Self::Monitor(Some(id)) => snat_capture::capture_monitor(id)?,
+            Self::VirtualDesktop => snat_capture::capture_all_monitors()?,
+        };
+        Ok(shot)
+    }
+}
+
+/// Resultado de una captura, tal como lo ve la interfaz.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureOutcome {
+    /// Ruta del PNG temporal que la interfaz carga con `convertFileSrc`.
+    pub preview_path: PathBuf,
+    /// Anchura de la imagen en píxeles.
+    pub width: u32,
+    /// Altura de la imagen en píxeles.
+    pub height: u32,
+    /// Posición y tamaño en el escritorio virtual.
+    pub bounds: Rect,
+    /// Etiqueta del origen: nombre del monitor, la aplicación, «Escritorio» o «Región».
+    pub source: String,
+    /// Instante de la captura en formato RFC 3339.
+    pub captured_at: String,
+    /// Ruta definitiva si se guardó en disco.
+    pub saved_path: Option<PathBuf>,
+    /// Tamaño en bytes del archivo guardado, si lo hubo.
+    pub saved_bytes: Option<u64>,
+    /// `true` si la imagen llegó al portapapeles.
+    pub copied_to_clipboard: bool,
+    /// Aviso no fatal: la captura salió bien pero algo de la entrega falló.
+    ///
+    /// El caso típico es el portapapeles bloqueado por otra aplicación: perder
+    /// la copia no justifica descartar la captura, pero el usuario debe saberlo.
+    pub warning: Option<String>,
+}
+
+/// A dónde va la captura. Se deriva de la configuración o del preset en uso.
+#[derive(Debug, Clone, Copy)]
+pub struct Delivery {
+    /// Guardar en la carpeta de salida.
+    pub save: bool,
+    /// Copiar al portapapeles.
+    pub clipboard: bool,
+    /// Traer la ventana principal al frente con el resultado.
+    pub show_window: bool,
+}
+
+impl Delivery {
+    /// Destinos por defecto, según la configuración global.
+    #[must_use]
+    pub fn from_config(config: &Config) -> Self {
+        Self {
+            save: config.output.auto_save,
+            clipboard: config.output.copy_to_clipboard,
+            show_window: config.output.open_editor,
+        }
+    }
+
+    /// Destinos declarados por un preset (HU-07).
+    #[must_use]
+    pub fn from_destinations(destinations: &[Destination]) -> Self {
+        Self {
+            save: destinations.contains(&Destination::File),
+            clipboard: destinations.contains(&Destination::Clipboard),
+            show_window: destinations.contains(&Destination::Editor),
+        }
+    }
+}
+
+/// Ejecuta el retraso configurado emitiendo una cuenta regresiva (HU-06).
+///
+/// Devuelve `false` si el usuario canceló durante la espera.
+async fn count_down(app: &AppHandle, seconds: u8) -> bool {
+    if seconds == 0 {
+        return true;
+    }
+
+    let state = app.state::<AppState>();
+    state.begin_countdown();
+
+    for remaining in (1..=seconds).rev() {
+        if state.countdown_cancelled() {
+            let _ = app.emit(events::COUNTDOWN_CANCELLED, ());
+            tracing::info!("cuenta regresiva cancelada");
+            return false;
+        }
+
+        let _ = app.emit(events::COUNTDOWN_TICK, remaining);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+
+    let _ = app.emit(events::COUNTDOWN_TICK, 0_u8);
+    !state.countdown_cancelled()
+}
+
+/// Captura y entrega, sin retraso ni ocultar la ventana.
+///
+/// La usa el overlay, que ya congeló el escritorio y no debe volver a capturar.
+///
+/// # Errors
+///
+/// Falla si la vista previa o el archivo definitivo no se pueden escribir.
+pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result<CaptureOutcome> {
+    let preview_path = preview::write(shot)?;
+
+    let (saved_path, saved_bytes) = if delivery.save {
+        let target = config.output.resolve_path(shot.captured_at(), Some(shot.source().label()));
+        shot.save_to(&target, config.output.format, config.output.jpeg_quality)?;
+
+        let size = std::fs::metadata(&target).map(|meta| meta.len()).ok();
+        (Some(target), size)
+    } else {
+        (None, None)
+    };
+
+    // El portapapeles puede estar bloqueado por otra aplicación. Eso no invalida
+    // la captura: se informa como aviso y el resto de la entrega sigue su curso.
+    let mut warning = None;
+    let copied = if delivery.clipboard {
+        match snat_capture::copy_image(shot) {
+            Ok(()) => true,
+            Err(err) => {
+                tracing::warn!(%err, "no se pudo copiar al portapapeles");
+                warning = Some(err.to_string());
+                false
+            }
+        }
+    } else {
+        false
+    };
+
+    Ok(CaptureOutcome {
+        preview_path,
+        width: shot.width(),
+        height: shot.height(),
+        bounds: shot.bounds(),
+        source: shot.source().label().to_owned(),
+        captured_at: shot.captured_at().to_rfc3339(),
+        saved_path,
+        saved_bytes,
+        copied_to_clipboard: copied,
+        warning,
+    })
+}
+
+/// Ejecuta una captura completa: oculta la ventana, espera, captura y entrega.
+///
+/// Se ejecuta en el runtime asíncrono; la captura en sí va a un hilo aparte
+/// porque bloquea durante decenas de milisegundos.
+///
+/// # Errors
+///
+/// Falla si la captura o la entrega no se pueden completar. La cancelación
+/// durante la cuenta atrás no es un error: devuelve `Ok(None)`.
+pub async fn run(
+    app: &AppHandle,
+    target: Target,
+    delivery: Delivery,
+) -> Result<Option<CaptureOutcome>> {
+    let config = app.state::<AppState>().config();
+
+    // Snat no debe salir en sus propias capturas.
+    let was_visible = hide_main_window(app);
+
+    let proceed = count_down(app, config.capture.delay_seconds).await;
+    if !proceed {
+        restore_main_window(app, was_visible);
+        return Ok(None);
+    }
+
+    // Aunque no haya retraso, el compositor necesita un fotograma para retirar
+    // la ventana de la pantalla; sin esta pausa Snat se captura a sí mismo.
+    if was_visible {
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }
+
+    let outcome = {
+        let config = config.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            target.capture().and_then(|shot| deliver(&shot, &config, delivery))
+        })
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })?
+    };
+
+    restore_main_window(app, was_visible || delivery.show_window);
+    outcome.map(Some)
+}
+
+/// Oculta la ventana principal si estaba visible. Devuelve si lo estaba.
+fn hide_main_window(app: &AppHandle) -> bool {
+    let Some(window) = app.get_webview_window("main") else { return false };
+
+    let visible = window.is_visible().unwrap_or(false);
+    if visible && let Err(err) = window.hide() {
+        tracing::warn!(?err, "no se pudo ocultar la ventana antes de capturar");
+    }
+    visible
+}
+
+/// Vuelve a mostrar la ventana principal si procede.
+fn restore_main_window(app: &AppHandle, should_show: bool) {
+    if !should_show {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else { return };
+
+    if let Err(err) = window.show() {
+        tracing::warn!(?err, "no se pudo restaurar la ventana tras capturar");
+    }
+    if let Err(err) = window.set_focus() {
+        tracing::debug!(?err, "set_focus falló tras capturar");
+    }
+}
+
+/// Traduce el tipo de captura de un preset a un objetivo concreto.
+///
+/// Los tipos que necesitan overlay devuelven `None`: no se pueden resolver sin
+/// preguntar al usuario, y de eso se encarga [`crate::overlay`].
+#[must_use]
+pub fn target_for(kind: CaptureKind) -> Option<Target> {
+    match kind {
+        CaptureKind::Monitor => Some(Target::Monitor(None)),
+        CaptureKind::AllMonitors => Some(Target::VirtualDesktop),
+        CaptureKind::Region | CaptureKind::Window | CaptureKind::Scrolling => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_delivery_mirrors_the_output_settings() {
+        let mut config = Config::with_defaults();
+        config.output.auto_save = false;
+        config.output.copy_to_clipboard = true;
+
+        let delivery = Delivery::from_config(&config);
+        assert!(!delivery.save && delivery.clipboard);
+    }
+
+    #[test]
+    fn a_clipboard_only_preset_does_not_save() {
+        let delivery = Delivery::from_destinations(&[Destination::Clipboard]);
+        assert!(!delivery.save);
+    }
+
+    #[test]
+    fn a_preset_can_target_several_destinations() {
+        let delivery = Delivery::from_destinations(&[Destination::File, Destination::Editor]);
+        assert!(delivery.save && delivery.show_window && !delivery.clipboard);
+    }
+
+    #[test]
+    fn fullscreen_capture_resolves_without_an_overlay() {
+        assert_eq!(target_for(CaptureKind::Monitor), Some(Target::Monitor(None)));
+    }
+
+    #[test]
+    fn region_capture_needs_the_overlay_to_resolve() {
+        assert!(target_for(CaptureKind::Region).is_none());
+    }
+
+    #[test]
+    fn window_capture_needs_the_overlay_to_resolve() {
+        assert!(target_for(CaptureKind::Window).is_none());
+    }
+}

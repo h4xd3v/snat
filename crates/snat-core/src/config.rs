@@ -1,0 +1,526 @@
+//! Configuración persistente de Snat (`%APPDATA%\snat\config.json`).
+
+use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Datelike, Local, Timelike};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{CoreError, Result};
+use crate::paths;
+use crate::preset::Preset;
+
+/// Versión del esquema de configuración.
+///
+/// Se incrementa cuando un cambio no es retrocompatible, para poder migrar el
+/// archivo del usuario en lugar de descartarlo.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// Formato de archivo de una captura de imagen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageFormat {
+    /// PNG sin pérdida. Es el predeterminado: las capturas de UI tienen texto.
+    #[default]
+    Png,
+    /// JPEG con pérdida, controlado por [`OutputConfig::jpeg_quality`].
+    Jpeg,
+    /// BMP sin comprimir.
+    Bmp,
+    /// WebP.
+    Webp,
+}
+
+impl ImageFormat {
+    /// Extensión de archivo, sin punto.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Bmp => "bmp",
+            Self::Webp => "webp",
+        }
+    }
+
+    /// Tipo MIME correspondiente.
+    #[must_use]
+    pub const fn mime_type(self) -> &'static str {
+        match self {
+            Self::Png => "image/png",
+            Self::Jpeg => "image/jpeg",
+            Self::Bmp => "image/bmp",
+            Self::Webp => "image/webp",
+        }
+    }
+
+    /// `true` si el formato descarta información al codificar.
+    #[must_use]
+    pub const fn is_lossy(self) -> bool {
+        matches!(self, Self::Jpeg)
+    }
+}
+
+/// Cómo se toma la captura.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct CaptureConfig {
+    /// Incluir el puntero del ratón en la imagen.
+    pub include_cursor: bool,
+    /// Retraso en segundos antes de disparar la captura (HU-06), de 0 a 60.
+    pub delay_seconds: u8,
+    /// Mostrar la cuenta regresiva en pantalla cuando hay retraso.
+    pub show_countdown: bool,
+    /// Reproducir un sonido de obturador al capturar.
+    pub play_shutter_sound: bool,
+}
+
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        Self {
+            include_cursor: false,
+            delay_seconds: 0,
+            show_countdown: true,
+            play_shutter_sound: false,
+        }
+    }
+}
+
+/// Qué se hace con la captura una vez tomada (HU-30).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct OutputConfig {
+    /// Carpeta donde se guardan las capturas.
+    pub directory: PathBuf,
+    /// Formato de archivo.
+    pub format: ImageFormat,
+    /// Calidad JPEG, de 1 a 100. Se ignora en formatos sin pérdida.
+    pub jpeg_quality: u8,
+    /// Plantilla del nombre de archivo, sin extensión. Ver [`OutputConfig::resolve_filename`].
+    pub filename_template: String,
+    /// Copiar la imagen al portapapeles automáticamente.
+    pub copy_to_clipboard: bool,
+    /// Guardar el archivo en disco automáticamente.
+    pub auto_save: bool,
+    /// Abrir el editor tras capturar en lugar de guardar en silencio.
+    pub open_editor: bool,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            directory: paths::default_output_dir().unwrap_or_else(|_| PathBuf::from("Snat")),
+            format: ImageFormat::Png,
+            jpeg_quality: 90,
+            filename_template: "Snat_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}".to_owned(),
+            copy_to_clipboard: true,
+            auto_save: true,
+            open_editor: false,
+        }
+    }
+}
+
+impl OutputConfig {
+    /// Expande la plantilla de nombre y le añade la extensión del formato.
+    ///
+    /// Marcadores admitidos: `{yyyy}` `{MM}` `{dd}` `{HH}` `{mm}` `{ss}` y
+    /// `{app}` (nombre de la aplicación capturada, `desconocido` si no se sabe).
+    /// El instante se recibe como parámetro en lugar de leerse del reloj para
+    /// que la función sea determinista y comprobable.
+    ///
+    /// Los caracteres prohibidos por Windows en nombres de archivo se sustituyen
+    /// por `_`, de modo que el resultado siempre es un nombre válido.
+    #[must_use]
+    pub fn resolve_filename(&self, now: DateTime<Local>, app: Option<&str>) -> String {
+        let expanded = self
+            .filename_template
+            .replace("{yyyy}", &format!("{:04}", now.year()))
+            .replace("{MM}", &format!("{:02}", now.month()))
+            .replace("{dd}", &format!("{:02}", now.day()))
+            .replace("{HH}", &format!("{:02}", now.hour()))
+            .replace("{mm}", &format!("{:02}", now.minute()))
+            .replace("{ss}", &format!("{:02}", now.second()))
+            .replace("{app}", app.unwrap_or("desconocido"));
+
+        let sanitized = sanitize_filename(&expanded);
+        format!("{sanitized}.{}", self.format.extension())
+    }
+
+    /// Ruta completa del archivo destino para una captura.
+    #[must_use]
+    pub fn resolve_path(&self, now: DateTime<Local>, app: Option<&str>) -> PathBuf {
+        self.directory.join(self.resolve_filename(now, app))
+    }
+}
+
+/// Sustituye por `_` los caracteres que Windows no admite en un nombre de archivo.
+///
+/// Si el resultado quedara vacío se devuelve `Snat`, porque un nombre vacío no
+/// se puede crear en disco.
+fn sanitize_filename(raw: &str) -> String {
+    const FORBIDDEN: [char; 9] = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
+
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if FORBIDDEN.contains(&c) || c.is_control() { '_' } else { c })
+        .collect();
+
+    // Windows también rechaza nombres terminados en punto o espacio.
+    let trimmed = cleaned.trim_end_matches(['.', ' ']).trim_start();
+    if trimmed.is_empty() { "Snat".to_owned() } else { trimmed.to_owned() }
+}
+
+/// Atajos de teclado globales, en la sintaxis de `global-hotkey`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct HotkeyConfig {
+    /// Captura de pantalla completa.
+    pub fullscreen: String,
+    /// Captura de región (HU-02).
+    pub region: String,
+    /// Captura de ventana (HU-03).
+    pub window: String,
+}
+
+impl Default for HotkeyConfig {
+    fn default() -> Self {
+        Self {
+            fullscreen: "PrintScreen".to_owned(),
+            region: "Ctrl+Shift+S".to_owned(),
+            window: "Ctrl+Shift+W".to_owned(),
+        }
+    }
+}
+
+/// Configuración completa de la aplicación.
+///
+/// El archivo en disco usa camelCase, igual que todo lo que cruza el puente IPC:
+/// una sola convención evita traducciones entre Rust y TypeScript.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct Config {
+    /// Versión del esquema con la que se escribió el archivo.
+    pub schema_version: u32,
+    /// Ajustes de captura.
+    pub capture: CaptureConfig,
+    /// Ajustes de salida.
+    pub output: OutputConfig,
+    /// Atajos globales.
+    pub hotkeys: HotkeyConfig,
+    /// Presets del usuario (HU-07).
+    pub presets: Vec<Preset>,
+    /// Arrancar Snat minimizado en la bandeja del sistema.
+    pub start_minimized: bool,
+    /// Iniciar Snat con Windows.
+    pub run_at_startup: bool,
+}
+
+impl Config {
+    /// Carga la configuración del usuario, o devuelve la predeterminada si el
+    /// archivo aún no existe.
+    ///
+    /// Un archivo ausente no es un error: es el primer arranque.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`CoreError::Io`] si el archivo existe pero no se puede leer, y
+    /// [`CoreError::Parse`] si su contenido no es JSON válido.
+    pub fn load() -> Result<Self> {
+        let path = paths::config_file()?;
+        Self::load_from(&path)
+    }
+
+    /// Igual que [`Config::load`] pero sobre una ruta concreta.
+    ///
+    /// # Errors
+    ///
+    /// Igual que [`Config::load`].
+    pub fn load_from(path: &Path) -> Result<Self> {
+        let raw = match std::fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
+                tracing::info!(path = %path.display(), "sin configuración previa, usando valores por defecto");
+                return Ok(Self::with_defaults());
+            }
+            Err(source) => return Err(CoreError::io(path, source)),
+        };
+
+        let config: Self = serde_json::from_str(&raw)
+            .map_err(|source| CoreError::Parse { path: path.to_path_buf(), source })?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Configuración inicial de un usuario nuevo.
+    #[must_use]
+    pub fn with_defaults() -> Self {
+        Self { schema_version: SCHEMA_VERSION, ..Self::default() }
+    }
+
+    /// Guarda la configuración en la ruta estándar, creando el directorio si hace falta.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`CoreError::Io`] si no se puede escribir, o
+    /// [`CoreError::InvalidValue`] si la configuración no es válida.
+    pub fn save(&self) -> Result<()> {
+        let path = paths::config_file()?;
+        self.save_to(&path)
+    }
+
+    /// Igual que [`Config::save`] pero sobre una ruta concreta.
+    ///
+    /// La escritura es atómica: primero se vuelca a un archivo temporal en el
+    /// mismo directorio y luego se renombra, para que un corte de corriente no
+    /// deje al usuario con un `config.json` truncado.
+    ///
+    /// # Errors
+    ///
+    /// Igual que [`Config::save`].
+    pub fn save_to(&self, path: &Path) -> Result<()> {
+        self.validate()?;
+
+        if let Some(parent) = path.parent() {
+            paths::ensure_dir(parent)?;
+        }
+
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|source| CoreError::Parse { path: path.to_path_buf(), source })?;
+
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, json).map_err(|source| CoreError::io(&tmp, source))?;
+        std::fs::rename(&tmp, path).map_err(|source| CoreError::io(path, source))?;
+        Ok(())
+    }
+
+    /// Comprueba que los valores están dentro de rango.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`CoreError::InvalidValue`] indicando el campo problemático.
+    pub fn validate(&self) -> Result<()> {
+        if self.capture.delay_seconds > 60 {
+            return Err(CoreError::invalid(
+                "capture.delaySeconds",
+                format!("{} s; el máximo es 60", self.capture.delay_seconds),
+            ));
+        }
+        if !(1..=100).contains(&self.output.jpeg_quality) {
+            return Err(CoreError::invalid(
+                "output.jpegQuality",
+                format!("{}; debe estar entre 1 y 100", self.output.jpeg_quality),
+            ));
+        }
+        if self.output.filename_template.trim().is_empty() {
+            return Err(CoreError::invalid("output.filenameTemplate", "no puede estar vacía"));
+        }
+        for preset in &self.presets {
+            preset.validate()?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+
+    use super::*;
+
+    fn fixed_instant() -> DateTime<Local> {
+        Local.with_ymd_and_hms(2026, 7, 29, 14, 5, 9).unwrap()
+    }
+
+    #[test]
+    fn default_format_is_png() {
+        assert_eq!(Config::with_defaults().output.format, ImageFormat::Png);
+    }
+
+    #[test]
+    fn png_is_not_lossy() {
+        assert!(!ImageFormat::Png.is_lossy());
+    }
+
+    #[test]
+    fn jpeg_extension_is_three_letters() {
+        assert_eq!(ImageFormat::Jpeg.extension(), "jpg");
+    }
+
+    #[test]
+    fn resolve_filename_expands_every_time_token() {
+        let output = OutputConfig::default();
+        let name = output.resolve_filename(fixed_instant(), None);
+        assert_eq!(name, "Snat_2026-07-29_14-05-09.png");
+    }
+
+    #[test]
+    fn resolve_filename_substitutes_app_name() {
+        let output = OutputConfig {
+            filename_template: "{app}_{HH}{mm}".to_owned(),
+            ..OutputConfig::default()
+        };
+        assert_eq!(output.resolve_filename(fixed_instant(), Some("Firefox")), "Firefox_1405.png");
+    }
+
+    #[test]
+    fn resolve_filename_falls_back_when_app_unknown() {
+        let output =
+            OutputConfig { filename_template: "{app}".to_owned(), ..OutputConfig::default() };
+        assert_eq!(output.resolve_filename(fixed_instant(), None), "desconocido.png");
+    }
+
+    #[test]
+    fn resolve_filename_strips_path_separators_from_app_name() {
+        let output =
+            OutputConfig { filename_template: "{app}".to_owned(), ..OutputConfig::default() };
+        assert_eq!(output.resolve_filename(fixed_instant(), Some("a/b\\c")), "a_b_c.png");
+    }
+
+    #[test]
+    fn resolve_filename_never_yields_an_empty_name() {
+        let output =
+            OutputConfig { filename_template: "...".to_owned(), ..OutputConfig::default() };
+        assert_eq!(output.resolve_filename(fixed_instant(), None), "Snat.png");
+    }
+
+    #[test]
+    fn resolve_path_joins_the_output_directory() {
+        let output = OutputConfig {
+            directory: PathBuf::from(r"C:\Capturas"),
+            filename_template: "x".to_owned(),
+            ..OutputConfig::default()
+        };
+        assert_eq!(output.resolve_path(fixed_instant(), None), PathBuf::from(r"C:\Capturas\x.png"));
+    }
+
+    #[test]
+    fn load_from_missing_file_returns_defaults() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = Config::load_from(&tmp.path().join("no-existe.json")).unwrap();
+        assert_eq!(config.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn load_from_invalid_json_reports_parse_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        std::fs::write(&path, "{ esto no es json").unwrap();
+
+        let err = Config::load_from(&path).unwrap_err();
+        assert!(matches!(err, CoreError::Parse { .. }));
+    }
+
+    #[test]
+    fn save_then_load_roundtrips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+
+        let mut original = Config::with_defaults();
+        original.capture.delay_seconds = 5;
+        original.hotkeys.region = "Alt+A".to_owned();
+        original.save_to(&path).unwrap();
+
+        assert_eq!(Config::load_from(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn save_leaves_no_temporary_file_behind() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        Config::with_defaults().save_to(&path).unwrap();
+
+        assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn save_overwrites_an_existing_config() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+
+        Config::with_defaults().save_to(&path).unwrap();
+        let mut updated = Config::with_defaults();
+        updated.start_minimized = true;
+        updated.save_to(&path).unwrap();
+
+        assert!(Config::load_from(&path).unwrap().start_minimized);
+    }
+
+    #[test]
+    fn save_creates_the_parent_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("nueva").join("config.json");
+        Config::with_defaults().save_to(&path).unwrap();
+
+        assert!(path.is_file());
+    }
+
+    #[test]
+    fn validate_rejects_a_delay_over_sixty_seconds() {
+        let mut config = Config::with_defaults();
+        config.capture.delay_seconds = 61;
+
+        let err = config.validate().unwrap_err();
+        assert!(matches!(err, CoreError::InvalidValue { field: "capture.delaySeconds", .. }));
+    }
+
+    #[test]
+    fn validate_accepts_the_maximum_delay() {
+        let mut config = Config::with_defaults();
+        config.capture.delay_seconds = 60;
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_zero_jpeg_quality() {
+        let mut config = Config::with_defaults();
+        config.output.jpeg_quality = 0;
+
+        let err = config.validate().unwrap_err();
+        assert!(matches!(err, CoreError::InvalidValue { field: "output.jpegQuality", .. }));
+    }
+
+    #[test]
+    fn validate_rejects_a_blank_filename_template() {
+        let mut config = Config::with_defaults();
+        config.output.filename_template = "   ".to_owned();
+
+        let err = config.validate().unwrap_err();
+        assert!(matches!(err, CoreError::InvalidValue { field: "output.filenameTemplate", .. }));
+    }
+
+    #[test]
+    fn partial_json_keeps_defaults_for_absent_fields() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        std::fs::write(&path, r#"{"schemaVersion": 1, "startMinimized": true}"#).unwrap();
+
+        let config = Config::load_from(&path).unwrap();
+        assert_eq!(config.output.jpeg_quality, OutputConfig::default().jpeg_quality);
+    }
+
+    #[test]
+    fn validate_rejects_a_malformed_preset() {
+        use crate::preset::{CaptureKind, Preset};
+
+        let mut config = Config::with_defaults();
+        config.presets =
+            vec![Preset::new("x", "Roto", CaptureKind::Monitor).with_destinations(Vec::new())];
+
+        let err = config.validate().unwrap_err();
+        assert!(matches!(err, CoreError::InvalidValue { field: "preset.destinations", .. }));
+    }
+
+    #[test]
+    fn json_uses_camel_case_field_names() {
+        let json = serde_json::to_string(&Config::with_defaults()).unwrap();
+        assert!(json.contains("\"schemaVersion\""), "JSON inesperado: {json}");
+    }
+
+    #[test]
+    fn unknown_json_fields_are_rejected() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        std::fs::write(&path, r#"{"campo_inventado": 1}"#).unwrap();
+
+        assert!(matches!(Config::load_from(&path), Err(CoreError::Parse { .. })));
+    }
+}

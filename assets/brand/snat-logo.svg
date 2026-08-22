@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Snat">
+  <title>Snat</title>
+  <rect width="256" height="256" rx="56" ry="56" fill="#0D1B2A" />
+  <path
+    d="M 178 88
+       C 178 68, 154 56, 124 56
+       C 94 56, 74 70, 74 92
+       C 74 114, 96 123, 126 128
+       C 156 133, 182 143, 182 167
+       C 182 189, 158 202, 128 202
+       C 98 202, 76 190, 73 170"
+    fill="none"
+    stroke="#E63946"
+    stroke-width="24"
+    stroke-linecap="round"
+    stroke-linejoin="round" />
+</svg>

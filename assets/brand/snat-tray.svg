@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Snat">
+  <title>Snat</title>
+  <!-- Variante para la bandeja del sistema: fondo negro #0B0B0D y trazo más
+       grueso, porque a 16-24 px un trazo fino desaparece. -->
+  <rect width="256" height="256" rx="56" ry="56" fill="#0B0B0D" />
+  <path
+    d="M 176 92
+       C 176 73, 153 62, 125 62
+       C 97 62, 78 75, 78 95
+       C 78 115, 98 123, 126 128
+       C 154 133, 179 142, 179 164
+       C 179 185, 156 197, 128 197
+       C 100 197, 79 186, 76 167"
+    fill="none"
+    stroke="#E63946"
+    stroke-width="30"
+    stroke-linecap="round"
+    stroke-linejoin="round" />
+</svg>
