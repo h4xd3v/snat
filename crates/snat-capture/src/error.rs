@@ -68,6 +68,13 @@ pub enum CaptureError {
     #[error("no se pudo codificar la imagen")]
     Encode(#[from] image::ImageError),
 
+    /// La imagen recibida de fuera no se pudo decodificar.
+    ///
+    /// La produce el editor al exportar: lo que llega del WebView es un PNG que
+    /// esta parte del código no generó y por tanto no puede dar por bueno.
+    #[error("la imagen recibida no es un PNG válido")]
+    Decode(#[source] image::ImageError),
+
     /// El formato solicitado todavía no tiene codificador.
     #[error("el formato «{0}» aún no está soportado")]
     UnsupportedFormat(&'static str),

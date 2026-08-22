@@ -40,6 +40,9 @@ export default defineConfig({
     // transpilar para navegadores antiguos.
     target: 'chrome120',
     sourcemap: Boolean(process.env.TAURI_ENV_DEBUG),
-    minify: process.env.TAURI_ENV_DEBUG ? false : 'esbuild',
+    // `true` deja elegir al minificador que trae el propio empaquetador. Nombrar
+    // aquí «esbuild» rompía la compilación: Vite 8 va sobre Rolldown y ese
+    // minificador vendría en un paquete que no está entre las dependencias.
+    minify: !process.env.TAURI_ENV_DEBUG,
   },
 })

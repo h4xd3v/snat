@@ -10,6 +10,7 @@ mod actions;
 mod commands;
 mod error;
 mod events;
+mod export;
 mod flow;
 mod hotkeys;
 mod overlay;
@@ -77,6 +78,7 @@ fn main() {
             commands::run_preset,
             commands::get_config,
             commands::save_config,
+            commands::export_edited,
             commands::reveal_in_explorer,
         ])
         .on_window_event(|window, event| {

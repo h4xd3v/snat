@@ -116,6 +116,41 @@ export function saveConfig(config: Config): Promise<void> {
   return call<void>('save_config', { config })
 }
 
+/** A dónde va la imagen que exporta el editor. */
+export interface ExportTargets {
+  /** Guardar el archivo en la carpeta de salida. */
+  save: boolean
+  /** Copiar la imagen al portapapeles. */
+  clipboard: boolean
+}
+
+/**
+ * Envía al backend la imagen que el editor ha aplanado con sus anotaciones.
+ *
+ * Es el único comando que manda bytes por el puente en lugar de una ruta: los
+ * píxeles anotados solo existen dentro del lienzo. Van en el cuerpo binario de
+ * la petición y los destinos en cabeceras, porque una petición con cuerpo crudo
+ * no admite además argumentos con nombre. El porqué completo está en
+ * `src-tauri/src/export.rs`.
+ *
+ * @throws {AppError} si el backend rechaza la imagen o falla la entrega.
+ */
+export async function exportEdited(
+  png: Uint8Array,
+  targets: ExportTargets,
+): Promise<CaptureOutcome> {
+  try {
+    return await invoke<CaptureOutcome>('export_edited', png, {
+      headers: {
+        'x-snat-save': targets.save ? '1' : '0',
+        'x-snat-clipboard': targets.clipboard ? '1' : '0',
+      },
+    })
+  } catch (error) {
+    throw toAppError(error)
+  }
+}
+
 /** Abre el Explorador con el archivo seleccionado. */
 export function revealInExplorer(path: string): Promise<void> {
   return call<void>('reveal_in_explorer', { path })

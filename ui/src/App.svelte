@@ -6,6 +6,7 @@
    * las tapa cuando hay un temporizador en marcha.
    */
   import Countdown from './lib/Countdown.svelte'
+  import Editor from './lib/editor/Editor.svelte'
   import MonitorMap from './lib/MonitorMap.svelte'
   import Presets from './lib/Presets.svelte'
   import Preview from './lib/Preview.svelte'
@@ -37,6 +38,8 @@
   let outcome = $state<CaptureOutcome | null>(null)
   let error = $state<AppError | null>(null)
   let busy = $state(false)
+  /** `true` mientras el editor de anotaciones ocupa la ventana (HU-15). */
+  let editing = $state(false)
   /** Segundos que quedan de temporizador, o `null` si no hay ninguno en marcha. */
   let countdown = $state<number | null>(null)
 
@@ -53,6 +56,9 @@
         error = null
         countdown = null
         view = 'capture'
+        // La captura llegó de un atajo o de la bandeja; si el usuario pidió
+        // editarlas, el editor es lo que tiene que encontrarse al mirar.
+        editing = config?.output.openEditor ?? false
       },
       onFailure: (failure) => {
         error = failure
@@ -86,7 +92,10 @@
     try {
       const result = await run()
       // Los overlays no devuelven nada: su resultado llega luego por evento.
-      if (result) outcome = result
+      if (result) {
+        outcome = result
+        editing = config?.output.openEditor ?? false
+      }
       error = null
     } catch (failure) {
       error = toAppError(failure)
@@ -110,6 +119,29 @@
   }
 </script>
 
+{#if editing && outcome}
+  <div class="shell editor-shell">
+    <Editor
+      {outcome}
+      onexported={(result) => {
+        outcome = result
+        editing = false
+      }}
+      onerror={(failure) => (error = failure)}
+      onclose={() => (editing = false)}
+    />
+  </div>
+
+  {#if error}
+    <div class="error floating" role="alert">
+      <p class="headline">{error.message}</p>
+      {#each error.causes as cause (cause)}
+        <p class="cause">{cause}</p>
+      {/each}
+      <button type="button" onclick={() => (error = null)}>Descartar</button>
+    </div>
+  {/if}
+{:else}
 <div class="shell">
   <header>
     <div class="brand">
@@ -201,7 +233,14 @@
     </section>
 
     <section class="result">
-      <p class="eyebrow">Última captura</p>
+      <div class="section-head">
+        <p class="eyebrow">Última captura</p>
+        {#if outcome}
+          <button type="button" class="refresh" onclick={() => (editing = true)}>
+            Anotar…
+          </button>
+        {/if}
+      </div>
       {#if outcome}
         <Preview {outcome} onerror={(failure) => (error = failure)} />
       {:else}
@@ -228,6 +267,8 @@
     </section>
   {/if}
 </div>
+
+{/if}
 
 {#if countdown !== null}
   <Countdown secondsLeft={countdown} />
@@ -414,6 +455,20 @@
     font-size: var(--text-sm);
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+
+  /* El editor necesita toda la ventana: sin cabecera y sin desplazamiento. */
+  .editor-shell {
+    padding: var(--space-4);
+    overflow: hidden;
+  }
+
+  .error.floating {
+    position: fixed;
+    right: var(--space-4);
+    bottom: var(--space-4);
+    left: var(--space-4);
+    background: var(--surface-2);
   }
 
   .empty,

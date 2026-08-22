@@ -1,0 +1,399 @@
+/**
+ * Modelo del editor de anotaciones (HU-15).
+ *
+ * # Por qué el modelo vive aparte del lienzo
+ *
+ * Konva sabe dibujar y arrastrar, pero no sabe qué es un documento ni qué
+ * significa deshacer. Aquí está esa parte: estructuras de datos inmutables y
+ * funciones puras, sin `window`, sin lienzo y sin Konva. Eso permite probar la
+ * lógica —que es donde viven los errores de verdad— sin montar un navegador, y
+ * deja el componente reducido a pintar lo que el modelo dice.
+ *
+ * Las anotaciones son **no destructivas**: cada una sigue siendo un objeto
+ * editable después de crearla. La imagen solo se aplana al exportar.
+ */
+
+/** Un punto en píxeles de la imagen capturada, no de la pantalla. */
+export interface Point {
+  x: number
+  y: number
+}
+
+/** Un rectángulo ya normalizado: anchura y altura nunca son negativas. */
+export interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Herramienta activa en la barra. `select` no crea nada, solo elige. */
+export type Tool = 'select' | 'arrow' | 'line' | 'rect' | 'ellipse' | 'text'
+
+/** Tipos de anotación que se pueden dibujar. Es {@link Tool} sin `select`. */
+export type AnnotationKind = Exclude<Tool, 'select'>
+
+/** Identificador único dentro de un documento. */
+export type AnnotationId = string
+
+/** Aspecto de una anotación. Lo fija la barra de herramientas al crearla. */
+export interface Style {
+  /** Color del trazo y del texto, en notación CSS. */
+  color: string
+  /** Grosor del trazo en píxeles de la imagen. */
+  strokeWidth: number
+  /** Relleno de rectángulo y elipse; `null` deja solo el contorno. */
+  fill: string | null
+  /** Cuerpo de la tipografía, en píxeles de la imagen. */
+  fontSize: number
+}
+
+interface Common {
+  id: AnnotationId
+  style: Style
+}
+
+/** Anotación definida por dos puntos: flecha o línea. */
+export interface Segment extends Common {
+  kind: 'arrow' | 'line'
+  from: Point
+  to: Point
+}
+
+/** Anotación definida por un rectángulo: rectángulo o elipse. */
+export interface Shape extends Common {
+  kind: 'rect' | 'ellipse'
+  box: Box
+}
+
+/** Anotación de texto, anclada por su esquina superior izquierda. */
+export interface TextNote extends Common {
+  kind: 'text'
+  at: Point
+  text: string
+}
+
+/** Cualquier anotación del documento. */
+export type Annotation = Segment | Shape | TextNote
+
+/** El documento: las anotaciones en orden, de la más al fondo a la más al frente. */
+export interface Doc {
+  annotations: Annotation[]
+}
+
+/** Documento sin anotaciones. */
+export function emptyDoc(): Doc {
+  return { annotations: [] }
+}
+
+/** Estilo inicial: rojo de marca, trazo visible sobre capturas de interfaz. */
+export function defaultStyle(): Style {
+  return { color: '#E63946', strokeWidth: 4, fill: null, fontSize: 24 }
+}
+
+/**
+ * Rectángulo normalizado a partir de dos esquinas cualesquiera.
+ *
+ * Arrastrar hacia arriba o hacia la izquierda produce anchuras negativas, que
+ * ni Konva ni la exportación saben dibujar. Normalizar aquí evita repetir la
+ * corrección en cada sitio que consume una caja.
+ */
+export function boxFrom(a: Point, b: Point): Box {
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    width: Math.abs(b.x - a.x),
+    height: Math.abs(b.y - a.y),
+  }
+}
+
+/**
+ * Identificador libre para la siguiente anotación.
+ *
+ * Se deriva de los que ya existen en lugar de salir de un contador global o de
+ * `Math.random`: así la función es pura y el mismo documento siempre da el
+ * mismo identificador, que es lo que hace las pruebas legibles.
+ */
+export function nextId(doc: Doc): AnnotationId {
+  const used = doc.annotations
+    .map((annotation) => Number.parseInt(annotation.id, 10))
+    .filter((value) => Number.isFinite(value))
+
+  const highest = used.length > 0 ? Math.max(...used) : 0
+  return String(highest + 1)
+}
+
+/**
+ * Construye una anotación del tipo pedido a partir del arrastre del usuario.
+ *
+ * `from` es donde empezó a arrastrar y `to` donde soltó. El texto nace vacío:
+ * el usuario lo escribe después, y una nota sin texto se descarta al confirmar.
+ */
+export function createAnnotation(
+  kind: AnnotationKind,
+  style: Style,
+  from: Point,
+  to: Point,
+  id: AnnotationId,
+): Annotation {
+  switch (kind) {
+    case 'arrow':
+    case 'line':
+      return { id, kind, style, from, to }
+    case 'rect':
+    case 'ellipse':
+      return { id, kind, style, box: boxFrom(from, to) }
+    case 'text':
+      return { id, kind, style, at: from, text: '' }
+  }
+}
+
+/**
+ * `true` si la anotación tiene entidad suficiente para conservarse.
+ *
+ * Un clic sin arrastre crea una forma de cero píxeles que el usuario no ve y no
+ * puede volver a seleccionar; descartarla evita ir acumulando basura invisible.
+ * El texto es la excepción: nace sin tamaño y lo gana al escribirse.
+ */
+export function isSubstantial(annotation: Annotation): boolean {
+  const MINIMUM = 3
+
+  switch (annotation.kind) {
+    case 'arrow':
+    case 'line': {
+      const dx = annotation.to.x - annotation.from.x
+      const dy = annotation.to.y - annotation.from.y
+      return Math.hypot(dx, dy) >= MINIMUM
+    }
+    case 'rect':
+    case 'ellipse':
+      return annotation.box.width >= MINIMUM && annotation.box.height >= MINIMUM
+    case 'text':
+      return annotation.text.trim().length > 0
+  }
+}
+
+/** Documento con una anotación más, al frente de las demás. */
+export function add(doc: Doc, annotation: Annotation): Doc {
+  return { annotations: [...doc.annotations, annotation] }
+}
+
+/** Documento sin la anotación indicada. Si no existe, devuelve uno equivalente. */
+export function remove(doc: Doc, id: AnnotationId): Doc {
+  return { annotations: doc.annotations.filter((annotation) => annotation.id !== id) }
+}
+
+/**
+ * Documento con una anotación reemplazada por otra versión de sí misma.
+ *
+ * El reemplazo es total y no una fusión: quien llama ya tiene la anotación
+ * entera, y fusionar parcialmente sobre una unión de tipos obliga a
+ * comprobaciones que no aportan nada.
+ */
+export function replace(doc: Doc, annotation: Annotation): Doc {
+  return {
+    annotations: doc.annotations.map((current) =>
+      current.id === annotation.id ? annotation : current,
+    ),
+  }
+}
+
+/** Busca una anotación por identificador. */
+export function find(doc: Doc, id: AnnotationId | null): Annotation | null {
+  if (id === null) return null
+  return doc.annotations.find((annotation) => annotation.id === id) ?? null
+}
+
+/**
+ * Lo que el usuario le hizo a una anotación arrastrándola en el lienzo.
+ *
+ * Konva expresa el resultado de arrastrar y redimensionar como una posición más
+ * una escala sobre el nodo. Traducirlo aquí, en una función pura, evita que el
+ * componente tenga que saber cómo se guarda cada tipo de anotación.
+ */
+export interface Transform {
+  /** Desplazamiento horizontal en píxeles de la imagen. */
+  dx: number
+  /** Desplazamiento vertical en píxeles de la imagen. */
+  dy: number
+  /** Factor horizontal; 1 si no se redimensionó. */
+  scaleX: number
+  /** Factor vertical; 1 si no se redimensionó. */
+  scaleY: number
+}
+
+/** Transformación neutra: ni mueve ni escala. */
+export function noTransform(): Transform {
+  return { dx: 0, dy: 0, scaleX: 1, scaleY: 1 }
+}
+
+/**
+ * Devuelve la anotación tras aplicarle un desplazamiento y un escalado.
+ *
+ * El escalado se toma respecto al ancla de cada forma —la esquina superior
+ * izquierda de una caja, el primer extremo de un segmento—, que es el punto que
+ * Konva deja quieto al redimensionar.
+ *
+ * El texto se mueve pero no se escala: cambiar el cuerpo de la letra estirando
+ * un tirador da tamaños arbitrarios como 23,4 px. El tamaño se elige en la
+ * barra, que da valores redondos y repetibles.
+ */
+export function applyTransform(annotation: Annotation, transform: Transform): Annotation {
+  const { dx, dy, scaleX, scaleY } = transform
+
+  switch (annotation.kind) {
+    case 'arrow':
+    case 'line': {
+      const { from, to } = annotation
+      return {
+        ...annotation,
+        from: { x: from.x + dx, y: from.y + dy },
+        to: {
+          x: from.x + dx + (to.x - from.x) * scaleX,
+          y: from.y + dy + (to.y - from.y) * scaleY,
+        },
+      }
+    }
+    case 'rect':
+    case 'ellipse': {
+      const { box } = annotation
+      return {
+        ...annotation,
+        box: {
+          x: box.x + dx,
+          y: box.y + dy,
+          width: box.width * scaleX,
+          height: box.height * scaleY,
+        },
+      }
+    }
+    case 'text':
+      return { ...annotation, at: { x: annotation.at.x + dx, y: annotation.at.y + dy } }
+  }
+}
+
+/**
+ * Posición y escala de un nodo del lienzo, sin depender de Konva.
+ *
+ * Es lo único que hace falta saber de un nodo para deducir qué le pasó, y
+ * declararlo como datos sueltos permite probar la traducción sin lienzo.
+ */
+export interface NodePlacement {
+  x: number
+  y: number
+  scaleX: number
+  scaleY: number
+}
+
+/**
+ * Punto que el lienzo usa como origen del nodo de una anotación.
+ *
+ * No es el mismo para todas: Konva ancla un rectángulo por su esquina, una
+ * elipse por su centro y un segmento en el origen, porque sus puntos ya llevan
+ * coordenadas absolutas.
+ */
+export function anchorOf(annotation: Annotation): Point {
+  switch (annotation.kind) {
+    case 'arrow':
+    case 'line':
+      return { x: 0, y: 0 }
+    case 'rect':
+      return { x: annotation.box.x, y: annotation.box.y }
+    case 'ellipse':
+      return {
+        x: annotation.box.x + annotation.box.width / 2,
+        y: annotation.box.y + annotation.box.height / 2,
+      }
+    case 'text':
+      return annotation.at
+  }
+}
+
+/** Dónde está el nodo de una anotación cuando nadie lo ha tocado. */
+export function restingPlacement(annotation: Annotation): NodePlacement {
+  const anchor = anchorOf(annotation)
+  return { x: anchor.x, y: anchor.y, scaleX: 1, scaleY: 1 }
+}
+
+/**
+ * Deduce qué le hizo el usuario a una anotación mirando dónde acabó su nodo.
+ *
+ * Es la inversa de [`applyTransform`]: aplicar el resultado de esta función a la
+ * anotación original la deja donde el usuario la soltó.
+ */
+export function transformFromNode(annotation: Annotation, node: NodePlacement): Transform {
+  const { scaleX, scaleY } = node
+
+  if (annotation.kind === 'ellipse') {
+    // La elipse va anclada por el centro, así que al escalarla el centro se
+    // separa del borde izquierdo, que es lo que guarda la caja.
+    return {
+      dx: node.x - (annotation.box.width * scaleX) / 2 - annotation.box.x,
+      dy: node.y - (annotation.box.height * scaleY) / 2 - annotation.box.y,
+      scaleX,
+      scaleY,
+    }
+  }
+
+  const anchor = anchorOf(annotation)
+  return { dx: node.x - anchor.x, dy: node.y - anchor.y, scaleX, scaleY }
+}
+
+/**
+ * Pila de deshacer y rehacer (HU-15).
+ *
+ * Guarda documentos enteros en lugar de operaciones inversas. Un documento son
+ * unas pocas decenas de objetos pequeños —la imagen nunca entra aquí—, así que
+ * el coste es despreciable y a cambio deshacer es exacto por construcción: no
+ * hay operación inversa que se pueda implementar mal.
+ */
+export interface History {
+  past: Doc[]
+  present: Doc
+  future: Doc[]
+}
+
+/** Historial recién abierto, con el documento indicado como único estado. */
+export function startHistory(present: Doc = emptyDoc()): History {
+  return { past: [], present, future: [] }
+}
+
+/**
+ * Registra un estado nuevo.
+ *
+ * Rehacer se descarta a propósito: tras editar sobre un estado al que se había
+ * vuelto, el futuro que había pertenece a una rama que el usuario abandonó.
+ */
+export function commit(history: History, present: Doc): History {
+  return { past: [...history.past, history.present], present, future: [] }
+}
+
+/** `true` si queda algo que deshacer. */
+export function canUndo(history: History): boolean {
+  return history.past.length > 0
+}
+
+/** `true` si queda algo que rehacer. */
+export function canRedo(history: History): boolean {
+  return history.future.length > 0
+}
+
+/** Vuelve al estado anterior. Sin nada que deshacer, devuelve el mismo historial. */
+export function undo(history: History): History {
+  const previous = history.past.at(-1)
+  if (previous === undefined) return history
+
+  return {
+    past: history.past.slice(0, -1),
+    present: previous,
+    future: [history.present, ...history.future],
+  }
+}
+
+/** Rehace el último deshacer. Sin nada que rehacer, devuelve el mismo historial. */
+export function redo(history: History): History {
+  const [next, ...rest] = history.future
+  if (next === undefined) return history
+
+  return { past: [...history.past, history.present], present: next, future: rest }
+}

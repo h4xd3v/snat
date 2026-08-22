@@ -1,0 +1,291 @@
+<script lang="ts">
+  /** Barra del editor: herramienta, estilo, historial y salida. */
+  import type { ExportTargets } from '../ipc'
+  import type { Style, Tool } from './model'
+
+  interface Props {
+    tool: Tool
+    style: Style
+    busy: boolean
+    canUndo: boolean
+    canRedo: boolean
+    hasSelection: boolean
+    /** `true` si no hay ninguna anotación todavía. */
+    empty: boolean
+    ontool: (tool: Tool) => void
+    onstyle: (style: Style) => void
+    onundo: () => void
+    onredo: () => void
+    ondelete: () => void
+    onexport: (targets: ExportTargets) => void
+    onclose: () => void
+  }
+
+  let {
+    tool,
+    style,
+    busy,
+    canUndo,
+    canRedo,
+    hasSelection,
+    empty,
+    ontool,
+    onstyle,
+    onundo,
+    onredo,
+    ondelete,
+    onexport,
+    onclose,
+  }: Props = $props()
+
+  /**
+   * Herramientas en el orden en que se usan: primero elegir, luego señalar,
+   * luego encuadrar, luego explicar.
+   */
+  const TOOLS: { id: Tool; label: string; hint: string; glyph: string }[] = [
+    { id: 'select', label: 'Seleccionar', hint: 'Mover y redimensionar (V)', glyph: '⬉' },
+    { id: 'arrow', label: 'Flecha', hint: 'Señalar algo concreto (A)', glyph: '↗' },
+    { id: 'line', label: 'Línea', hint: 'Subrayar o tachar (L)', glyph: '╱' },
+    { id: 'rect', label: 'Rectángulo', hint: 'Encuadrar una zona (R)', glyph: '▭' },
+    { id: 'ellipse', label: 'Elipse', hint: 'Rodear un detalle (E)', glyph: '◯' },
+    { id: 'text', label: 'Texto', hint: 'Escribir una nota (T)', glyph: 'T' },
+  ]
+
+  /** Paleta de la guía de estilo, más los colores que se leen sobre cualquier fondo. */
+  const COLORS = ['#E63946', '#F1FAEE', '#0D1B2A', '#F4A261', '#2A9D8F', '#457B9D']
+
+  /** Grosores en píxeles de la imagen. */
+  const WIDTHS = [2, 4, 8, 14]
+</script>
+
+<div class="toolbar">
+  <div class="group" role="group" aria-label="Herramientas">
+    {#each TOOLS as item (item.id)}
+      <button
+        type="button"
+        class="tool"
+        class:active={tool === item.id}
+        title={item.hint}
+        aria-label={item.label}
+        aria-pressed={tool === item.id}
+        onclick={() => ontool(item.id)}
+      >
+        <span aria-hidden="true">{item.glyph}</span>
+      </button>
+    {/each}
+  </div>
+
+  <div class="group" role="group" aria-label="Color">
+    {#each COLORS as color (color)}
+      <button
+        type="button"
+        class="swatch"
+        class:active={style.color === color}
+        style="--swatch: {color}"
+        title="Color {color}"
+        aria-label="Color {color}"
+        aria-pressed={style.color === color}
+        onclick={() => onstyle({ ...style, color })}
+      ></button>
+    {/each}
+  </div>
+
+  <div class="group" role="group" aria-label="Grosor">
+    {#each WIDTHS as width (width)}
+      <button
+        type="button"
+        class="width"
+        class:active={style.strokeWidth === width}
+        title="Grosor {width} px"
+        aria-label="Grosor {width} píxeles"
+        aria-pressed={style.strokeWidth === width}
+        onclick={() => onstyle({ ...style, strokeWidth: width })}
+      >
+        <span class="bar" style="height: {Math.min(width, 12)}px"></span>
+      </button>
+    {/each}
+
+    <label class="fill">
+      <input
+        type="checkbox"
+        checked={style.fill !== null}
+        onchange={(e) => onstyle({ ...style, fill: e.currentTarget.checked ? style.color : null })}
+      />
+      <span>Relleno</span>
+    </label>
+  </div>
+
+  <div class="group" role="group" aria-label="Historial">
+    <button type="button" class="ghost" disabled={!canUndo} onclick={onundo} title="Deshacer (Ctrl+Z)">
+      Deshacer
+    </button>
+    <button type="button" class="ghost" disabled={!canRedo} onclick={onredo} title="Rehacer (Ctrl+Y)">
+      Rehacer
+    </button>
+    <button
+      type="button"
+      class="ghost"
+      disabled={!hasSelection}
+      onclick={ondelete}
+      title="Borrar la anotación seleccionada (Supr)"
+    >
+      Borrar
+    </button>
+  </div>
+
+  <div class="group end" role="group" aria-label="Salida">
+    <button type="button" class="ghost" onclick={onclose} title="Volver sin exportar (Esc)">
+      Cerrar
+    </button>
+    <button
+      type="button"
+      disabled={busy}
+      onclick={() => onexport({ save: false, clipboard: true })}
+      title="Copiar la imagen anotada al portapapeles"
+    >
+      Copiar
+    </button>
+    <button
+      type="button"
+      class="primary"
+      disabled={busy}
+      onclick={() => onexport({ save: true, clipboard: false })}
+      title={empty ? 'Guarda la captura tal cual, sin anotaciones' : 'Guardar la imagen anotada'}
+    >
+      {busy ? 'Guardando…' : 'Guardar'}
+    </button>
+  </div>
+</div>
+
+<style>
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: center;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .group {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+  }
+
+  /* Separador fino entre grupos: agrupa sin añadir ruido. */
+  .group + .group {
+    padding-left: var(--space-3);
+    border-left: 1px solid var(--line);
+  }
+
+  .group.end {
+    margin-left: auto;
+    gap: var(--space-2);
+  }
+
+  button {
+    background: none;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm, 4px);
+    color: var(--text-secondary);
+  }
+
+  .tool {
+    width: 30px;
+    height: 30px;
+    font-size: var(--text-sm);
+    line-height: 1;
+  }
+
+  .tool:hover,
+  .width:hover {
+    background: var(--surface-1);
+    color: var(--text-primary);
+  }
+
+  .tool.active {
+    background: color-mix(in srgb, var(--snat-red) 18%, transparent);
+    border-color: var(--snat-red);
+    color: var(--text-primary);
+  }
+
+  .swatch {
+    width: 20px;
+    height: 20px;
+    background: var(--swatch);
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+  }
+
+  .swatch.active {
+    /* El anillo separa la muestra activa del fondo sin taparle el color. */
+    outline: 2px solid var(--text-primary);
+    outline-offset: 2px;
+  }
+
+  .width {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+  }
+
+  .width .bar {
+    width: 16px;
+    background: currentcolor;
+    border-radius: 2px;
+  }
+
+  .width.active {
+    background: color-mix(in srgb, var(--snat-red) 18%, transparent);
+    border-color: var(--snat-red);
+    color: var(--text-primary);
+  }
+
+  .fill {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    margin-left: var(--space-2);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    white-space: nowrap;
+  }
+
+  .ghost {
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .ghost:hover:not(:disabled) {
+    color: var(--text-primary);
+  }
+
+  .end button:not(.ghost) {
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-1);
+    border-color: var(--line-strong);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .end .primary {
+    background: var(--action);
+    border-color: transparent;
+    color: var(--snat-bone);
+    font-weight: 600;
+  }
+
+  .end .primary:hover:not(:disabled) {
+    background: var(--action-hover);
+  }
+
+  button:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
+</style>

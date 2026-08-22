@@ -2,11 +2,12 @@
 
 Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 
-> **Estado: Fase 1 completada.** Snat vive en la bandeja del sistema y ya
-> reemplaza a la tecla Impr Pant: captura pantalla completa, monitor concreto,
-> región y ventana, con temporizador, presets, atajos globales, puntero opcional,
-> copia al portapapeles y guardado automático (HU-01, 02, 03, 06, 07 y 30).
-> El editor de anotaciones es la Fase 2. Todo lo demás está en
+> **Estado: Fase 1 completada; Fase 2 en marcha.** Snat vive en la bandeja del
+> sistema y ya reemplaza a la tecla Impr Pant: captura pantalla completa, monitor
+> concreto, región y ventana, con temporizador, presets, atajos globales, puntero
+> opcional, copia al portapapeles y guardado automático (HU-01, 02, 03, 06, 07 y
+> 30). El editor de anotaciones ya dibuja flechas, líneas, rectángulos, elipses y
+> texto, con deshacer y rehacer (HU-15). Todo lo demás está en
 > [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
@@ -35,6 +36,7 @@ Snat/
 │   └── snat-capture/   # Motor de captura sobre Windows Graphics Capture.
 ├── src-tauri/          # Aplicación Tauri 2: comandos, bandeja, estado.
 ├── ui/                 # Frontend Svelte 5 + TypeScript.
+│   └── src/lib/editor/ # Editor de anotaciones: modelo puro + lienzo Konva.
 ├── assets/brand/       # SVG de marca y guía de estilo. Fuente de la verdad del branding.
 ├── tools/icon-gen/     # Rasteriza los SVG a PNG/ICO. Fuera del workspace a propósito.
 └── docs/adr/           # Decisiones de arquitectura y su porqué.
@@ -50,6 +52,7 @@ alargaría cada compilación.
 |---|---|
 | `npm run tauri dev` | Arranca la app con recarga en caliente de la interfaz. |
 | `npm run check` | Comprueba tipos de TypeScript y Svelte. |
+| `npm test` | Pruebas del modelo del editor (Vitest). |
 | `cargo test --workspace` | Tests de Rust. |
 | `cargo test --workspace -- --ignored` | Además, los que necesitan un monitor real. |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Lo mismo que exige la CI. |
@@ -71,7 +74,12 @@ cargo run --release --manifest-path tools/icon-gen/Cargo.toml
 - **La lógica no vive en el frontend.** El WebView no toca la pantalla ni el
   disco: todo pasa por un `#[tauri::command]`.
 - **Las imágenes no viajan por IPC.** Se escriben en `%TEMP%\snat` y al frontend
-  le llega la ruta, que carga con el protocolo `asset:`.
+  le llega la ruta, que carga con el protocolo `asset:`. La única excepción es la
+  exportación del editor, y el porqué está en
+  [`docs/adr/0003`](docs/adr/0003-editor-de-anotaciones.md).
+- **El modelo del editor no sabe de Konva.** Las anotaciones, el historial y la
+  geometría son funciones puras en `ui/src/lib/editor/model.ts`, con sus pruebas;
+  el componente solo las pinta.
 - **Nada de colores fuera de la guía.** Los tokens están en `ui/src/app.css` y
   las razones en [`assets/brand/guia-de-estilo.md`](assets/brand/guia-de-estilo.md).
 

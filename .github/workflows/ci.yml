@@ -62,6 +62,9 @@ jobs:
       - name: Comprobación de tipos
         run: npm run check
 
+      - name: Tests
+        run: npm test
+
       - name: Compilar la interfaz
         run: npx vite build
 

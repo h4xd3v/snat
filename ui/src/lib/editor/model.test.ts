@@ -1,0 +1,335 @@
+import { describe, expect, it } from 'vitest'
+
+import {
+  add,
+  applyTransform,
+  boxFrom,
+  canRedo,
+  canUndo,
+  commit,
+  createAnnotation,
+  defaultStyle,
+  emptyDoc,
+  find,
+  isSubstantial,
+  nextId,
+  noTransform,
+  redo,
+  remove,
+  restingPlacement,
+  replace,
+  startHistory,
+  transformFromNode,
+  undo,
+  type Annotation,
+  type Doc,
+} from './model'
+
+const style = defaultStyle()
+
+/** Documento con una flecha de (0,0) a (100,100), identificador «1». */
+function withArrow(): Doc {
+  return add(emptyDoc(), createAnnotation('arrow', style, { x: 0, y: 0 }, { x: 100, y: 100 }, '1'))
+}
+
+describe('boxFrom', () => {
+  it('normaliza un arrastre hacia abajo y a la derecha', () => {
+    expect(boxFrom({ x: 10, y: 20 }, { x: 40, y: 60 })).toEqual({
+      x: 10,
+      y: 20,
+      width: 30,
+      height: 40,
+    })
+  })
+
+  it('normaliza un arrastre hacia arriba y a la izquierda', () => {
+    // Es el caso que produce anchuras negativas si no se normaliza.
+    expect(boxFrom({ x: 40, y: 60 }, { x: 10, y: 20 })).toEqual({
+      x: 10,
+      y: 20,
+      width: 30,
+      height: 40,
+    })
+  })
+
+  it('nunca devuelve dimensiones negativas', () => {
+    const box = boxFrom({ x: 0, y: 0 }, { x: -50, y: -80 })
+    expect(box.width).toBeGreaterThanOrEqual(0)
+    expect(box.height).toBeGreaterThanOrEqual(0)
+  })
+})
+
+describe('nextId', () => {
+  it('empieza en 1 sobre un documento vacío', () => {
+    expect(nextId(emptyDoc())).toBe('1')
+  })
+
+  it('continúa por encima del identificador más alto', () => {
+    expect(nextId(withArrow())).toBe('2')
+  })
+
+  it('no reutiliza el hueco que deja una anotación borrada', () => {
+    // Reutilizar un identificador libre haría que deshacer resucitara la
+    // anotación equivocada.
+    const two = add(withArrow(), createAnnotation('rect', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '2'))
+    expect(nextId(remove(two, '1'))).toBe('3')
+  })
+})
+
+describe('createAnnotation', () => {
+  it('guarda los dos extremos de una flecha', () => {
+    const arrow = createAnnotation('arrow', style, { x: 1, y: 2 }, { x: 3, y: 4 }, '1')
+    expect(arrow).toMatchObject({ kind: 'arrow', from: { x: 1, y: 2 }, to: { x: 3, y: 4 } })
+  })
+
+  it('normaliza la caja de un rectángulo dibujado al revés', () => {
+    const rect = createAnnotation('rect', style, { x: 30, y: 30 }, { x: 10, y: 10 }, '1')
+    expect(rect).toMatchObject({ box: { x: 10, y: 10, width: 20, height: 20 } })
+  })
+
+  it('crea el texto vacío y anclado donde se hizo clic', () => {
+    const note = createAnnotation('text', style, { x: 7, y: 8 }, { x: 90, y: 90 }, '1')
+    expect(note).toMatchObject({ kind: 'text', at: { x: 7, y: 8 }, text: '' })
+  })
+})
+
+describe('isSubstantial', () => {
+  it('descarta una flecha de un solo clic', () => {
+    const dot = createAnnotation('arrow', style, { x: 5, y: 5 }, { x: 5, y: 5 }, '1')
+    expect(isSubstantial(dot)).toBe(false)
+  })
+
+  it('conserva una flecha con recorrido', () => {
+    const arrow = createAnnotation('arrow', style, { x: 0, y: 0 }, { x: 50, y: 50 }, '1')
+    expect(isSubstantial(arrow)).toBe(true)
+  })
+
+  it('descarta un rectángulo sin superficie', () => {
+    const sliver = createAnnotation('rect', style, { x: 0, y: 0 }, { x: 40, y: 1 }, '1')
+    expect(isSubstantial(sliver)).toBe(false)
+  })
+
+  it('descarta un texto en blanco', () => {
+    const blank: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: '   ' }
+    expect(isSubstantial(blank)).toBe(false)
+  })
+
+  it('conserva un texto escrito aunque no ocupe nada', () => {
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Aquí' }
+    expect(isSubstantial(note)).toBe(true)
+  })
+})
+
+describe('operaciones sobre el documento', () => {
+  it('add no muta el documento original', () => {
+    const before = emptyDoc()
+    add(before, createAnnotation('line', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '1'))
+    expect(before.annotations).toHaveLength(0)
+  })
+
+  it('add coloca la anotación nueva al frente', () => {
+    const two = add(withArrow(), createAnnotation('rect', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '2'))
+    expect(two.annotations.at(-1)?.id).toBe('2')
+  })
+
+  it('remove quita solo la anotación pedida', () => {
+    expect(remove(withArrow(), '1').annotations).toHaveLength(0)
+  })
+
+  it('remove ignora un identificador desconocido', () => {
+    expect(remove(withArrow(), 'inexistente').annotations).toHaveLength(1)
+  })
+
+  it('replace sustituye conservando la posición', () => {
+    const doc = add(withArrow(), createAnnotation('rect', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '2'))
+    const moved: Annotation = { id: '1', kind: 'line', style, from: { x: 5, y: 5 }, to: { x: 6, y: 6 } }
+
+    const after = replace(doc, moved)
+
+    expect(after.annotations[0]).toEqual(moved)
+    expect(after.annotations[1]?.id).toBe('2')
+  })
+
+  it('find devuelve null cuando no hay selección', () => {
+    expect(find(withArrow(), null)).toBeNull()
+  })
+
+  it('find localiza por identificador', () => {
+    expect(find(withArrow(), '1')?.kind).toBe('arrow')
+  })
+})
+
+describe('historial', () => {
+  const first = withArrow()
+  const second = add(first, createAnnotation('rect', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '2'))
+
+  it('nace sin nada que deshacer ni rehacer', () => {
+    const history = startHistory(emptyDoc())
+    expect(canUndo(history)).toBe(false)
+    expect(canRedo(history)).toBe(false)
+  })
+
+  it('deshacer vuelve al estado anterior', () => {
+    const history = commit(startHistory(emptyDoc()), first)
+    expect(undo(history).present.annotations).toHaveLength(0)
+  })
+
+  it('rehacer recupera lo deshecho', () => {
+    const history = commit(startHistory(emptyDoc()), first)
+    expect(redo(undo(history)).present).toEqual(first)
+  })
+
+  it('deshacer sobre un historial nuevo no rompe nada', () => {
+    const history = startHistory(first)
+    expect(undo(history)).toEqual(history)
+  })
+
+  it('rehacer sin futuro no rompe nada', () => {
+    const history = commit(startHistory(emptyDoc()), first)
+    expect(redo(history)).toEqual(history)
+  })
+
+  it('encadena varios deshacer', () => {
+    let history = commit(commit(startHistory(emptyDoc()), first), second)
+    history = undo(undo(history))
+    expect(history.present.annotations).toHaveLength(0)
+  })
+
+  it('editar después de deshacer descarta la rama abandonada', () => {
+    const history = undo(commit(startHistory(emptyDoc()), first))
+    const other = add(emptyDoc(), createAnnotation('ellipse', style, { x: 0, y: 0 }, { x: 9, y: 9 }, '1'))
+
+    const branched = commit(history, other)
+
+    expect(canRedo(branched)).toBe(false)
+  })
+
+  it('deshacer no muta el historial que recibe', () => {
+    const history = commit(startHistory(emptyDoc()), first)
+    undo(history)
+    expect(history.present).toEqual(first)
+  })
+
+  it('el historial no tiene tope: aguanta cien ediciones', () => {
+    let history = startHistory(emptyDoc())
+    for (let index = 1; index <= 100; index += 1) {
+      const doc = add(history.present, createAnnotation('line', style, { x: 0, y: 0 }, { x: 9, y: 9 }, String(index)))
+      history = commit(history, doc)
+    }
+
+    expect(history.present.annotations).toHaveLength(100)
+
+    for (let index = 0; index < 100; index += 1) history = undo(history)
+    expect(history.present.annotations).toHaveLength(0)
+  })
+})
+
+describe('applyTransform', () => {
+  const drag = { dx: 10, dy: -5, scaleX: 1, scaleY: 1 }
+
+  it('la transformación neutra no cambia nada', () => {
+    const arrow = createAnnotation('arrow', style, { x: 0, y: 0 }, { x: 10, y: 10 }, '1')
+    expect(applyTransform(arrow, noTransform())).toEqual(arrow)
+  })
+
+  it('mueve los dos extremos de una flecha a la vez', () => {
+    const arrow = createAnnotation('arrow', style, { x: 0, y: 0 }, { x: 10, y: 10 }, '1')
+    expect(applyTransform(arrow, drag)).toMatchObject({
+      from: { x: 10, y: -5 },
+      to: { x: 20, y: 5 },
+    })
+  })
+
+  it('mueve la caja de un rectángulo sin cambiar su tamaño', () => {
+    const rect = createAnnotation('rect', style, { x: 0, y: 0 }, { x: 40, y: 20 }, '1')
+    expect(applyTransform(rect, drag)).toMatchObject({
+      box: { x: 10, y: -5, width: 40, height: 20 },
+    })
+  })
+
+  it('escala un rectángulo desde su esquina superior izquierda', () => {
+    const rect = createAnnotation('rect', style, { x: 10, y: 10 }, { x: 30, y: 20 }, '1')
+    const scaled = applyTransform(rect, { dx: 0, dy: 0, scaleX: 2, scaleY: 3 })
+
+    expect(scaled).toMatchObject({ box: { x: 10, y: 10, width: 40, height: 30 } })
+  })
+
+  it('escala un segmento respecto a su primer extremo', () => {
+    const line = createAnnotation('line', style, { x: 100, y: 100 }, { x: 110, y: 100 }, '1')
+    const scaled = applyTransform(line, { dx: 0, dy: 0, scaleX: 3, scaleY: 1 })
+
+    expect(scaled).toMatchObject({ from: { x: 100, y: 100 }, to: { x: 130, y: 100 } })
+  })
+
+  it('mueve el texto', () => {
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 4, y: 4 }, text: 'Hola' }
+    expect(applyTransform(note, drag)).toMatchObject({ at: { x: 14, y: -1 } })
+  })
+
+  it('el texto no cambia de cuerpo aunque se escale', () => {
+    // Estirar un tirador daría tamaños como 23,4 px; el cuerpo se elige en la barra.
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 4, scaleY: 4 })
+
+    expect(scaled.style.fontSize).toBe(style.fontSize)
+  })
+
+  it('no muta la anotación que recibe', () => {
+    const rect = createAnnotation('rect', style, { x: 0, y: 0 }, { x: 40, y: 20 }, '1')
+    applyTransform(rect, drag)
+
+    expect(rect).toMatchObject({ box: { x: 0, y: 0 } })
+  })
+
+  it('conserva el identificador y el estilo', () => {
+    const rect = createAnnotation('rect', style, { x: 0, y: 0 }, { x: 40, y: 20 }, '7')
+    const moved = applyTransform(rect, drag)
+
+    expect(moved.id).toBe('7')
+    expect(moved.style).toEqual(style)
+  })
+})
+
+describe('transformFromNode', () => {
+  const shapes: Annotation[] = [
+    createAnnotation('arrow', style, { x: 10, y: 10 }, { x: 90, y: 40 }, '1'),
+    createAnnotation('line', style, { x: 0, y: 0 }, { x: 50, y: 50 }, '2'),
+    createAnnotation('rect', style, { x: 20, y: 30 }, { x: 80, y: 70 }, '3'),
+    createAnnotation('ellipse', style, { x: 20, y: 30 }, { x: 80, y: 70 }, '4'),
+    { id: '5', kind: 'text', style, at: { x: 12, y: 34 }, text: 'Nota' },
+  ]
+
+  it.each(shapes)('un nodo en reposo no describe ningún cambio ($kind)', (annotation) => {
+    const transform = transformFromNode(annotation, restingPlacement(annotation))
+    expect(transform).toEqual(noTransform())
+  })
+
+  it.each(shapes)('ida y vuelta sin tocar nada deja la anotación igual ($kind)', (annotation) => {
+    const transform = transformFromNode(annotation, restingPlacement(annotation))
+    expect(applyTransform(annotation, transform)).toEqual(annotation)
+  })
+
+  it('un rectángulo arrastrado informa del desplazamiento', () => {
+    const rect = createAnnotation('rect', style, { x: 20, y: 30 }, { x: 80, y: 70 }, '1')
+    const transform = transformFromNode(rect, { x: 25, y: 38, scaleX: 1, scaleY: 1 })
+
+    expect(transform).toEqual({ dx: 5, dy: 8, scaleX: 1, scaleY: 1 })
+  })
+
+  it('una elipse escalada mantiene su borde izquierdo donde Konva lo deja', () => {
+    // Caja 20..80 de ancho 60; al duplicar, Konva deja el centro en 20 + 60 = 80.
+    const ellipse = createAnnotation('ellipse', style, { x: 20, y: 30 }, { x: 80, y: 70 }, '1')
+    const placement = { x: 20 + 60, y: 30 + 40, scaleX: 2, scaleY: 2 }
+
+    const moved = applyTransform(ellipse, transformFromNode(ellipse, placement))
+
+    expect(moved).toMatchObject({ box: { x: 20, y: 30, width: 120, height: 80 } })
+  })
+
+  it('un segmento arrastrado mueve sus dos extremos por igual', () => {
+    const arrow = createAnnotation('arrow', style, { x: 10, y: 10 }, { x: 90, y: 40 }, '1')
+    const moved = applyTransform(arrow, transformFromNode(arrow, { x: 7, y: -3, scaleX: 1, scaleY: 1 }))
+
+    expect(moved).toMatchObject({ from: { x: 17, y: 7 }, to: { x: 97, y: 37 } })
+  })
+})

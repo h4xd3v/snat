@@ -107,7 +107,7 @@
         onchange={(e) =>
           update({ output: { ...config.output, openEditor: e.currentTarget.checked } })}
       />
-      <span>Traer Snat al frente con el resultado</span>
+      <span>Abrir el editor con la captura</span>
     </label>
   </section>
 

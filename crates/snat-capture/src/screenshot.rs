@@ -31,6 +31,8 @@ pub enum CaptureSource {
         /// Nombre de la aplicación propietaria.
         app: String,
     },
+    /// Una captura que pasó por el editor y trae anotaciones (HU-15).
+    Edited,
 }
 
 impl CaptureSource {
@@ -42,6 +44,7 @@ impl CaptureSource {
             Self::VirtualDesktop => "Escritorio",
             Self::Region => "Región",
             Self::Window { app, .. } => app,
+            Self::Edited => "Edición",
         }
     }
 }
@@ -98,6 +101,28 @@ impl Screenshot {
     #[must_use]
     pub const fn image(&self) -> &RgbaImage {
         &self.image
+    }
+
+    /// Reconstruye una captura a partir de un PNG codificado.
+    ///
+    /// Es la vuelta del editor: el lienzo del WebView aplana la imagen con sus
+    /// anotaciones y devuelve un PNG que aquí vuelve a ser una [`Screenshot`],
+    /// de modo que la entrega —guardar, portapapeles, conversión de formato— es
+    /// exactamente la misma que la de una captura recién tomada.
+    ///
+    /// Los límites se declaran en el origen porque una imagen editada ya no
+    /// corresponde a ninguna posición del escritorio.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`CaptureError::Decode`] si los bytes no son un PNG legible.
+    pub fn from_png(bytes: &[u8], source: CaptureSource) -> Result<Self> {
+        let decoded = image::load_from_memory_with_format(bytes, EncoderFormat::Png)
+            .map_err(CaptureError::Decode)?;
+
+        let image = decoded.into_rgba8();
+        let bounds = Rect::new(0, 0, image.width(), image.height());
+        Ok(Self::new(image, bounds, source))
     }
 
     /// Píxeles modificables, para componer encima de la captura.
@@ -230,6 +255,42 @@ mod tests {
         let bytes = sample(37, 19).encode(ImageFormat::Png, 90).unwrap();
         let decoded = image::load_from_memory(&bytes).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (37, 19));
+    }
+
+    #[test]
+    fn a_png_survives_the_round_trip_through_the_editor() {
+        let original = sample(12, 7);
+        let bytes = original.encode(ImageFormat::Png, 100).unwrap();
+
+        let returned = Screenshot::from_png(&bytes, CaptureSource::Edited).unwrap();
+
+        assert_eq!((returned.width(), returned.height()), (12, 7));
+        assert_eq!(returned.image().as_raw(), original.image().as_raw());
+    }
+
+    #[test]
+    fn a_decoded_png_is_placed_at_the_origin() {
+        let bytes = sample(8, 8).encode(ImageFormat::Png, 100).unwrap();
+        let returned = Screenshot::from_png(&bytes, CaptureSource::Edited).unwrap();
+
+        assert_eq!(returned.bounds(), Rect::new(0, 0, 8, 8));
+    }
+
+    #[test]
+    fn an_edited_capture_is_labelled_as_such() {
+        assert_eq!(CaptureSource::Edited.label(), "Edición");
+    }
+
+    #[test]
+    fn bytes_that_are_not_a_png_are_rejected() {
+        let err = Screenshot::from_png(b"esto no es un PNG", CaptureSource::Edited).unwrap_err();
+        assert!(matches!(err, CaptureError::Decode(_)));
+    }
+
+    #[test]
+    fn an_empty_payload_is_rejected() {
+        let err = Screenshot::from_png(&[], CaptureSource::Edited).unwrap_err();
+        assert!(matches!(err, CaptureError::Decode(_)));
     }
 
     #[test]

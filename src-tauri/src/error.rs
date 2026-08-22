@@ -59,6 +59,13 @@ pub enum AppError {
     #[error("la selección caducó; vuelve a lanzar la captura")]
     NoPendingCapture,
 
+    /// El editor mandó algo que no se puede exportar.
+    #[error("no se pudo exportar la edición: {reason}")]
+    Export {
+        /// Qué tenía de malo lo recibido.
+        reason: String,
+    },
+
     /// La función existe en el plan pero todavía no está implementada.
     #[error("{feature}")]
     NotImplemented {
@@ -81,6 +88,7 @@ impl AppError {
             Self::Task { .. } => "task",
             Self::PresetNotFound { .. } => "preset",
             Self::NoPendingCapture => "expired",
+            Self::Export { .. } => "export",
             Self::NotImplemented { .. } => "unsupported",
         }
     }
@@ -151,6 +159,12 @@ mod tests {
     #[test]
     fn an_expired_selection_is_tagged_so_the_ui_can_retry() {
         assert_eq!(AppError::NoPendingCapture.kind(), "expired");
+    }
+
+    #[test]
+    fn a_rejected_export_is_tagged_so_the_editor_can_explain_itself() {
+        let err = AppError::Export { reason: "imagen vacía".to_owned() };
+        assert_eq!(err.kind(), "export");
     }
 
     #[test]

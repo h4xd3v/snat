@@ -13,7 +13,7 @@ use crate::error::{AppError, Result};
 use crate::events;
 use crate::flow::{self, CaptureOutcome, Delivery, Target};
 use crate::state::AppState;
-use crate::{actions, hotkeys, overlay};
+use crate::{actions, export, hotkeys, overlay};
 
 /// Enumera los monitores conectados (HU-01, multi-monitor).
 ///
@@ -213,6 +213,50 @@ pub fn save_config(config: Config, app: AppHandle) -> Result<()> {
 
     let _ = app.emit(events::CONFIG_CHANGED, config);
     Ok(())
+}
+
+/// Guarda o copia la imagen que el editor ha aplanado con sus anotaciones (HU-15).
+///
+/// A diferencia del resto de comandos, este recibe la imagen entera en el cuerpo
+/// binario de la petición y los destinos en las cabeceras. El porqué de esa
+/// excepción está en [`crate::export`].
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Export`] si el cuerpo no llega como bytes o no tiene un
+/// tamaño plausible, y los errores de captura si el PNG no se puede decodificar
+/// o la entrega falla.
+#[tauri::command]
+pub async fn export_edited(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+) -> Result<CaptureOutcome> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::Export {
+            reason: "se esperaba la imagen en el cuerpo de la petición".to_owned(),
+        });
+    };
+    export::validate(bytes)?;
+
+    let delivery = export::delivery_from(request.headers());
+    let config = app.state::<AppState>().config();
+    let bytes = bytes.clone();
+
+    // Decodificar un PNG 4K y volver a codificarlo cuesta bastante más que un
+    // fotograma; en el hilo de la interfaz congelaría el editor a media edición.
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let shot = snat_capture::Screenshot::from_png(&bytes, snat_capture::CaptureSource::Edited)?;
+        flow::deliver(&shot, &config, delivery)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    tracing::info!(
+        saved = outcome.saved_path.is_some(),
+        copied = outcome.copied_to_clipboard,
+        "edición exportada"
+    );
+    Ok(outcome)
 }
 
 /// Abre el Explorador de Windows con el archivo indicado seleccionado.
