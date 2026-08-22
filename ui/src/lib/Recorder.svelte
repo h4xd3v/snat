@@ -8,6 +8,7 @@
    */
   import {
     encoderReady,
+    exportGif,
     pauseRecording,
     resumeRecording,
     recordingStatus,
@@ -30,6 +31,9 @@
   let busy = $state(false)
   /** `false` mientras FFmpeg no esté descargado. */
   let ready = $state(true)
+  /** Ruta del GIF ya convertido, o `null` si aún no se pidió. */
+  let gif = $state<string | null>(null)
+  let converting = $state(false)
 
   const recording = $derived(status?.state === 'recording')
   const paused = $derived(status?.state === 'paused')
@@ -73,6 +77,7 @@
 
   function begin() {
     finished = null
+    gif = null
     void run(async () => {
       status = await startRecording(monitorIndex)
     })
@@ -136,6 +141,31 @@
       <button type="button" class="link" onclick={() => run(() => revealInExplorer(finished!.path))}>
         Ver en la carpeta
       </button>
+      {#if gif === null}
+        <button
+          type="button"
+          class="link"
+          disabled={converting}
+          title="Convierte la grabación en un GIF que se puede pegar en un chat"
+          onclick={async () => {
+            converting = true
+            try {
+              gif = await exportGif(finished!.path)
+            } catch (failure) {
+              onerror(toAppError(failure))
+            } finally {
+              converting = false
+            }
+          }}
+        >
+          {converting ? 'Convirtiendo…' : 'Hacer GIF'}
+        </button>
+      {:else}
+        {@const hecho = gif}
+        <button type="button" class="link" onclick={() => run(() => revealInExplorer(hecho))}>
+          GIF listo — ver en la carpeta
+        </button>
+      {/if}
     </p>
   {/if}
 </div>

@@ -1,0 +1,545 @@
+"""Genera el libro de seguimiento de historias de usuario de Snat.
+
+Se ejecuta con `python tools/seguimiento.py` y reescribe
+`docs/seguimiento-hu.xlsx` a partir de los datos de este archivo.
+
+# Por qué el origen es un script y no la hoja
+
+Un `.xlsx` es un binario: en el repositorio no se puede leer un diff ni resolver
+un conflicto. Teniendo el contenido aquí, el historial de git cuenta qué cambió
+en cada historia, y la hoja pasa a ser lo que se entrega, no lo que se mantiene.
+
+Para añadir una historia nueva basta con añadir su fila a `HISTORIAS` y volver a
+ejecutar. La hoja también se puede editar a mano —tiene listas desplegables en
+Estado y Pruebas—, pero entonces conviene reflejar el cambio aquí para que la
+siguiente ejecución no lo pise.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
+
+# --- Paleta de la guía de estilo de Snat ---
+ROJO = "E63946"
+NAVY = "0D1B2A"
+HUESO = "F1FAEE"
+GRIS = "8D99AE"
+
+VERDE_OK = "1B4332"
+AMBAR = "6B4E00"
+
+ESTADOS = ("Completada", "Parcial", "Pendiente")
+PRUEBAS = ("Sí", "Parcial", "No", "—")
+
+
+@dataclass(frozen=True)
+class Historia:
+    """Una fila del seguimiento."""
+
+    codigo: str
+    fase: str
+    titulo: str
+    descripcion: str
+    criterios: str
+    estado: str
+    pruebas: str
+    detalle_pruebas: str
+    inicio: str
+    cierre: str
+    actualizado: str
+    commit: str
+    notas: str
+
+
+# Criterio común a todas, tomado de la definición de hecho del plan.
+DOD = (
+    "Funciona con multi-monitor y escalado ≥150 %; no bloquea la interfaz; "
+    "los errores se ven; hay prueba automatizada del núcleo."
+)
+
+HISTORIAS: list[Historia] = [
+    Historia(
+        "HU-01", "1 · Captura", "Captura de pantalla completa",
+        "Capturar la pantalla entera, y un monitor concreto en multi-monitor. "
+        "El puntero del ratón se incluye si el usuario lo pide.",
+        "Captura el monitor primario y cualquier otro por su identificador; "
+        "compone todos los monitores en una sola imagen; el puntero aparece "
+        "solo si «Incluir el puntero» está activo.",
+        "Completada", "Sí",
+        "20 pruebas del compositor del puntero + verificación visual del sprite",
+        "2026-08-21", "2026-08-21", "2026-08-21", "5dcdb41",
+        "El puntero exigió leerlo aparte con GetCursorInfo: Windows Graphics "
+        "Capture no lo dibuja.",
+    ),
+    Historia(
+        "HU-02", "1 · Captura", "Captura de región",
+        "Elegir una región arrastrando sobre un overlay a pantalla completa, "
+        "con lupa de precisión y dimensiones en vivo.",
+        "El overlay no sale en la imagen; el recorte coincide con lo encuadrado "
+        "aunque el contenido cambie; Esc cancela.",
+        "Completada", "Sí", "Pruebas de recorte y geometría en snat-capture",
+        "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f",
+        "El overlay congela el escritorio; el porqué está en el ADR 0002.",
+    ),
+    Historia(
+        "HU-03", "1 · Captura", "Captura de ventana",
+        "Señalar una ventana y capturarla, con resaltado de la que está bajo el "
+        "cursor.",
+        "Enumera las ventanas visibles de delante hacia atrás; el resultado "
+        "coincide con lo resaltado aunque la ventana se mueva o se cierre.",
+        "Completada", "Sí", "Pruebas de enumeración y selección por punto",
+        "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f", "",
+    ),
+    Historia(
+        "HU-04", "5 · Avanzadas", "Captura con desplazamiento",
+        "Recorrer una ventana desplazándola y unir los fotogramas en una sola "
+        "imagen de la página completa.",
+        "Detecta la zona que se mueve y descarta el marco; los fotogramas se "
+        "unen sin repetir ni perder filas; si la ventana no responde, devuelve "
+        "lo visible en vez de fallar.",
+        "Completada", "Sí",
+        "32 pruebas del cosido, incluida la reconstrucción exacta de un "
+        "documento troceado + verificación contra el Explorador real",
+        "2026-08-21", "2026-08-21", "2026-08-21", "1a70c0d",
+        "Límite conocido: los navegadores basados en Chromium no atienden la "
+        "rueda sintética. Ver ADR 0005.",
+    ),
+    Historia(
+        "HU-05", "5 · Avanzadas", "Captura panorámica manual",
+        "El usuario desplaza a mano y Snat va capturando y uniendo. Es el "
+        "respaldo para las aplicaciones que no responden a HU-04.",
+        "Captura a petición o por temporizador; une con el mismo motor que "
+        "HU-04; permite descartar el último fotograma.",
+        "Pendiente", "—", "",
+        "", "", "", "",
+        "El motor de cosido ya está hecho y probado; falta la interacción.",
+    ),
+    Historia(
+        "HU-06", "1 · Captura", "Temporizador",
+        "Retrasar la captura entre 1 y 60 segundos con cuenta regresiva "
+        "visible, para poder abrir menús.",
+        "Cuenta atrás en pantalla; se puede cancelar con Esc; el retraso se "
+        "valida entre 0 y 60.",
+        "Completada", "Sí", "Pruebas de validación y de cancelación",
+        "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f", "",
+    ),
+    Historia(
+        "HU-07", "1 · Captura", "Presets",
+        "Guardar combinaciones de tipo de captura, destino, formato y atajo "
+        "propio.",
+        "Un preset se valida antes de guardarse; su atajo puede sustituir al "
+        "global; se ejecuta desde la bandeja sin abrir la ventana.",
+        "Completada", "Sí", "11 pruebas de presets y atajos",
+        "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f", "",
+    ),
+    Historia(
+        "HU-08", "4 · Vídeo", "Grabación de pantalla a MP4",
+        "Grabar la pantalla a MP4 con H.264, con controles de grabar, pausar y "
+        "detener, contador y límite de fotogramas.",
+        "El archivo abre en cualquier reproductor; pausar recorta y no congela; "
+        "el contador descuenta las pausas; los lados son pares.",
+        "Completada", "Sí",
+        "50 pruebas del reloj y los argumentos + 8 de extremo a extremo "
+        "grabando de verdad y comprobando el MP4 con ffprobe",
+        "2026-08-21", "2026-08-21", "2026-08-21", "2942241",
+        "Arquitectura de tres hebras explicada en el ADR 0004.",
+    ),
+    Historia(
+        "HU-09", "4 · Vídeo", "Cámara web superpuesta",
+        "Mostrar la cámara en una esquina del vídeo, con posición y tamaño "
+        "configurables.",
+        "La cámara se compone sobre la grabación sin desincronizarse; se puede "
+        "mover y cambiar de tamaño antes de empezar.",
+        "Pendiente", "—", "", "", "", "", "", "Necesita el crate nokhwa.",
+    ),
+    Historia(
+        "HU-10", "4 · Vídeo", "Audio de micrófono y del sistema",
+        "Grabar el micrófono y el sonido del sistema, y mezclarlos en el vídeo.",
+        "Las dos fuentes se pueden activar por separado; el audio no se "
+        "desincroniza en grabaciones largas.",
+        "Pendiente", "—", "", "", "", "", "",
+        "Riesgo conocido del plan: desfase A/V con WASAPI loopback.",
+    ),
+    Historia(
+        "HU-11", "4 · Vídeo", "Exportar a GIF",
+        "Convertir una grabación, o un tramo de ella, en un GIF optimizado con "
+        "paleta adaptativa.",
+        "El GIF se reproduce en navegador y en chat; la paleta se calcula del "
+        "propio vídeo; se puede acotar el tramo y la cadencia.",
+        "Completada", "Sí",
+        "24 pruebas de opciones y argumentos + 4 de extremo a extremo grabando "
+        "y convirtiendo de verdad, más inspección visual del GIF",
+        "2026-08-22", "2026-08-22", "2026-08-22", "(este commit)",
+        "Paleta calculada del propio vídeo en una sola pasada. Un GIF pesa más "
+        "que su MP4: por eso las opciones por defecto bajan cadencia y anchura.",
+    ),
+    Historia(
+        "HU-12", "4 · Vídeo", "Editor de vídeo simple",
+        "Línea de tiempo con recorte y eliminación de tramos, sin recodificar "
+        "cuando se pueda.",
+        "Recortar por los extremos no recodifica; los cortes interiores "
+        "producen un archivo continuo.",
+        "Pendiente", "—", "", "", "", "", "", "",
+    ),
+    Historia(
+        "HU-13", "4 · Vídeo", "Screen Draw",
+        "Dibujar en vivo sobre la pantalla durante la grabación, con "
+        "desvanecido automático.",
+        "El trazo aparece en el vídeo; no bloquea el uso del resto del "
+        "escritorio; se sale con Esc.",
+        "Pendiente", "—", "", "", "", "", "", "",
+    ),
+    Historia(
+        "HU-14", "4 · Vídeo", "Vídeo desde una serie de imágenes",
+        "Montar un vídeo a partir de varias capturas, con duración por imagen y "
+        "narración de micrófono.",
+        "Cada imagen dura lo indicado; la narración se graba sobre el montaje.",
+        "Pendiente", "—", "", "", "", "", "", "",
+    ),
+    Historia(
+        "HU-15", "2 · Editor", "Anotaciones: formas y texto",
+        "Flechas, líneas, rectángulos, elipses y texto sobre la captura, con "
+        "color y grosor, editables después de creadas.",
+        "Cada anotación se puede seleccionar, mover y borrar; deshacer y "
+        "rehacer sin tope; lo exportado es exactamente lo que se ve.",
+        "Completada", "Sí",
+        "52 pruebas del modelo y del historial + camino de exportación "
+        "comprobado en Rust",
+        "2026-08-21", "2026-08-21", "2026-08-21", "943b707",
+        "Decisión de exportar los píxeles y no las anotaciones: ADR 0003.",
+    ),
+    Historia(
+        "HU-16", "2 · Editor", "Sellos y numeración de pasos",
+        "Marcas numeradas que se autoincrementan para montar guías paso a paso, "
+        "y sellos gráficos reutilizables.",
+        "Cada clic pone la marca siguiente; borrar una renumera las demás; "
+        "deshacer devuelve la numeración anterior.",
+        "Parcial", "Sí",
+        "15 pruebas de numeración y contraste + verificación con el ratón: "
+        "1,2,3,4 → borrar la 2 → 1,2,3",
+        "2026-08-22", "", "2026-08-22", "5504568",
+        "Hecha la numeración de pasos. Los sellos gráficos siguen pendientes.",
+    ),
+    Historia(
+        "HU-17", "2 · Editor", "Difuminar, pixelar y tapar",
+        "Ocultar zonas sensibles de la captura antes de compartirla.",
+        "Tapar garantiza que lo cubierto no se recupera; difuminar y pixelar "
+        "avisan de que no lo garantizan; lo oculto lo está en el archivo "
+        "exportado, no solo en pantalla.",
+        "Completada", "Sí",
+        "22 pruebas del modelo + verificación con el ratón sobre la imagen real",
+        "2026-08-22", "2026-08-22", "2026-08-22", "7f40e7d",
+        "Son tres tipos distintos y no una opción porque la diferencia es de "
+        "seguridad, no de aspecto.",
+    ),
+    Historia(
+        "HU-18", "2 · Editor", "Recortar, redimensionar, rotar",
+        "Cambiar la imagen misma: quedarse con una parte, cambiar su tamaño, "
+        "girarla o ampliar el lienzo.",
+        "El recorte se deshace con Ctrl+Z; las anotaciones se desplazan con la "
+        "imagen; recortar dos veces se compone bien.",
+        "Parcial", "Sí",
+        "13 pruebas de recorte y composición + verificación con el ratón, "
+        "incluido deshacer",
+        "2026-08-22", "", "2026-08-22", "11cf67f",
+        "Hecho el recorte. Redimensionar, rotar y lienzo extendido pendientes.",
+    ),
+    Historia(
+        "HU-19", "5 · Avanzadas", "Simplify",
+        "Detectar bloques de la interfaz y sustituirlos por rectángulos "
+        "simplificados de la paleta.",
+        "La versión simplificada conserva la estructura reconocible; se puede "
+        "ajustar el nivel de simplificación.",
+        "Pendiente", "—", "", "", "", "", "", "",
+    ),
+    Historia(
+        "HU-20", "5 · Avanzadas", "Eliminar o reemplazar objetos",
+        "Quitar un elemento de la captura rellenando con el fondo dominante o "
+        "clonando de al lado.",
+        "El relleno no deja bordes evidentes en fondos planos.",
+        "Pendiente", "—", "", "", "", "", "",
+        "El plan deja el modelo ONNX opcional para v1.1.",
+    ),
+    Historia(
+        "HU-21", "2 · Editor", "Combinar capturas",
+        "Lienzo con varias imágenes, alineación y guías.",
+        "Las imágenes se colocan y alinean; el resultado se exporta como una.",
+        "Pendiente", "—", "", "", "", "", "", "",
+    ),
+    Historia(
+        "HU-22", "2 · Editor", "Efectos de imagen",
+        "Borde, sombra, esquinas redondeadas, resaltador y recorte con borde "
+        "rasgado.",
+        "Los efectos se aplican sin destruir la imagen hasta exportar.",
+        "Pendiente", "—", "", "", "", "", "", "",
+    ),
+    Historia(
+        "HU-23", "3 · Biblioteca", "Reconocimiento de texto",
+        "Extraer el texto de una captura y dejarlo buscable en la biblioteca.",
+        "Usa el OCR del sistema sin instalar nada; si no hay idioma instalado lo "
+        "dice en vez de devolver vacío; el texto queda guardado y se busca.",
+        "Completada", "Sí",
+        "8 pruebas + verificación de extremo a extremo leyendo la pantalla real",
+        "2026-08-21", "2026-08-21", "2026-08-21", "a40d0cb",
+        "Sobre Windows.Media.Ocr; ninguna dependencia externa.",
+    ),
+    Historia(
+        "HU-24", "3 · Biblioteca", "Plantillas de composición",
+        "Diseños prehechos —guía de pasos, comparación lado a lado, ficha con "
+        "título— donde se arrastran capturas.",
+        "Cada plantilla acepta el número de capturas que declara; el resultado "
+        "se exporta como una imagen.",
+        "Pendiente", "—", "", "", "", "", "", "",
+    ),
+    Historia(
+        "HU-25", "3 · Biblioteca", "Biblioteca automática",
+        "Indexar cada captura guardada con su fecha, origen, dimensiones y "
+        "miniatura, con galería, búsqueda y filtros.",
+        "Toda captura que llega a disco se indexa; la galería busca por nombre, "
+        "origen y texto reconocido; un fallo al indexar no pierde la captura.",
+        "Completada", "Sí",
+        "41 pruebas de integración contra base de datos real, incluidas "
+        "inyección SQL y escapado de comodines",
+        "2026-08-21", "2026-08-21", "2026-08-21", "37c1099",
+        "SQLite con migraciones por PRAGMA user_version.",
+    ),
+    Historia(
+        "HU-26", "3 · Biblioteca", "Etiquetas y favoritos",
+        "Marcar capturas como favoritas y organizarlas con etiquetas.",
+        "Las etiquetas no distinguen mayúsculas; filtrar por etiqueta y por "
+        "favorito se combina con la búsqueda.",
+        "Completada", "Sí", "Incluidas en las 41 de la biblioteca",
+        "2026-08-21", "2026-08-21", "2026-08-21", "37c1099", "",
+    ),
+    Historia(
+        "HU-27", "6 · Lanzamiento", "Compartir: menú «Enviar a»",
+        "Enviar la captura a portapapeles, correo, carpeta o servicios "
+        "externos, con los destinos como sistema de complementos.",
+        "Los destinos locales funcionan sin cuenta; añadir un destino nuevo no "
+        "obliga a tocar el resto.",
+        "Pendiente", "—", "", "", "", "", "",
+        "Los destinos con API (Slack, Drive) necesitan credenciales del usuario.",
+    ),
+    Historia(
+        "HU-28", "6 · Lanzamiento", "Enlace para compartir",
+        "Subir la captura a un servicio configurable y dejar la URL corta en el "
+        "portapapeles.",
+        "El servicio es configurable; la URL llega al portapapeles; se avisa "
+        "antes de subir nada.",
+        "Pendiente", "—", "", "", "", "", "",
+        "Implica enviar datos del usuario fuera: requiere decisión explícita.",
+    ),
+    Historia(
+        "HU-29", "6 · Lanzamiento", "Exportaciones completas",
+        "Guardar en PNG, JPEG, BMP, WebP y PDF de varias páginas; y en MP4, GIF "
+        "y WebM para vídeo.",
+        "El WebP es sin pérdida y pesa menos que PNG; el PDF abre en un lector "
+        "real y respeta una página por captura.",
+        "Parcial", "Sí",
+        "22 pruebas de WebP y PDF + verificación abriendo el PDF en el navegador",
+        "2026-08-22", "", "2026-08-22", "9c6a739",
+        "Hechos WebP, PDF y GIF (vía HU-11). Falta WebM.",
+    ),
+    Historia(
+        "HU-30", "1 · Captura", "Portapapeles y guardado automático",
+        "Copiar la captura al portapapeles y guardarla en la carpeta elegida, "
+        "con plantilla de nombre.",
+        "Las dos salidas se activan por separado; un portapapeles ocupado avisa "
+        "pero no pierde la captura.",
+        "Completada", "Sí", "Pruebas de plantillas de nombre y de entrega",
+        "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f", "",
+    ),
+]
+
+COLUMNAS = [
+    ("HU", 9),
+    ("Fase", 17),
+    ("Título", 30),
+    ("Descripción", 52),
+    ("Criterios de aceptación", 58),
+    ("Estado", 13),
+    ("Pruebas", 10),
+    ("Detalle de las pruebas", 46),
+    ("Fecha inicio", 13),
+    ("Fecha cierre", 13),
+    ("Últ. actualización", 17),
+    ("Commit", 11),
+    ("Notas", 46),
+]
+
+BORDE = Border(*[Side(style="thin", color="D8DEE9")] * 4)
+
+
+def _cabecera(hoja) -> None:
+    """Escribe la fila de títulos con el estilo de la marca."""
+    for indice, (titulo, ancho) in enumerate(COLUMNAS, start=1):
+        celda = hoja.cell(row=1, column=indice, value=titulo)
+        celda.font = Font(bold=True, color=HUESO, size=11)
+        celda.fill = PatternFill("solid", fgColor=NAVY)
+        celda.alignment = Alignment(vertical="center", horizontal="left", wrap_text=True)
+        celda.border = BORDE
+        hoja.column_dimensions[get_column_letter(indice)].width = ancho
+
+    hoja.row_dimensions[1].height = 32
+
+
+def _fila(hoja, numero: int, historia: Historia) -> None:
+    """Vuelca una historia en su fila."""
+    valores = (
+        historia.codigo, historia.fase, historia.titulo, historia.descripcion,
+        historia.criterios, historia.estado, historia.pruebas,
+        historia.detalle_pruebas, historia.inicio, historia.cierre,
+        historia.actualizado, historia.commit, historia.notas,
+    )
+
+    for indice, valor in enumerate(valores, start=1):
+        celda = hoja.cell(row=numero, column=indice, value=valor)
+        celda.alignment = Alignment(vertical="top", wrap_text=indice in (3, 4, 5, 8, 13))
+        celda.border = BORDE
+
+    # El estado es lo que se mira de un vistazo, así que va en color.
+    estado = hoja.cell(row=numero, column=6)
+    estado.font = Font(bold=True, color={"Completada": VERDE_OK,
+                                         "Parcial": AMBAR,
+                                         "Pendiente": GRIS}.get(historia.estado, NAVY))
+    estado.alignment = Alignment(vertical="top", horizontal="center")
+
+    hoja.cell(row=numero, column=1).font = Font(bold=True)
+    for columna in (7, 9, 10, 11, 12):
+        hoja.cell(row=numero, column=columna).alignment = Alignment(
+            vertical="top", horizontal="center"
+        )
+
+
+def _validaciones(hoja, ultima: int) -> None:
+    """Listas desplegables, para que añadir filas a mano no invente estados.
+
+    El rango llega mucho más abajo que la última fila escrita a propósito: así
+    las historias que se añadan después heredan la lista sin tocar nada.
+    """
+    hasta = max(ultima, 200)
+
+    estados = DataValidation(type="list", formula1=f'"{",".join(ESTADOS)}"', allow_blank=True)
+    estados.error = "Usa Completada, Parcial o Pendiente."
+    hoja.add_data_validation(estados)
+    estados.add(f"F2:F{hasta}")
+
+    pruebas = DataValidation(type="list", formula1=f'"{",".join(PRUEBAS)}"', allow_blank=True)
+    pruebas.error = "Usa Sí, Parcial, No o —."
+    hoja.add_data_validation(pruebas)
+    pruebas.add(f"G2:G{hasta}")
+
+
+def _resumen(libro, ultima: int) -> None:
+    """Hoja de recuento, con fórmulas para que siga viva al añadir filas."""
+    hoja = libro.create_sheet("Resumen")
+    hoja.column_dimensions["A"].width = 26
+    hoja.column_dimensions["B"].width = 12
+    hoja.column_dimensions["C"].width = 12
+
+    titulo = hoja.cell(row=1, column=1, value="Avance de Snat")
+    titulo.font = Font(bold=True, size=14, color=NAVY)
+
+    hoja.cell(row=2, column=1, value="Recuento por estado").font = Font(bold=True, color=ROJO)
+
+    # El rango se estira hasta 200 para que las historias nuevas cuenten solas.
+    rango = "Historias!$F$2:$F$200"
+    total = f'COUNTA(Historias!$A$2:$A$200)'
+
+    fila = 3
+    for estado in ESTADOS:
+        hoja.cell(row=fila, column=1, value=estado)
+        hoja.cell(row=fila, column=2, value=f'=COUNTIF({rango},"{estado}")')
+        hoja.cell(row=fila, column=3, value=f'=IFERROR(B{fila}/{total},0)').number_format = "0 %"
+        fila += 1
+
+    hoja.cell(row=fila, column=1, value="Total").font = Font(bold=True)
+    hoja.cell(row=fila, column=2, value=f"={total}").font = Font(bold=True)
+
+    fila += 2
+    hoja.cell(row=fila, column=1, value="Con pruebas automatizadas").font = Font(bold=True, color=ROJO)
+    fila += 1
+    hoja.cell(row=fila, column=1, value="Sí")
+    hoja.cell(row=fila, column=2, value='=COUNTIF(Historias!$G$2:$G$200,"Sí")')
+
+    fila += 2
+    hoja.cell(row=fila, column=1, value="Definición de hecho").font = Font(bold=True, color=ROJO)
+    fila += 1
+    nota = hoja.cell(row=fila, column=1, value=DOD)
+    nota.alignment = Alignment(wrap_text=True, vertical="top")
+    hoja.merge_cells(start_row=fila, start_column=1, end_row=fila + 2, end_column=3)
+
+
+def _instrucciones(libro) -> None:
+    """Cómo se mantiene esto, escrito donde se va a buscar."""
+    hoja = libro.create_sheet("Cómo se mantiene")
+    hoja.column_dimensions["A"].width = 100
+
+    lineas = [
+        ("Cómo se mantiene este seguimiento", True),
+        ("", False),
+        ("El origen de estos datos es tools/seguimiento.py, no esta hoja.", False),
+        ("Un .xlsx es binario: en el repositorio no se puede leer un diff ni", False),
+        ("resolver un conflicto. Con los datos en el script, el historial de git", False),
+        ("cuenta qué cambió en cada historia.", False),
+        ("", False),
+        ("Para añadir una historia nueva:", True),
+        ("  1. Añade su fila a la lista HISTORIAS del script.", False),
+        ("  2. Ejecuta:  python tools/seguimiento.py", False),
+        ("  3. La hoja se regenera y el Resumen la cuenta sola.", False),
+        ("", False),
+        ("Para cambiar el estado de una existente:", True),
+        ("  Lo mismo: edita su fila en el script y vuelve a ejecutar.", False),
+        ("", False),
+        ("También se puede editar a mano —Estado y Pruebas tienen listas", False),
+        ("desplegables—, pero conviene reflejarlo luego en el script o la", False),
+        ("siguiente ejecución lo pisará.", False),
+        ("", False),
+        ("Estados:", True),
+        ("  Completada · cumple sus criterios y la definición de hecho.", False),
+        ("  Parcial    · parte de la historia funciona; el resto sigue abierto.", False),
+        ("  Pendiente  · sin empezar.", False),
+    ]
+
+    for numero, (texto, negrita) in enumerate(lineas, start=1):
+        celda = hoja.cell(row=numero, column=1, value=texto)
+        if negrita:
+            celda.font = Font(bold=True, color=NAVY if numero > 1 else ROJO,
+                              size=14 if numero == 1 else 11)
+
+
+def construir(destino: Path) -> None:
+    """Escribe el libro completo."""
+    libro = Workbook()
+    hoja = libro.active
+    hoja.title = "Historias"
+
+    _cabecera(hoja)
+    for numero, historia in enumerate(HISTORIAS, start=2):
+        _fila(hoja, numero, historia)
+
+    ultima = len(HISTORIAS) + 1
+    hoja.auto_filter.ref = f"A1:{get_column_letter(len(COLUMNAS))}{ultima}"
+    hoja.freeze_panes = "C2"
+    _validaciones(hoja, ultima)
+
+    _resumen(libro, ultima)
+    _instrucciones(libro)
+
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    libro.save(destino)
+
+
+if __name__ == "__main__":
+    salida = Path(__file__).resolve().parent.parent / "docs" / "seguimiento-hu.xlsx"
+    construir(salida)
+    completadas = sum(1 for h in HISTORIAS if h.estado == "Completada")
+    parciales = sum(1 for h in HISTORIAS if h.estado == "Parcial")
+    print(f"{salida}")
+    print(f"{len(HISTORIAS)} historias · {completadas} completadas · {parciales} parciales")

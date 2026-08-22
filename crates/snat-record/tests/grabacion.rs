@@ -160,3 +160,67 @@ fn resuming_without_pausing_is_refused() {
 
     assert!(recording.resume().is_err(), "reanudar sin pausar debería quejarse");
 }
+
+// --- Conversión a GIF (HU-11) ---
+
+#[test]
+#[ignore = "graba la pantalla real y la convierte"]
+fn a_recording_becomes_a_playable_gif() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 3);
+
+    let options = snat_record::GifOptions { fps: 8, width: Some(320), ..Default::default() };
+    let gif = snat_record::to_gif(&finished.path, &options).unwrap();
+
+    assert!(gif.is_file(), "no se escribió {}", gif.display());
+
+    // La firma del formato: sin ella, ningún visor lo abre.
+    let bytes = std::fs::read(&gif).unwrap();
+    assert_eq!(&bytes[..6], b"GIF89a");
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la convierte"]
+fn the_gif_keeps_the_requested_width() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 2);
+
+    let options = snat_record::GifOptions { fps: 8, width: Some(240), ..Default::default() };
+    let gif = snat_record::to_gif(&finished.path, &options).unwrap();
+
+    assert_eq!(probe(&gif, "width"), "240");
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la convierte"]
+fn the_gif_carries_real_content() {
+    // Un GIF pesa **más** que el MP4 del que sale: comprime mucho peor. Medido
+    // sobre tres segundos de escritorio, 128 KB de GIF frente a 98 KB de vídeo.
+    // Por eso las opciones por defecto bajan cadencia y anchura; sin eso, a
+    // resolución completa el archivo se dispara.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 3);
+
+    let gif = snat_record::to_gif(&finished.path, &snat_record::GifOptions::default()).unwrap();
+    let peso = std::fs::metadata(&gif).unwrap().len();
+
+    // Un GIF de unos pocos cientos de bytes sería un solo fotograma en blanco.
+    assert!(peso > 10_000, "el GIF pesa solo {peso} B: parece vacío");
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la convierte"]
+fn a_trimmed_gif_is_shorter_than_the_whole_recording() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 5);
+
+    let entero = snat_record::to_gif(&finished.path, &snat_record::GifOptions::default()).unwrap();
+    let completo = std::fs::metadata(&entero).unwrap().len();
+
+    let recortado =
+        snat_record::GifOptions { duration: Some(Duration::from_secs(1)), ..Default::default() };
+    let trozo = snat_record::to_gif(&finished.path, &recortado).unwrap();
+    let parcial = std::fs::metadata(&trozo).unwrap().len();
+
+    assert!(parcial < completo, "recortado {parcial} B, entero {completo} B");
+}

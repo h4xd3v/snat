@@ -13,7 +13,8 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > reanudación (HU-08), y captura páginas enteras recorriéndolas (HU-04). Exporta
 > a PNG, JPEG, BMP, WebP y PDF de varias páginas (HU-29), y sabe tapar lo que no
 > debe salir (HU-17), recortar la captura (HU-18) y numerar pasos (HU-16). Todo
-> lo demás está en [`plan_snat.md`](plan_snat.md).
+> lo demás está en [`plan_snat.md`](plan_snat.md), y el avance historia a
+> historia en [`docs/seguimiento-hu.xlsx`](docs/seguimiento-hu.xlsx).
 
 ## Requisitos
 
@@ -111,6 +112,22 @@ dentro. Depende de que el sistema tenga instalado algún idioma de
 reconocimiento (Configuración › Hora e idioma › Idioma); si no lo tiene, el
 botón no aparece.
 
+## Seguimiento del avance
+
+`docs/seguimiento-hu.xlsx` lleva el estado de las 30 historias: descripción,
+criterios de aceptación, estado, si tiene pruebas, fechas y commit.
+
+**Se genera, no se edita a mano.** El origen es `tools/seguimiento.py`; para
+añadir o cambiar una historia se toca su fila allí y se ejecuta:
+
+```powershell
+python tools/seguimiento.py
+```
+
+Un `.xlsx` es binario y en el repositorio no se puede leer un diff ni resolver
+un conflicto. Con los datos en el script, el historial de git cuenta qué cambió
+en cada historia.
+
 ## Grabación
 
 «Grabar pantalla» escribe un MP4 con H.264 en la misma carpeta que las capturas.
@@ -121,6 +138,12 @@ La codificación la hace FFmpeg como proceso acompañante. No se versiona en el
 repositorio: si el sistema ya tiene uno en el `PATH` se usa ese, y si no, la
 primera grabación descarga una copia (unos 80 MB) junto al ejecutable. Sin
 conexión y sin FFmpeg no hay grabación, y la interfaz lo avisa antes de empezar.
+
+**Hacer GIF** convierte la grabación en un GIF que se puede pegar en un chat. La
+paleta se calcula del propio vídeo: el formato solo admite 256 colores, y con
+una paleta genérica una captura de pantalla sale con bandas y el texto sucio.
+Por defecto baja la cadencia y la anchura, porque un GIF pesa más que el MP4 del
+que sale.
 
 El porqué de todo esto está en
 [`docs/adr/0004`](docs/adr/0004-grabacion-de-pantalla.md).

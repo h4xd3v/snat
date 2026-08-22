@@ -194,6 +194,15 @@ export function recordingStatus(): Promise<RecordingStatus | null> {
   return call<RecordingStatus | null>('recording_status')
 }
 
+/**
+ * Convierte una grabación en un GIF compartible (HU-11).
+ *
+ * @returns la ruta del GIF, que queda junto al vídeo.
+ */
+export function exportGif(path: string): Promise<string> {
+  return call<string>('export_gif', { path })
+}
+
 /** `true` si FFmpeg ya está descargado. */
 export function encoderReady(): Promise<boolean> {
   return call<boolean>('encoder_ready')

@@ -641,6 +641,26 @@ pub async fn stop_recording(app: AppHandle) -> Result<snat_record::Finished> {
     Ok(finished)
 }
 
+/// Convierte una grabación en un GIF compartible (HU-11).
+///
+/// El archivo queda junto al vídeo, con su mismo nombre y extensión `.gif`.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Record`] si la grabación ya no está o si FFmpeg falla.
+#[tauri::command]
+pub async fn export_gif(path: PathBuf, app: AppHandle) -> Result<PathBuf> {
+    let options = snat_record::GifOptions::default();
+
+    // Recorrer el vídeo entero para construir la paleta cuesta segundos.
+    let gif = tauri::async_runtime::spawn_blocking(move || snat_record::to_gif(&path, &options))
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, ());
+    Ok(gif)
+}
+
 /// `true` si FFmpeg ya está disponible sin tener que descargarlo.
 ///
 /// La interfaz lo consulta para avisar de que la primera grabación tardará más

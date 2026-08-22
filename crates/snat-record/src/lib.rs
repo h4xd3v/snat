@@ -26,16 +26,19 @@
 //! # Lo que todavía no hace
 //!
 //! Ni audio ni cámara ni recorte a una región: llegan en los bloques 4b y 4c de
-//! la fase. Esto graba un monitor entero, sin sonido.
+//! la fase. Esto graba un monitor entero, sin sonido. Lo grabado sí se puede
+//! convertir a GIF; ver [`gif`].
 
 pub mod encoder;
 pub mod error;
 pub mod ffmpeg;
+pub mod gif;
 pub mod recorder;
 pub mod session;
 
 pub use encoder::StreamSpec;
 pub use error::{RecordError, Result};
+pub use gif::{GifOptions, convert as to_gif};
 pub use recorder::{Finished, Recording};
 pub use session::{State, format_duration};
 // Los ajustes son configuración persistente y viven en el núcleo; se

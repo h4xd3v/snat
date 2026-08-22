@@ -97,6 +97,7 @@ fn main() {
             commands::resume_recording,
             commands::stop_recording,
             commands::recording_status,
+            commands::export_gif,
             commands::encoder_ready,
             commands::open_path,
             commands::reveal_in_explorer,
