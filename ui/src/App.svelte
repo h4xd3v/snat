@@ -10,6 +10,7 @@
   import Library from './lib/Library.svelte'
   import MonitorMap from './lib/MonitorMap.svelte'
   import Presets from './lib/Presets.svelte'
+  import Recorder from './lib/Recorder.svelte'
   import Preview from './lib/Preview.svelte'
   import Settings from './lib/Settings.svelte'
   import {
@@ -71,6 +72,9 @@
       },
       onCountdownCancelled: () => (countdown = null),
       onConfigChanged: (next) => (config = next),
+      // La grabación puede arrancar o pararse desde otra ventana; la barra de
+      // controles se entera por aquí.
+      onRecording: () => {},
     })
 
     return () => {
@@ -234,6 +238,11 @@
       {/if}
     </section>
 
+    <section class="record">
+      <p class="eyebrow">Vídeo</p>
+      <Recorder onerror={(failure) => (error = failure)} />
+    </section>
+
     <section class="result">
       <div class="section-head">
         <p class="eyebrow">Última captura</p>
@@ -354,6 +363,12 @@
     align-items: baseline;
     justify-content: space-between;
     margin-bottom: var(--space-3);
+  }
+
+  .record {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
   }
 
   .monitors,

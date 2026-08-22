@@ -1,0 +1,162 @@
+// La exención de `clippy.toml` para `unwrap` solo alcanza a las funciones
+// marcadas `#[test]`; las auxiliares de este archivo se quedaban fuera.
+#![allow(clippy::unwrap_used)]
+
+//! Grabación de extremo a extremo contra la pantalla real.
+//!
+//! Estas pruebas graban de verdad: abren una sesión de Windows Graphics
+//! Capture, lanzan FFmpeg y comprueban el MP4 resultante con `ffprobe`. No
+//! corren solas —necesitan sesión interactiva y descargan FFmpeg la primera
+//! vez— pero son las únicas que demuestran que la tubería entera funciona.
+//!
+//! Lo que no se puede comprobar sin ellas: que el formato de píxel declarado
+//! coincide con el que entrega la captura, que las dimensiones impares no
+//! tumban la codificación, y que cerrar la tubería deja un MP4 con índice.
+
+use std::process::Command;
+use std::time::Duration;
+
+use snat_record::{Recording, RecordingSettings};
+
+/// Ajustes que escriben en una carpeta temporal, a poca cadencia y calidad baja
+/// para que la prueba tarde lo menos posible.
+fn settings(folder: &std::path::Path) -> RecordingSettings {
+    RecordingSettings {
+        fps: 10,
+        quality: snat_record::Quality::Small,
+        include_cursor: false,
+        directory: folder.to_path_buf(),
+        filename_template: "prueba".to_owned(),
+    }
+}
+
+/// Pregunta a `ffprobe` por un campo del primer flujo de vídeo.
+fn probe(path: &std::path::Path, field: &str) -> String {
+    // `ffprobe` viaja en el mismo paquete que `ffmpeg` y queda a su lado; el
+    // sidecar no expone una función para localizarlo.
+    let ffprobe = ffmpeg_sidecar::paths::ffmpeg_path().parent().unwrap().join("ffprobe.exe");
+
+    let output = Command::new(ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            &format!("stream={field}"),
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+        ])
+        .arg(path)
+        .output()
+        .unwrap();
+
+    assert!(output.status.success(), "ffprobe falló: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout).trim().to_owned()
+}
+
+/// Graba durante el tiempo indicado y devuelve el resultado.
+fn record_for(folder: &std::path::Path, seconds: u64) -> snat_record::Finished {
+    let recording = Recording::start(&settings(folder), None).unwrap();
+    std::thread::sleep(Duration::from_secs(seconds));
+    recording.stop().unwrap()
+}
+
+#[test]
+#[ignore = "graba la pantalla real y descarga FFmpeg la primera vez"]
+fn a_recording_produces_a_playable_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 3);
+
+    assert!(finished.path.is_file(), "no se escribió {}", finished.path.display());
+    assert!(finished.bytes > 1024, "el archivo pesa solo {} bytes", finished.bytes);
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn the_recording_is_h264_in_an_mp4() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 2);
+
+    assert_eq!(probe(&finished.path, "codec_name"), "h264");
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn the_recording_uses_a_widely_playable_pixel_format() {
+    // Con `yuv444p` el archivo existe pero muchos reproductores no lo abren.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 2);
+
+    assert_eq!(probe(&finished.path, "pix_fmt"), "yuv420p");
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn the_recorded_size_has_even_sides() {
+    // Es lo que garantiza el filtro `crop`; un lado impar haría fallar a x264.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 2);
+
+    let width: u32 = probe(&finished.path, "width").parse().unwrap();
+    let height: u32 = probe(&finished.path, "height").parse().unwrap();
+
+    assert_eq!(width % 2, 0, "ancho impar: {width}");
+    assert_eq!(height % 2, 0, "alto impar: {height}");
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn the_video_lasts_about_as_long_as_the_recording() {
+    // El margen es amplio a propósito: arrancar la captura y cerrar el índice
+    // cuestan su tiempo, y la máquina puede ir cargada.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 4);
+
+    let duration: f64 = probe(&finished.path, "duration").parse().unwrap();
+
+    assert!(
+        (2.0..6.5).contains(&duration),
+        "cuatro segundos de grabación dieron un vídeo de {duration:.2} s"
+    );
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn a_paused_stretch_does_not_reach_the_video() {
+    // Dos segundos grabando, tres en pausa, dos grabando: el vídeo debe durar
+    // unos cuatro segundos y no siete.
+    let folder = tempfile::tempdir().unwrap();
+    let mut recording = Recording::start(&settings(folder.path()), None).unwrap();
+
+    std::thread::sleep(Duration::from_secs(2));
+    recording.pause().unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    recording.resume().unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+
+    let finished = recording.stop().unwrap();
+    let duration: f64 = probe(&finished.path, "duration").parse().unwrap();
+
+    assert!(duration < 6.0, "los tres segundos de pausa se colaron: el vídeo dura {duration:.2} s");
+    assert!(duration > 1.5, "el vídeo se quedó en {duration:.2} s");
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn pausing_twice_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut recording = Recording::start(&settings(folder.path()), None).unwrap();
+
+    recording.pause().unwrap();
+    assert!(recording.pause().is_err(), "pausar dos veces debería quejarse");
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn resuming_without_pausing_is_refused() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut recording = Recording::start(&settings(folder.path()), None).unwrap();
+
+    assert!(recording.resume().is_err(), "reanudar sin pausar debería quejarse");
+}

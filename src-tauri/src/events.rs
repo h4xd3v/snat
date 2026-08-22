@@ -17,3 +17,8 @@ pub const COUNTDOWN_CANCELLED: &str = "snat://countdown-cancelled";
 
 /// La configuración cambió desde fuera de la interfaz. Carga la `Config` nueva.
 pub const CONFIG_CHANGED: &str = "snat://config-changed";
+
+/// La grabación arrancó, se pausó, se reanudó o terminó.
+///
+/// Carga un `RecordingStatus`, o `null` cuando ya no hay grabación.
+pub const RECORDING_CHANGED: &str = "snat://recording-changed";

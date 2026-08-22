@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use snat_capture::{CursorImage, Screenshot, WindowInfo};
 use snat_core::Config;
 use snat_library::Library;
+use snat_record::Recording;
 
 /// Escritorio congelado mientras el overlay de selección está abierto.
 ///
@@ -34,6 +35,11 @@ pub struct AppState {
     /// Es atómica y no un `Mutex` porque la escribe el hilo de la interfaz (al
     /// pulsar Esc) mientras la lee el bucle de la cuenta atrás.
     countdown_cancelled: AtomicBool,
+    /// Grabación de vídeo en curso (HU-08), si la hay.
+    ///
+    /// Solo puede haber una: dos sesiones de captura simultáneas se pelearían
+    /// por la GPU y el usuario no sabría cuál está parando.
+    recording: Mutex<Option<Recording>>,
     /// Índice de capturas (HU-25), o `None` si no se pudo abrir.
     ///
     /// Es opcional a propósito: una biblioteca ilegible no debe impedir
@@ -63,8 +69,40 @@ impl AppState {
             config: Mutex::new(config),
             pending: Mutex::new(None),
             countdown_cancelled: AtomicBool::new(false),
+            recording: Mutex::new(None),
             library: Mutex::new(None),
         }
+    }
+
+    /// Guarda la grabación recién arrancada.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`snat_record::RecordError::AlreadyRecording`] si ya había una,
+    /// en cuyo caso la nueva se descarta —y con ella se corta su FFmpeg.
+    pub fn set_recording(&self, recording: Recording) -> snat_record::Result<()> {
+        let mut slot = self.recording.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.is_some() {
+            return Err(snat_record::RecordError::AlreadyRecording);
+        }
+        *slot = Some(recording);
+        Ok(())
+    }
+
+    /// Retira la grabación en curso para poder cerrarla.
+    pub fn take_recording(&self) -> Option<Recording> {
+        self.recording.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// Opera sobre la grabación en curso, si la hay.
+    pub fn with_recording<T>(&self, operation: impl FnOnce(&mut Recording) -> T) -> Option<T> {
+        let mut slot = self.recording.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.as_mut().map(operation)
+    }
+
+    /// `true` si hay una grabación en marcha o pausada.
+    pub fn is_recording(&self) -> bool {
+        self.recording.lock().unwrap_or_else(PoisonError::into_inner).is_some()
     }
 
     /// Adopta la biblioteca ya abierta.
@@ -193,6 +231,15 @@ mod tests {
 
         assert!(state.has_library());
         assert_eq!(state.with_library(|library| library.count().unwrap()), Some(0));
+    }
+
+    #[test]
+    fn there_is_no_recording_at_rest() {
+        let state = AppState::with_config(Config::with_defaults());
+
+        assert!(!state.is_recording());
+        assert!(state.take_recording().is_none());
+        assert!(state.with_recording(|_| ()).is_none());
     }
 
     #[test]

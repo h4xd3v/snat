@@ -90,9 +90,44 @@ export interface Config {
     region: string
     window: string
   }
+  video: VideoSettings
   presets: Preset[]
   startMinimized: boolean
   runAtStartup: boolean
+}
+
+/** Calidad de la grabación. Refleja `snat_core::Quality`. */
+export type VideoQuality = 'high' | 'balanced' | 'small'
+
+/** Ajustes de grabación. Refleja `snat_core::RecordingSettings`. */
+export interface VideoSettings {
+  fps: number
+  quality: VideoQuality
+  includeCursor: boolean
+  directory: string
+  filenameTemplate: string
+}
+
+/** En qué punto está la grabación. Refleja `snat_record::State`. */
+export type RecordingState = 'idle' | 'recording' | 'paused'
+
+/** Grabación en curso. Refleja `commands::RecordingStatus`. */
+export interface RecordingStatus {
+  state: RecordingState
+  /** Tiempo grabado en `mm:ss`, ya formateado por el backend. */
+  elapsed: string
+  path: string
+  width: number
+  height: number
+}
+
+/** Grabación terminada. Refleja `snat_record::Finished`. */
+export interface FinishedRecording {
+  path: string
+  /** Duración en segundos, sin contar las pausas. */
+  duration: number
+  bytes: number
+  size: [width: number, height: number]
 }
 
 /** Una captura indexada en la biblioteca. Refleja `snat_library::Capture`. */

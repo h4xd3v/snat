@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, Result};
 use crate::paths;
 use crate::preset::Preset;
+use crate::video::RecordingSettings;
 
 /// Versión del esquema de configuración.
 ///
@@ -206,6 +207,8 @@ pub struct Config {
     pub output: OutputConfig,
     /// Atajos globales.
     pub hotkeys: HotkeyConfig,
+    /// Ajustes de la grabación de vídeo (HU-08).
+    pub video: RecordingSettings,
     /// Presets del usuario (HU-07).
     pub presets: Vec<Preset>,
     /// Arrancar Snat minimizado en la bandeja del sistema.
@@ -313,6 +316,7 @@ impl Config {
         if self.output.filename_template.trim().is_empty() {
             return Err(CoreError::invalid("output.filenameTemplate", "no puede estar vacía"));
         }
+        self.video.validate()?;
         for preset in &self.presets {
             preset.validate()?;
         }
@@ -507,6 +511,20 @@ mod tests {
 
         let err = config.validate().unwrap_err();
         assert!(matches!(err, CoreError::InvalidValue { field: "preset.destinations", .. }));
+    }
+
+    #[test]
+    fn the_default_video_settings_are_valid() {
+        assert!(Config::with_defaults().validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_an_impossible_frame_rate() {
+        let mut config = Config::with_defaults();
+        config.video.fps = 0;
+
+        let err = config.validate().unwrap_err();
+        assert!(matches!(err, CoreError::InvalidValue { field: "video.fps", .. }));
     }
 
     #[test]

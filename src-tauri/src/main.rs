@@ -90,6 +90,12 @@ fn main() {
             commands::forget_capture,
             commands::recognize_text,
             commands::ocr_available,
+            commands::start_recording,
+            commands::pause_recording,
+            commands::resume_recording,
+            commands::stop_recording,
+            commands::recording_status,
+            commands::encoder_ready,
             commands::open_path,
             commands::reveal_in_explorer,
         ])

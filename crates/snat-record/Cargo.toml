@@ -1,0 +1,29 @@
+[package]
+name = "snat-record"
+description = "Grabación de pantalla de Snat: fotogramas en vivo y codificación con FFmpeg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+snat-core.workspace = true
+
+chrono.workspace = true
+ffmpeg-sidecar.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+windows-capture.workspace = true
+
+[dev-dependencies]
+# `ffprobe` viene con el FFmpeg que descarga el sidecar; se usa para inspeccionar
+# el MP4 resultante en las pruebas de extremo a extremo.
+ffmpeg-sidecar.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

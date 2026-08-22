@@ -9,8 +9,8 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > 30). El editor de anotaciones ya dibuja flechas, líneas, rectángulos, elipses y
 > texto, con deshacer y rehacer (HU-15). Y la biblioteca indexa cada captura que
 > se guarda, con galería, búsqueda, etiquetas, favoritos y reconocimiento de
-> texto (HU-23, HU-25, HU-26). Todo lo demás está en
-> [`plan_snat.md`](plan_snat.md).
+> texto (HU-23, HU-25, HU-26). Y ya graba la pantalla a MP4, con pausa y
+> reanudación (HU-08). Todo lo demás está en [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 
@@ -37,7 +37,8 @@ Snat/
 │   ├── snat-core/      # Tipos, configuración, presets. Sin dependencias de Windows.
 │   ├── snat-capture/   # Motor de captura sobre Windows Graphics Capture.
 │   ├── snat-library/   # Índice SQLite: galería, búsqueda, etiquetas, favoritos.
-│   └── snat-ocr/       # Reconocimiento de texto sobre Windows.Media.Ocr.
+│   ├── snat-ocr/       # Reconocimiento de texto sobre Windows.Media.Ocr.
+│   └── snat-record/    # Grabación de pantalla: fotogramas en vivo y FFmpeg.
 ├── src-tauri/          # Aplicación Tauri 2: comandos, bandeja, estado.
 ├── ui/                 # Frontend Svelte 5 + TypeScript.
 │   └── src/lib/editor/ # Editor de anotaciones: modelo puro + lienzo Konva.
@@ -46,8 +47,7 @@ Snat/
 └── docs/adr/           # Decisiones de arquitectura y su porqué.
 ```
 
-El crate `snat-record` que describe el plan llegará en la Fase 4. Crearlo vacío
-ahora solo alargaría cada compilación.
+Todos los crates que describe el plan existen ya.
 
 ## Desarrollo
 
@@ -57,7 +57,7 @@ ahora solo alargaría cada compilación.
 | `npm run check` | Comprueba tipos de TypeScript y Svelte. |
 | `npm test` | Pruebas del modelo del editor (Vitest). |
 | `cargo test --workspace` | Tests de Rust. |
-| `cargo test --workspace -- --ignored` | Además, los que necesitan un monitor real. |
+| `cargo test --workspace -- --ignored` | Además, los que necesitan un monitor real, OCR o grabar. |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Lo mismo que exige la CI. |
 | `cargo fmt --all` | Formatea. |
 | `npm run tauri build` | Genera el instalador NSIS en `target/release/bundle/`. |
@@ -107,3 +107,17 @@ su ficha, con lo que esa captura pasa a encontrarse buscando por lo que *ponía*
 dentro. Depende de que el sistema tenga instalado algún idioma de
 reconocimiento (Configuración › Hora e idioma › Idioma); si no lo tiene, el
 botón no aparece.
+
+## Grabación
+
+«Grabar pantalla» escribe un MP4 con H.264 en la misma carpeta que las capturas.
+Pausar **no congela la imagen: recorta**. El tramo pausado no llega al archivo,
+así que reanudar continúa justo donde se dejó y el contador descuenta ese tiempo.
+
+La codificación la hace FFmpeg como proceso acompañante. No se versiona en el
+repositorio: si el sistema ya tiene uno en el `PATH` se usa ese, y si no, la
+primera grabación descarga una copia (unos 80 MB) junto al ejecutable. Sin
+conexión y sin FFmpeg no hay grabación, y la interfaz lo avisa antes de empezar.
+
+El porqué de todo esto está en
+[`docs/adr/0004`](docs/adr/0004-grabacion-de-pantalla.md).

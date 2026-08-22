@@ -443,3 +443,140 @@ pub fn reveal_in_explorer(path: PathBuf, app: AppHandle) -> Result<()> {
         reason: err.to_string(),
     })
 }
+
+// --- Grabación de vídeo (HU-08) ---
+
+/// Lo que la interfaz necesita saber de la grabación en curso.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingStatus {
+    /// `idle`, `recording` o `paused`.
+    pub state: snat_record::State,
+    /// Tiempo grabado en `mm:ss`, sin contar las pausas.
+    pub elapsed: String,
+    /// Archivo que se está escribiendo.
+    pub path: PathBuf,
+    /// Dimensiones del vídeo.
+    pub width: u32,
+    /// Altura del vídeo.
+    pub height: u32,
+}
+
+/// Arranca una grabación del monitor indicado (HU-08).
+///
+/// La primera vez puede tardar: si no hay FFmpeg, se descarga antes de empezar.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Record`] si ya hay una grabación, si no se puede
+/// conseguir FFmpeg o si la captura no arranca.
+#[tauri::command]
+pub async fn start_recording(
+    monitor_index: Option<usize>,
+    app: AppHandle,
+) -> Result<RecordingStatus> {
+    if app.state::<AppState>().is_recording() {
+        return Err(snat_record::RecordError::AlreadyRecording.into());
+    }
+
+    let settings = app.state::<AppState>().config().video;
+
+    // Arrancar bloquea: descarga FFmpeg si falta y espera al primer fotograma.
+    let recording = tauri::async_runtime::spawn_blocking(move || {
+        snat_record::Recording::start(&settings, monitor_index)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let status = describe(&recording);
+    app.state::<AppState>().set_recording(recording)?;
+
+    let _ = app.emit(events::RECORDING_CHANGED, status.clone());
+    Ok(status)
+}
+
+/// Pausa la grabación en curso. El tramo pausado no sale en el vídeo.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoRecording`] si no hay ninguna.
+#[tauri::command]
+pub fn pause_recording(app: AppHandle) -> Result<RecordingStatus> {
+    let status = app
+        .state::<AppState>()
+        .with_recording(|recording| {
+            recording.pause()?;
+            Ok::<_, snat_record::RecordError>(describe(recording))
+        })
+        .ok_or(AppError::NoRecording)??;
+
+    let _ = app.emit(events::RECORDING_CHANGED, status.clone());
+    Ok(status)
+}
+
+/// Reanuda una grabación pausada.
+///
+/// # Errors
+///
+/// Igual que [`pause_recording`].
+#[tauri::command]
+pub fn resume_recording(app: AppHandle) -> Result<RecordingStatus> {
+    let status = app
+        .state::<AppState>()
+        .with_recording(|recording| {
+            recording.resume()?;
+            Ok::<_, snat_record::RecordError>(describe(recording))
+        })
+        .ok_or(AppError::NoRecording)??;
+
+    let _ = app.emit(events::RECORDING_CHANGED, status.clone());
+    Ok(status)
+}
+
+/// Estado de la grabación en curso, o `None` si no hay ninguna.
+#[tauri::command]
+pub fn recording_status(app: AppHandle) -> Option<RecordingStatus> {
+    app.state::<AppState>().with_recording(|recording| describe(recording))
+}
+
+/// Cierra la grabación y devuelve el archivo resultante (HU-08).
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoRecording`] si no había ninguna, y
+/// [`AppError::Record`] si FFmpeg terminó mal.
+#[tauri::command]
+pub async fn stop_recording(app: AppHandle) -> Result<snat_record::Finished> {
+    let recording = app.state::<AppState>().take_recording().ok_or(AppError::NoRecording)?;
+
+    // Cerrar espera a que FFmpeg escriba el índice del MP4, que en un vídeo
+    // largo no es instantáneo.
+    let finished = tauri::async_runtime::spawn_blocking(move || recording.stop())
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::RECORDING_CHANGED, Option::<RecordingStatus>::None);
+    Ok(finished)
+}
+
+/// `true` si FFmpeg ya está disponible sin tener que descargarlo.
+///
+/// La interfaz lo consulta para avisar de que la primera grabación tardará más
+/// en arrancar, en vez de dejar al usuario mirando un botón que no responde.
+#[tauri::command]
+pub fn encoder_ready() -> bool {
+    snat_record::ffmpeg::is_ready()
+}
+
+/// Resume una grabación en el formato que espera la interfaz.
+fn describe(recording: &snat_record::Recording) -> RecordingStatus {
+    let (width, height) = recording.size();
+
+    RecordingStatus {
+        state: recording.state(),
+        elapsed: snat_record::format_duration(recording.elapsed()),
+        path: recording.path().to_path_buf(),
+        width,
+        height,
+    }
+}

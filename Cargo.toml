@@ -5,6 +5,7 @@ members = [
     "crates/snat-capture",
     "crates/snat-library",
     "crates/snat-ocr",
+    "crates/snat-record",
     "src-tauri",
 ]
 
@@ -22,6 +23,7 @@ snat-core = { path = "crates/snat-core" }
 snat-capture = { path = "crates/snat-capture" }
 snat-library = { path = "crates/snat-library" }
 snat-ocr = { path = "crates/snat-ocr" }
+snat-record = { path = "crates/snat-record" }
 
 # Serialización y errores
 serde = { version = "1.0.229", features = ["derive"] }
@@ -63,6 +65,16 @@ windows-future = "0.3.2"
 # fuente: evita depender de una biblioteca del sistema que en Windows no existe
 # y deja la versión fijada, que es lo que se quiere en una base de datos propia.
 rusqlite = { version = "0.37.0", features = ["bundled"] }
+
+# Grabación de vídeo (Fase 4). `xcap` captura fotograma a fotograma con un coste
+# de montaje por llamada que en esta máquina da 13 fps: suficiente para imagen
+# fija, no para vídeo. `windows-capture` mantiene la sesión abierta y entrega los
+# fotogramas por callback, que es lo que el ADR 0001 ya preveía para esta fase.
+windows-capture = "2.0.1"
+
+# FFmpeg como proceso acompañante, no como biblioteca enlazada: simplifica el
+# build en Windows y evita arrastrar sus licencias al binario.
+ffmpeg-sidecar = "2.5.2"
 
 # Utilidades
 # `image-data` es la feature que permite poner imágenes (no solo texto) en el

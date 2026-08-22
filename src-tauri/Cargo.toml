@@ -16,6 +16,7 @@ snat-capture.workspace = true
 snat-core.workspace = true
 snat-library.workspace = true
 snat-ocr.workspace = true
+snat-record.workspace = true
 
 chrono.workspace = true
 serde.workspace = true

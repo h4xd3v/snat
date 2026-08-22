@@ -15,9 +15,11 @@ import {
   type CaptureKind,
   type CaptureOutcome,
   type Config,
+  type FinishedRecording,
   type LibraryQuery,
   type MonitorInfo,
   type Rect,
+  type RecordingStatus,
   type TagCount,
   type WindowInfo,
 } from './types'
@@ -26,6 +28,7 @@ import {
 export const events = {
   captureDone: 'snat://capture-done',
   captureFailed: 'snat://capture-failed',
+  recordingChanged: 'snat://recording-changed',
   countdownTick: 'snat://countdown-tick',
   countdownCancelled: 'snat://countdown-cancelled',
   configChanged: 'snat://config-changed',
@@ -154,6 +157,38 @@ export async function exportEdited(
   }
 }
 
+// --- Grabación de vídeo (HU-08) ---
+
+/** Arranca una grabación. La primera vez descarga FFmpeg, así que puede tardar. */
+export function startRecording(monitorIndex?: number): Promise<RecordingStatus> {
+  return call<RecordingStatus>('start_recording', { monitorIndex })
+}
+
+/** Pausa la grabación; el tramo pausado no sale en el vídeo. */
+export function pauseRecording(): Promise<RecordingStatus> {
+  return call<RecordingStatus>('pause_recording')
+}
+
+/** Reanuda una grabación pausada. */
+export function resumeRecording(): Promise<RecordingStatus> {
+  return call<RecordingStatus>('resume_recording')
+}
+
+/** Cierra la grabación y devuelve el archivo resultante. */
+export function stopRecording(): Promise<FinishedRecording> {
+  return call<FinishedRecording>('stop_recording')
+}
+
+/** Estado de la grabación en curso, o `null` si no hay ninguna. */
+export function recordingStatus(): Promise<RecordingStatus | null> {
+  return call<RecordingStatus | null>('recording_status')
+}
+
+/** `true` si FFmpeg ya está descargado. */
+export function encoderReady(): Promise<boolean> {
+  return call<boolean>('encoder_ready')
+}
+
 // --- Biblioteca (HU-25, HU-26) ---
 
 /** Busca capturas indexadas, de la más reciente a la más antigua. */
@@ -237,6 +272,7 @@ export interface BackendHandlers {
   onCountdown: (secondsLeft: number) => void
   onCountdownCancelled: () => void
   onConfigChanged: (config: Config) => void
+  onRecording: (status: RecordingStatus | null) => void
 }
 
 /**
@@ -251,5 +287,6 @@ export function subscribe(handlers: BackendHandlers): Promise<UnlistenFn[]> {
     listen<number>(events.countdownTick, (e) => handlers.onCountdown(e.payload)),
     listen(events.countdownCancelled, () => handlers.onCountdownCancelled()),
     listen<Config>(events.configChanged, (e) => handlers.onConfigChanged(e.payload)),
+    listen<RecordingStatus | null>(events.recordingChanged, (e) => handlers.onRecording(e.payload)),
   ])
 }

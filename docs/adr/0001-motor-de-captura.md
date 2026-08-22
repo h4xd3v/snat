@@ -60,6 +60,11 @@ que mantener al día.
 2. **Borde amarillo en Windows 10 antiguo.** `SetIsBorderRequired(false)` no
    existe antes de 20H1; ahí la captura llevará el borde de WGC. `xcap` lo
    intenta y lo ignora si falla, que es el comportamiento correcto.
+
+   *Confirmado y peor de lo previsto en la Fase 4:* la máquina de desarrollo
+   (10.0.19043) también lo rechaza, y por la ruta de `windows-capture` el
+   rechazo no es un aviso sino un fallo de la sesión entera. El grabador lo
+   intenta y reintenta sin la opción; ver [ADR 0004](0004-grabacion-de-pantalla.md).
 3. **Captura de ventana pendiente de evaluar.** HU-03 usará `xcap::Window`, cuyo
    manejo de DPI por ventana todavía no hemos verificado en multi-monitor con
    escalados distintos.
@@ -74,5 +79,10 @@ que mantener al día.
 - **Solo `windows-capture`.** Viable, pero obliga a montar un handler de
   streaming y esperar un fotograma para cada captura fija. Se reevaluará en la
   Fase 4, cuando el crate ya esté integrado por el grabador.
+
+  *Reevaluado en la Fase 4:* se mantienen los dos. `windows-capture` entró para
+  el vídeo —`xcap` da 13 fps montando y desmontando la sesión en cada llamada—
+  pero para imagen fija sigue ganando la llamada única. Los detalles están en
+  [ADR 0004](0004-grabacion-de-pantalla.md).
 
 [wgc]: https://learn.microsoft.com/windows/uwp/audio-video-camera/screen-capture

@@ -3,7 +3,7 @@
   import { open } from '@tauri-apps/plugin-dialog'
 
   import HotkeyField from './HotkeyField.svelte'
-  import type { Config, ImageFormat } from './types'
+  import type { Config, ImageFormat, VideoQuality } from './types'
 
   interface Props {
     config: Config
@@ -16,6 +16,12 @@
     { value: 'png', label: 'PNG', hint: 'Sin pérdida. Lo mejor para texto e interfaces.' },
     { value: 'jpeg', label: 'JPEG', hint: 'Con pérdida. Archivos pequeños, texto borroso.' },
     { value: 'bmp', label: 'BMP', hint: 'Sin comprimir. Archivos enormes.' },
+  ]
+
+  const QUALITIES: { value: VideoQuality; label: string; hint: string }[] = [
+    { value: 'high', label: 'Alta', hint: 'Casi sin pérdida. Archivos grandes.' },
+    { value: 'balanced', label: 'Equilibrada', hint: 'El compromiso razonable.' },
+    { value: 'small', label: 'Ligera', hint: 'Pequeña, con el texto algo sucio.' },
   ]
 
   /** Aplica un cambio parcial sin mutar el objeto que llegó por props. */
@@ -108,6 +114,59 @@
           update({ output: { ...config.output, openEditor: e.currentTarget.checked } })}
       />
       <span>Abrir el editor con la captura</span>
+    </label>
+  </section>
+
+  <section>
+    <h2 class="eyebrow">Al grabar</h2>
+
+    <label class="row">
+      <span class="name">Fotogramas</span>
+      <span class="control">
+        <input
+          type="range"
+          min="1"
+          max="60"
+          value={config.video.fps}
+          oninput={(e) =>
+            update({ video: { ...config.video, fps: e.currentTarget.valueAsNumber } })}
+        />
+        <span class="value data">{config.video.fps} fps</span>
+      </span>
+    </label>
+    <p class="hint">
+      Más fotogramas dan un vídeo más fluido y un archivo más grande. 30 es
+      suficiente para mostrar una interfaz.
+    </p>
+
+    <label class="row">
+      <span class="name">Calidad</span>
+      <span class="control">
+        <select
+          value={config.video.quality}
+          onchange={(e) =>
+            update({
+              video: { ...config.video, quality: e.currentTarget.value as VideoQuality },
+            })}
+        >
+          {#each QUALITIES as option (option.value)}
+            <option value={option.value}>{option.label}</option>
+          {/each}
+        </select>
+      </span>
+    </label>
+    <p class="hint">
+      {QUALITIES.find((option) => option.value === config.video.quality)?.hint}
+    </p>
+
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={config.video.includeCursor}
+        onchange={(e) =>
+          update({ video: { ...config.video, includeCursor: e.currentTarget.checked } })}
+      />
+      <span>Incluir el puntero en el vídeo</span>
     </label>
   </section>
 

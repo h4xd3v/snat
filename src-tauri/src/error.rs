@@ -67,6 +67,14 @@ pub enum AppError {
     #[error(transparent)]
     Ocr(#[from] snat_ocr::OcrError),
 
+    /// Fallo de la grabación de vídeo (HU-08).
+    #[error(transparent)]
+    Record(#[from] snat_record::RecordError),
+
+    /// Se pidió algo de una grabación que no existe.
+    #[error("no hay ninguna grabación en curso")]
+    NoRecording,
+
     /// La biblioteca no está disponible en esta sesión.
     ///
     /// Ocurre si el archivo no se pudo abrir al arrancar. Snat sigue capturando;
@@ -107,6 +115,8 @@ impl AppError {
             Self::Library(_) => "library",
             Self::NoLibrary => "no-library",
             Self::Ocr(_) => "ocr",
+            Self::Record(_) => "record",
+            Self::NoRecording => "no-recording",
             Self::NotImplemented { .. } => "unsupported",
         }
     }
