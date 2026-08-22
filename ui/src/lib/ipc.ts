@@ -247,6 +247,15 @@ export function revealInExplorer(path: string): Promise<void> {
 }
 
 /**
+ * Exporta varias capturas a un solo PDF, una por página (HU-29).
+ *
+ * @returns la ruta del archivo escrito.
+ */
+export function exportPdf(ids: number[]): Promise<string> {
+  return call<string>('export_pdf', { ids })
+}
+
+/**
  * Extrae el texto de una captura y lo guarda en su ficha (HU-23).
  *
  * @returns el texto reconocido, que puede ser vacío si no había nada legible.

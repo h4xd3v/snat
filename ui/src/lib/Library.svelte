@@ -10,6 +10,7 @@
   import {
     addTag,
     assetUrl,
+    exportPdf,
     forgetCapture,
     listTags,
     ocrAvailable,
@@ -42,6 +43,9 @@
   let canRecognize = $state(false)
   /** Captura cuyo OCR está en marcha. */
   let recognizing = $state<number | null>(null)
+  /** Ruta del último PDF exportado, para poder abrirlo. */
+  let lastPdf = $state<string | null>(null)
+  let exporting = $state(false)
 
   $effect(() => {
     void ocrAvailable()
@@ -152,7 +156,42 @@
     {#if filtered}
       <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
     {/if}
+
+    {#if captures.length > 0}
+      <button
+        type="button"
+        class="chip"
+        disabled={exporting}
+        title="Junta en un PDF todo lo que se ve ahora, una captura por página"
+        onclick={async () => {
+          exporting = true
+          try {
+            lastPdf = await exportPdf(captures.map((capture) => capture.id))
+          } catch (failure) {
+            onerror(toAppError(failure))
+          } finally {
+            exporting = false
+          }
+        }}
+      >
+        {exporting ? 'Exportando…' : `PDF (${captures.length})`}
+      </button>
+    {/if}
   </div>
+
+  {#if lastPdf}
+    {@const written = lastPdf}
+    <p class="exported">
+      PDF guardado.
+      <button type="button" class="clear" onclick={() => act(() => openPath(written))}>
+        Abrir
+      </button>
+      <button type="button" class="clear" onclick={() => act(() => revealInExplorer(written))}>
+        Ver en la carpeta
+      </button>
+      <button type="button" class="clear" onclick={() => (lastPdf = null)}>Descartar</button>
+    </p>
+  {/if}
 
   {#if loading && captures.length === 0}
     <p class="note">Cargando la biblioteca…</p>
@@ -360,6 +399,20 @@
     font-size: var(--text-sm);
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+
+  .exported {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: baseline;
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-2);
+    border-left: 3px solid var(--snat-red);
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
 
   .grid {

@@ -471,6 +471,61 @@ pub async fn capture_scrolling(window_id: u32, app: AppHandle) -> Result<Option<
     Ok(Some(outcome))
 }
 
+/// Exporta varias capturas de la biblioteca a un solo PDF (HU-29).
+///
+/// Es lo que convierte una etiqueta en un documento: filtras la galería y te
+/// llevas todo lo que salga en un archivo, una captura por página.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoLibrary`] sin biblioteca, [`AppError::Export`] si no
+/// se pidió ninguna captura, y un error de captura si algún archivo ya no se
+/// puede leer o el PDF no se puede escribir.
+#[tauri::command]
+pub async fn export_pdf(ids: Vec<i64>, app: AppHandle) -> Result<PathBuf> {
+    if ids.is_empty() {
+        return Err(AppError::Export { reason: "no hay ninguna captura que exportar".to_owned() });
+    }
+
+    let mut sources = Vec::with_capacity(ids.len());
+    for id in ids {
+        sources.push(with_library(&app, |library| library.get(id))?);
+    }
+
+    let config = app.state::<AppState>().config();
+    let destination =
+        config.output.directory.join(format!("{}.pdf", pdf_stem(&config, sources.len())));
+
+    // Cargar varias capturas y comprimirlas cuesta segundos; en el hilo de la
+    // interfaz dejaría la galería congelada.
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut pages = Vec::with_capacity(sources.len());
+        for capture in &sources {
+            pages.push(snat_capture::Screenshot::from_file(
+                &capture.path,
+                snat_capture::CaptureSource::Region,
+            )?);
+        }
+
+        let borrowed: Vec<&snat_capture::Screenshot> = pages.iter().collect();
+        snat_capture::write_pdf(&borrowed, &destination)?;
+        Ok::<_, AppError>(destination)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
+/// Nombre del PDF, derivado de la plantilla de las capturas.
+///
+/// Se le añade el número de páginas porque un PDF de una etiqueta entera no se
+/// distingue de otro por la hora, y así se ve de un vistazo cuál es cuál.
+fn pdf_stem(config: &Config, pages: usize) -> String {
+    let named = config.output.resolve_filename(chrono::Local::now(), Some("Album"));
+    let stem = named.strip_suffix(&format!(".{}", config.output.format.extension()));
+
+    format!("{}_{pages}p", stem.unwrap_or(&named))
+}
+
 // --- Grabación de vídeo (HU-08) ---
 
 /// Lo que la interfaz necesita saber de la grabación en curso.

@@ -16,6 +16,11 @@
     { value: 'png', label: 'PNG', hint: 'Sin pérdida. Lo mejor para texto e interfaces.' },
     { value: 'jpeg', label: 'JPEG', hint: 'Con pérdida. Archivos pequeños, texto borroso.' },
     { value: 'bmp', label: 'BMP', hint: 'Sin comprimir. Archivos enormes.' },
+    {
+      value: 'webp',
+      label: 'WebP',
+      hint: 'Sin pérdida como PNG, pero más pequeño. Algún programa viejo no lo abre.',
+    },
   ]
 
   const QUALITIES: { value: VideoQuality; label: string; hint: string }[] = [

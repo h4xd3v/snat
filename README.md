@@ -10,8 +10,9 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > texto, con deshacer y rehacer (HU-15). Y la biblioteca indexa cada captura que
 > se guarda, con galería, búsqueda, etiquetas, favoritos y reconocimiento de
 > texto (HU-23, HU-25, HU-26). Y ya graba la pantalla a MP4, con pausa y
-> reanudación (HU-08), y captura páginas enteras recorriéndolas (HU-04). Todo lo
-> demás está en [`plan_snat.md`](plan_snat.md).
+> reanudación (HU-08), y captura páginas enteras recorriéndolas (HU-04). Exporta
+> a PNG, JPEG, BMP, WebP y PDF de varias páginas (HU-29). Todo lo demás está en
+> [`plan_snat.md`](plan_snat.md).
 
 ## Requisitos
 
@@ -138,3 +139,17 @@ variante manual de HU-05, donde desplazas tú y Snat solo une.
 
 Los detalles y los tres afinados que hicieron falta están en
 [`docs/adr/0005`](docs/adr/0005-captura-con-desplazamiento.md).
+
+## Formatos de salida
+
+Las capturas se guardan en PNG, JPEG, BMP o **WebP**. El WebP de Snat es
+**sin pérdida**: mismas garantías que PNG —el texto no se ensucia— y menos
+bytes. La variante con pérdida exigiría arrastrar libwebp en C y no compensa
+para capturas de pantalla.
+
+Desde la galería, el botón **PDF** junta en un solo documento todo lo que haya
+en pantalla, una captura por página. Filtras por etiqueta y te llevas el
+resultado como informe. El PDF se genera sin bibliotecas externas: son unas
+pocas decenas de líneas, porque un PDF de imágenes es un subconjunto diminuto
+del formato. Cada página mide lo que la captura a 96 ppp, y lo transparente se
+compone sobre blanco, que es el color del papel.

@@ -13,6 +13,7 @@ snat-core.workspace = true
 
 arboard.workspace = true
 chrono.workspace = true
+flate2.workspace = true
 image.workspace = true
 serde.workspace = true
 thiserror.workspace = true

@@ -35,7 +35,10 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 # Imagen y captura
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp"] }
+# `webp` da codificación sin pérdida (VP8L). Para capturas de pantalla es lo
+# que se quiere —el texto no se ensucia— y suele pesar menos que PNG. La
+# variante con pérdida exigiría libwebp en C y no compensa.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
 # La feature `wgc` es obligatoria: sin ella xcap cae a GDI/BitBlt, que devuelve
 # negro en ventanas aceleradas por hardware y en UWP.
 xcap = { version = "0.9.7", features = ["wgc"] }
@@ -75,6 +78,10 @@ windows-capture = "2.0.1"
 # FFmpeg como proceso acompañante, no como biblioteca enlazada: simplifica el
 # build en Windows y evita arrastrar sus licencias al binario.
 ffmpeg-sidecar = "2.5.2"
+
+# Compresión para los flujos del PDF (HU-29). Ya venía en el árbol de forma
+# transitiva; se declara para poder usarla directamente.
+flate2 = "1.1.9"
 
 # Utilidades
 # `image-data` es la feature que permite poner imágenes (no solo texto) en el

@@ -5,7 +5,8 @@ use std::path::Path;
 
 use chrono::{DateTime, Local};
 use image::codecs::jpeg::JpegEncoder;
-use image::{ImageFormat as EncoderFormat, RgbaImage, imageops};
+use image::codecs::webp::WebPEncoder;
+use image::{ExtendedColorType, ImageFormat as EncoderFormat, RgbaImage, imageops};
 use snat_core::{ImageFormat, Rect};
 
 use crate::error::{CaptureError, Result};
@@ -222,9 +223,18 @@ impl Screenshot {
                 let quality = jpeg_quality.clamp(1, 100);
                 JpegEncoder::new_with_quality(&mut buffer, quality).encode_image(&rgb)?;
             }
-            // La codificación WebP salió del crate `image` en la 0.25; llegará en
-            // la Fase 2 con un codificador dedicado.
-            ImageFormat::Webp => return Err(CaptureError::UnsupportedFormat("webp")),
+            ImageFormat::Webp => {
+                // El codificador de `image` es solo sin pérdida (VP8L), así que
+                // `jpeg_quality` no pinta nada aquí. Para capturas es lo que se
+                // quiere: el texto no se ensucia y aun así pesa menos que PNG.
+                // La variante con pérdida exigiría libwebp en C.
+                WebPEncoder::new_lossless(&mut buffer).encode(
+                    self.image.as_raw(),
+                    self.image.width(),
+                    self.image.height(),
+                    ExtendedColorType::Rgba8,
+                )?;
+            }
         }
 
         Ok(buffer.into_inner())
@@ -288,9 +298,63 @@ mod tests {
     }
 
     #[test]
-    fn webp_is_reported_as_unsupported() {
-        let err = sample(4, 4).encode(ImageFormat::Webp, 90).unwrap_err();
-        assert!(matches!(err, CaptureError::UnsupportedFormat("webp")));
+    fn webp_encoding_starts_with_the_riff_marker() {
+        let bytes = sample(8, 8).encode(ImageFormat::Webp, 90).unwrap();
+
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WEBP");
+    }
+
+    #[test]
+    fn webp_survives_the_round_trip_pixel_for_pixel() {
+        // Es sin pérdida: lo que sale tiene que ser exactamente lo que entró.
+        // Con un codificador con pérdida esta prueba fallaría, y así queda
+        // amarrado que no se cambie a uno sin darse cuenta.
+        let original = sample(17, 11);
+        let bytes = original.encode(ImageFormat::Webp, 90).unwrap();
+
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+
+        assert_eq!(decoded.dimensions(), (17, 11));
+        assert_eq!(decoded.as_raw(), original.image().as_raw());
+    }
+
+    #[test]
+    fn webp_keeps_transparency() {
+        let mut pixels = RgbaImage::from_pixel(6, 6, image::Rgba([230, 57, 70, 255]));
+        pixels.put_pixel(0, 0, image::Rgba([0, 0, 0, 0]));
+        let shot = Screenshot::new(pixels, Rect::new(0, 0, 6, 6), CaptureSource::Region);
+
+        let bytes = shot.encode(ImageFormat::Webp, 90).unwrap();
+        let decoded = image::load_from_memory(&bytes).unwrap().to_rgba8();
+
+        assert_eq!(decoded.get_pixel(0, 0).0[3], 0, "el píxel transparente se perdió");
+    }
+
+    #[test]
+    fn webp_is_not_a_lossy_format() {
+        // Lo declara la configuración y aquí se comprueba que sigue siendo cierto.
+        assert!(!ImageFormat::Webp.is_lossy());
+    }
+
+    #[test]
+    fn webp_beats_png_on_a_screenshot_like_image() {
+        // El argumento para ofrecerlo: mismas garantías que PNG y menos bytes.
+        // Una imagen de un solo color no valdría; se usa algo con estructura.
+        let pixels = RgbaImage::from_fn(200, 200, |x, y| {
+            let text_like = (y % 14) < 9 && (x % 7) < 4;
+            if text_like {
+                image::Rgba([20, 20, 25, 255])
+            } else {
+                image::Rgba([245, 245, 245, 255])
+            }
+        });
+        let shot = Screenshot::new(pixels, Rect::new(0, 0, 200, 200), CaptureSource::Region);
+
+        let png = shot.encode(ImageFormat::Png, 100).unwrap().len();
+        let webp = shot.encode(ImageFormat::Webp, 100).unwrap().len();
+
+        assert!(webp < png, "webp = {webp} B, png = {png} B");
     }
 
     #[test]
