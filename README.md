@@ -221,6 +221,29 @@ mientras están activas en vez de dejarlo a la intuición.
 
 Ninguna de las tres toca el archivo original: protegen la copia que exportas.
 
+## Simplificar
+
+**Simplificar** sustituye el contenido de la captura por bloques de color: la
+maqueta se reconoce de un vistazo, pero no queda un dato legible. Sirve para
+ilustrar un flujo con una captura real sin publicar lo que ponía, y para que la
+ilustración no envejezca cada vez que cambia un icono.
+
+Los bloques entran como rectángulos normales, así que se pueden mover,
+recolorear o borrar uno a uno; y como llegan en **un solo paso del historial**,
+un deshacer devuelve la captura entera. Van al fondo de la pila: el esquema
+sustituye a la imagen, no a las flechas y notas que ya hubiera encima.
+
+El desplegable de al lado elige cuánto se conserva: **detalle fino** deja una
+pieza por palabra, **detalle medio** una por renglón o control, y **solo bultos**
+se queda con los paneles y las barras. Cambiar el nivel y volver a pulsar
+rehace el esquema en vez de apilar otro encima.
+
+Está pensado para interfaces, que son superficie lisa con cosas encima. Sobre
+una fotografía no hay fondo que valga y el resultado es pobre. El algoritmo y
+por qué el fondo se busca **dentro de cada ventana** y no una sola vez para toda
+la pantalla están en
+[`docs/adr/0006`](docs/adr/0006-simplificar.md).
+
 ## Formatos de salida
 
 Las capturas se guardan en PNG, JPEG, BMP o **WebP**. El WebP de Snat es

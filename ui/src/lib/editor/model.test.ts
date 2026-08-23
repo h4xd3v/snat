@@ -22,6 +22,8 @@ import {
   restingPlacement,
   replace,
   readableInk,
+  replaceSketch,
+  sketchAnnotations,
   sourceRegion,
   startHistory,
   stepCount,
@@ -608,5 +610,98 @@ describe('marcas de paso (HU-16)', () => {
 
   it('un color que no se entiende no deja el número invisible', () => {
     expect(readableInk('rgb(1,2,3)')).toBe('#F1FAEE')
+  })
+})
+
+describe('simplificar (HU-19)', () => {
+  const sketch = {
+    background: '#f0f0f0',
+    blocks: [
+      { x: 10, y: 12, width: 40, height: 8, color: '#202020' },
+      { x: 10, y: 30, width: 60, height: 8, color: '#3050c0' },
+    ],
+  }
+
+  it('el primer rectángulo tapa todo lo visible con el color de fondo', () => {
+    const [fondo] = sketchAnnotations(sketch, { width: 800, height: 600 }, 1)
+
+    expect(fondo?.kind).toBe('rect')
+    expect(fondo).toMatchObject({ box: { x: 0, y: 0, width: 800, height: 600 } })
+    expect(fondo?.style.fill).toBe('#f0f0f0')
+  })
+
+  it('cada bloque llega como un rectángulo con su color', () => {
+    const anotaciones = sketchAnnotations(sketch, { width: 800, height: 600 }, 1)
+
+    expect(anotaciones).toHaveLength(3)
+    expect(anotaciones[1]).toMatchObject({
+      kind: 'rect',
+      box: { x: 10, y: 12, width: 40, height: 8 },
+    })
+    expect(anotaciones[2]?.style.fill).toBe('#3050c0')
+  })
+
+  it('los bloques no llevan trazo', () => {
+    // Un borde por bloque convertiría el esquema en una cuadrícula y competiría
+    // con las anotaciones de verdad.
+    for (const anotacion of sketchAnnotations(sketch, { width: 80, height: 60 }, 1)) {
+      expect(anotacion.style.strokeWidth).toBe(0)
+    }
+  })
+
+  it('los identificadores siguen a los que ya había', () => {
+    // Repetir un identificador rompería seleccionar y borrar.
+    const ids = sketchAnnotations(sketch, { width: 80, height: 60 }, 7).map((a) => a.id)
+
+    expect(ids).toEqual(['7', '8', '9'])
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('el orden en que llegan los bloques se respeta', () => {
+    // El backend los devuelve con cada superficie antes de su interior; darles
+    // la vuelta escondería lo que hay dentro de las ventanas.
+    const anotaciones = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
+
+    expect(anotaciones.map((a) => a.id)).toEqual(['1', '2', '3'])
+  })
+
+  it('un esquema sin bloques deja solo el fondo', () => {
+    expect(sketchAnnotations({ background: '#fff', blocks: [] }, { width: 10, height: 10 }, 1))
+      .toHaveLength(1)
+  })
+
+  it('volver a simplificar sustituye el esquema anterior', () => {
+    // Cambiar el nivel y repetir es el uso normal; si se apilara, la pasada
+    // nueva quedaría debajo y el usuario no vería ningún cambio.
+    const primero = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
+    const conEsquema = { annotations: primero, crop: null }
+    const segundo = sketchAnnotations(sketch, { width: 80, height: 60 }, 10)
+
+    const despues = replaceSketch(
+      conEsquema,
+      primero.map((a) => a.id),
+      segundo,
+    )
+
+    expect(despues.annotations.map((a) => a.id)).toEqual(['10', '11', '12'])
+  })
+
+  it('el esquema nuevo se queda debajo de lo que dibujó el usuario', () => {
+    const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
+    const doc = { annotations: [flecha], crop: null }
+    const blocks = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
+
+    const despues = replaceSketch(doc, [], blocks)
+
+    expect(despues.annotations.at(-1)?.id).toBe('99')
+  })
+
+  it('quitar un esquema que ya no está no toca el documento', () => {
+    // Pasa al simplificar después de deshacer: los identificadores recordados
+    // apuntan a anotaciones que ya no existen.
+    const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
+    const doc = { annotations: [flecha], crop: null }
+
+    expect(replaceSketch(doc, ['1', '2', '3'], []).annotations).toEqual([flecha])
   })
 })

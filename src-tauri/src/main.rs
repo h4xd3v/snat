@@ -80,6 +80,7 @@ fn main() {
             commands::panorama_undo,
             commands::finish_panorama,
             commands::cancel_panorama,
+            commands::simplify_capture,
             commands::cancel_overlay,
             commands::cancel_countdown,
             commands::run_capture,

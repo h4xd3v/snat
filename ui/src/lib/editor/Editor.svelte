@@ -12,8 +12,13 @@
    */
   import Konva from 'konva'
 
-  import { assetUrl, exportEdited, type ExportTargets } from '../ipc'
-  import { toAppError, type AppError, type CaptureOutcome } from '../types'
+  import { assetUrl, exportEdited, simplifyCapture, type ExportTargets } from '../ipc'
+  import {
+    toAppError,
+    type AppError,
+    type CaptureOutcome,
+    type SimplifyDetail,
+  } from '../types'
   import * as model from './model'
   import { applyMaskFilter, isResizable, toNode } from './shapes'
   import Toolbar from './Toolbar.svelte'
@@ -33,6 +38,15 @@
   let style = $state<model.Style>(model.defaultStyle())
   let selectedId = $state<string | null>(null)
   let busy = $state(false)
+  /** Nivel de detalle de la simplificación (HU-19). */
+  let detail = $state<SimplifyDetail>('normal')
+  /**
+   * Identificadores que dejó la última simplificación.
+   *
+   * Vive fuera del documento a propósito: es memoria de la herramienta, no
+   * contenido de la edición, y no tiene por qué viajar con deshacer.
+   */
+  let sketchIds = $state<string[]>([])
   /** Factor de ajuste de la imagen a la ventana; 1 = tamaño real. */
   let scale = $state(1)
   /** Texto en curso de escritura, con su ancla en píxeles de la imagen. */
@@ -455,6 +469,39 @@
     cropping = false
   }
 
+  /**
+   * Sustituye el contenido por bloques de color (HU-19).
+   *
+   * El análisis va en Rust; aquí solo se añaden los rectángulos que devuelve.
+   * Entran como **un único paso** del historial, así que un deshacer devuelve la
+   * captura entera y no bloque a bloque.
+   *
+   * Van al fondo de la pila: el esquema sustituye a la imagen, no a las flechas
+   * y notas que el usuario ya hubiera puesto encima.
+   */
+  async function simplify() {
+    if (picture === null) return
+
+    busy = true
+    try {
+      const natural = { width: picture.naturalWidth, height: picture.naturalHeight }
+      const sketch = await simplifyCapture(outcome.previewPath, doc.crop, detail)
+      const blocks = model.sketchAnnotations(
+        sketch,
+        model.visibleSize(doc, natural),
+        Number(model.nextId(doc)),
+      )
+
+      selectedId = null
+      commit(model.replaceSketch(doc, sketchIds, blocks))
+      sketchIds = blocks.map((block) => block.id)
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      busy = false
+    }
+  }
+
   function removeSelected() {
     if (selectedId === null) return
     commit(model.remove(doc, selectedId))
@@ -605,6 +652,11 @@
     }}
     onapplycrop={applyCrop}
     oncancelcrop={cancelCrop}
+    {detail}
+    ondetail={(next) => {
+      detail = next
+    }}
+    onsimplify={() => void simplify()}
     {onclose}
   />
 

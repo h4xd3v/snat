@@ -21,6 +21,8 @@ import {
   type PanoramaStatus,
   type Rect,
   type RecordingStatus,
+  type SimplifyDetail,
+  type Sketch,
   type TagCount,
   type WindowInfo,
 } from './types'
@@ -193,6 +195,22 @@ export function finishPanorama(): Promise<CaptureOutcome> {
 /** Abandona la panorámica sin producir nada. */
 export function cancelPanorama(): Promise<void> {
   return call<void>('cancel_panorama')
+}
+
+// --- Simplificar (HU-19) ---
+
+/**
+ * Reduce una captura a su esquema: un fondo liso y bloques de color.
+ *
+ * `region` acota el análisis a lo que el editor está enseñando; las coordenadas
+ * vuelven referidas a ella, que es donde viven las anotaciones.
+ */
+export function simplifyCapture(
+  path: string,
+  region: Rect | null,
+  detail: SimplifyDetail,
+): Promise<Sketch> {
+  return call<Sketch>('simplify_capture', { path, region, detail })
 }
 
 // --- Grabación de vídeo (HU-08) ---

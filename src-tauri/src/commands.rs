@@ -792,6 +792,90 @@ pub fn encoder_ready() -> bool {
     snat_record::ffmpeg::is_ready()
 }
 
+// --- Simplificar (HU-19) ---
+
+/// Un bloque del esquema, en el formato que el editor puede pintar tal cual.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SketchBlock {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    /// Color en notación CSS: el editor lo usa de relleno sin traducir nada.
+    pub color: String,
+}
+
+/// El esquema de una captura.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Sketch {
+    /// Color liso del fondo, para el rectángulo que va debajo de todo.
+    pub background: String,
+    /// Los bloques, ya en orden de pintado: cada superficie antes de su interior.
+    pub blocks: Vec<SketchBlock>,
+}
+
+/// Reduce una captura a su esquema (HU-19).
+///
+/// `region` acota el análisis a lo que el editor está enseñando, que no es toda
+/// la captura cuando hay un recorte activo; las coordenadas que se devuelven van
+/// referidas a esa región, que es el sistema en el que viven las anotaciones.
+///
+/// `detail` decide cuánto se agrupa: de una pieza por palabra a una por panel.
+///
+/// Devuelve bloques y no una imagen a propósito: el editor los añade como
+/// rectángulos normales, así que se pueden mover, recolorear o borrar uno a uno,
+/// y deshacer la simplificación entera de una vez. Ver ADR 0003.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Capture`] si la imagen ya no se puede leer.
+#[tauri::command]
+pub async fn simplify_capture(
+    path: PathBuf,
+    region: Option<Rect>,
+    detail: snat_capture::Detail,
+) -> Result<Sketch> {
+    // Analizar dos millones de píxeles cuesta décimas de segundo; en el hilo de
+    // la interfaz se notaría como un tirón.
+    let sketch = tauri::async_runtime::spawn_blocking(move || {
+        let full = snat_capture::Screenshot::from_file(&path, snat_capture::CaptureSource::Region)?;
+        let shot = match region {
+            Some(region) => snat_capture::crop_to(&full, region)?,
+            None => full,
+        };
+
+        let options = snat_capture::SimplifyOptions::for_detail(detail);
+        let result = snat_capture::simplify(shot.image(), options);
+
+        Ok::<_, AppError>(Sketch {
+            background: css(result.background),
+            blocks: result
+                .blocks
+                .iter()
+                .map(|block| SketchBlock {
+                    x: block.bounds.x,
+                    y: block.bounds.y,
+                    width: block.bounds.width,
+                    height: block.bounds.height,
+                    color: css(block.color),
+                })
+                .collect(),
+        })
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    tracing::info!(blocks = sketch.blocks.len(), ?detail, "captura simplificada");
+    Ok(sketch)
+}
+
+/// Un color en la notación que entiende el lienzo.
+fn css([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
 /// Resume una grabación en el formato que espera la interfaz.
 fn describe(recording: &snat_record::Recording) -> RecordingStatus {
     let (width, height) = recording.size();

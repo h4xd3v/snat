@@ -260,7 +260,13 @@ HISTORIAS: list[Historia] = [
         "simplificados de la paleta.",
         "La versión simplificada conserva la estructura reconocible; se puede "
         "ajustar el nivel de simplificación.",
-        "Pendiente", "—", "", "", "", "", "", "",
+        "Completada", "Sí",
+        "16 pruebas del detector de bloques y de los niveles + 6 del modelo del "
+        "editor + verificación en la aplicación: captura → Simplificar → "
+        "exportar, con los tres niveles (676 / 587 / 44 bloques)",
+        "2026-08-22", "2026-08-22", "2026-08-22", "",
+        "Devuelve rectángulos editables, no píxeles. El fondo se busca dentro de "
+        "cada ventana y no una sola vez; ver ADR 0006.",
     ),
     Historia(
         "HU-20", "5 · Avanzadas", "Eliminar o reemplazar objetos",

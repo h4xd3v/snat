@@ -105,6 +105,30 @@ export interface PanoramaStatus {
   last: 'added' | 'unchanged' | 'jumped'
 }
 
+/** Un bloque del esquema de una captura. Refleja `commands::SketchBlock`. */
+export interface SketchBlock {
+  x: number
+  y: number
+  width: number
+  height: number
+  /** Color en notación CSS, listo para usar de relleno. */
+  color: string
+}
+
+/**
+ * Cuánto detalle conserva la simplificación. Refleja `snat_capture::Detail`.
+ *
+ * De una pieza por palabra (`fine`) a una por panel (`coarse`).
+ */
+export type SimplifyDetail = 'fine' | 'normal' | 'coarse'
+
+/** Esquema de una captura simplificada (HU-19). Refleja `commands::Sketch`. */
+export interface Sketch {
+  background: string
+  /** Ya en orden de pintado: cada superficie antes de lo que tiene dentro. */
+  blocks: SketchBlock[]
+}
+
 /** Calidad de la grabación. Refleja `snat_core::Quality`. */
 export type VideoQuality = 'high' | 'balanced' | 'small'
 

@@ -33,6 +33,7 @@ pub mod panorama;
 pub mod pdf;
 pub mod screenshot;
 pub mod scroll;
+pub mod simplify;
 pub mod stitch;
 pub mod window;
 
@@ -47,5 +48,6 @@ pub use panorama::{Panorama, Step as PanoramaStep};
 pub use pdf::{encode as encode_pdf, write as write_pdf};
 pub use screenshot::{CaptureSource, Screenshot};
 pub use scroll::{ScrollOptions, capture_scrolling};
+pub use simplify::{Block, Detail, Simplified, SimplifyOptions, simplify};
 pub use stitch::{Fingerprint, detect_scroll, stitch};
 pub use window::{WindowInfo, capture_window, list_windows, window_at};

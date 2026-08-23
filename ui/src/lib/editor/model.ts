@@ -231,6 +231,92 @@ export function createAnnotation(
 }
 
 /**
+ * Un bloque del esquema devuelto por el backend (HU-19).
+ *
+ * Se declara aquí, y no se importa de `types`, para que el modelo siga siendo
+ * puro y comprobable sin nada del transporte.
+ */
+export interface SketchBlock {
+  x: number
+  y: number
+  width: number
+  height: number
+  color: string
+}
+
+/**
+ * Convierte un esquema en anotaciones (HU-19).
+ *
+ * # Por qué anotaciones y no una imagen
+ *
+ * El backend devuelve rectángulos porque así la simplificación entra en el
+ * documento como cualquier otro dibujo: se puede mover un bloque que tapa de
+ * más, borrar el que sobra, o deshacerla entera de una vez. Si volviera una
+ * imagen ya simplificada, no habría vuelta atrás salvo rehacer la captura.
+ *
+ * # Qué se añade
+ *
+ * Primero un rectángulo del tamaño de lo visible con el color de fondo, que es
+ * lo que borra el original; después cada bloque en el orden en que llegan, que
+ * el backend ya deja con cada superficie antes de su interior.
+ *
+ * Los bloques van **sin trazo**: un borde alrededor de cada uno convertiría el
+ * esquema en una cuadrícula y competiría con las anotaciones de verdad.
+ */
+export function sketchAnnotations(
+  sketch: { background: string; blocks: SketchBlock[] },
+  size: { width: number; height: number },
+  firstId: number,
+): Annotation[] {
+  const flat = (color: string): Style => ({
+    ...defaultStyle(),
+    color,
+    fill: color,
+    strokeWidth: 0,
+  })
+
+  const backdrop: Annotation = {
+    id: String(firstId),
+    kind: 'rect',
+    style: flat(sketch.background),
+    box: { x: 0, y: 0, width: size.width, height: size.height },
+  }
+
+  return [
+    backdrop,
+    ...sketch.blocks.map((block, index): Annotation => ({
+      id: String(firstId + index + 1),
+      kind: 'rect',
+      style: flat(block.color),
+      box: { x: block.x, y: block.y, width: block.width, height: block.height },
+    })),
+  ]
+}
+
+/**
+ * Pone un esquema en el documento, quitando antes el que hubiera (HU-19).
+ *
+ * # Por qué sustituye y no añade
+ *
+ * Cambiar el nivel de detalle y volver a simplificar es la forma normal de
+ * usarlo. Si cada pasada se apilara sobre la anterior, la nueva quedaría
+ * **debajo** —los esquemas van al fondo— y el usuario vería que no pasa nada.
+ *
+ * `previous` son los identificadores que dejó la pasada anterior. Los que ya no
+ * existan se ignoran, así que llamar después de deshacer no rompe nada.
+ */
+export function replaceSketch(
+  doc: Doc,
+  previous: readonly AnnotationId[],
+  blocks: Annotation[],
+): Doc {
+  const stale = new Set(previous)
+  const kept = doc.annotations.filter((annotation) => !stale.has(annotation.id))
+
+  return { ...doc, annotations: [...blocks, ...kept] }
+}
+
+/**
  * `true` si la anotación tiene entidad suficiente para conservarse.
  *
  * Un clic sin arrastre crea una forma de cero píxeles que el usuario no ve y no

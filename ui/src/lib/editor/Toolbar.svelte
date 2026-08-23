@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Barra del editor: herramienta, estilo, historial y salida. */
   import type { ExportTargets } from '../ipc'
+  import type { SimplifyDetail } from '../types'
   import type { Style, Tool } from './model'
 
   interface Props {
@@ -25,6 +26,11 @@
     oncrop: () => void
     onapplycrop: () => void
     oncancelcrop: () => void
+    /** Nivel de detalle de la simplificación (HU-19). */
+    detail: SimplifyDetail
+    ondetail: (detail: SimplifyDetail) => void
+    /** Sustituir el contenido por bloques de color (HU-19). */
+    onsimplify: () => void
     onclose: () => void
   }
 
@@ -47,8 +53,18 @@
     oncrop,
     onapplycrop,
     oncancelcrop,
+    detail,
+    ondetail,
+    onsimplify,
     onclose,
   }: Props = $props()
+
+  /** Los tres niveles de simplificación, del más fino al más grueso. */
+  const DETAILS: { id: SimplifyDetail; label: string }[] = [
+    { id: 'fine', label: 'Detalle fino' },
+    { id: 'normal', label: 'Detalle medio' },
+    { id: 'coarse', label: 'Solo bultos' },
+  ]
 
   /**
    * Herramientas en el orden en que se usan: primero elegir, luego señalar,
@@ -223,6 +239,25 @@
     >
       Recortar…
     </button>
+    <button
+      type="button"
+      class="ghost"
+      disabled={busy}
+      title="Sustituir el contenido por bloques de color, para ilustrar sin enseñar datos (HU-19)"
+      onclick={onsimplify}
+    >
+      Simplificar
+    </button>
+    <select
+      aria-label="Nivel de simplificación"
+      title="Cuánto se agrupa: de una pieza por palabra a una por panel"
+      value={detail}
+      onchange={(e) => ondetail(e.currentTarget.value as SimplifyDetail)}
+    >
+      {#each DETAILS as item (item.id)}
+        <option value={item.id}>{item.label}</option>
+      {/each}
+    </select>
   </div>
 
   <div class="group" role="group" aria-label="Historial">
@@ -398,6 +433,20 @@
 
   .ghost:hover:not(:disabled) {
     color: var(--text-primary);
+  }
+
+  select {
+    padding: var(--space-1) var(--space-2);
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+
+  select:hover {
+    color: var(--text-primary);
+    border-color: var(--line-strong);
   }
 
   .end button:not(.ghost) {
