@@ -22,6 +22,10 @@ windows.workspace = true
 xcap.workspace = true
 
 [dev-dependencies]
+# Solo para las pruebas: simular la rueda del ratón como entrada real, que es lo
+# que hace el usuario en una panorámica. Va aquí y no arriba porque Snat no
+# sintetiza entrada en producción; las features de dev no llegan al binario.
+windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
 tempfile.workspace = true
 
 [lints]

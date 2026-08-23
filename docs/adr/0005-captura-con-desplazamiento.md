@@ -87,8 +87,10 @@ procesan la entrada por su propia vía: probado contra Brave, no se mueve.
 
 Es lo contrario de lo que preveía el plan, que daba por hecho que los
 navegadores serían el caso fácil. La mitigación que el propio plan apuntaba
-sigue siendo la buena: **la variante manual de HU-05**, donde el usuario
-desplaza y Snat solo cose. Usa exactamente este mismo motor.
+resultó ser la buena: **la variante manual de HU-05**, donde el usuario
+desplaza y Snat solo cose. Usa exactamente este mismo motor y ya está hecha;
+verificada cosiendo 2675 px de una ventana de Brave, la misma que aquí no se
+mueve.
 
 Cuando la ventana no responde, la captura se detiene en el primer fotograma que
 no aporta nada y devuelve lo visible, que es el peor caso aceptable.

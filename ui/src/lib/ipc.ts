@@ -18,6 +18,7 @@ import {
   type FinishedRecording,
   type LibraryQuery,
   type MonitorInfo,
+  type PanoramaStatus,
   type Rect,
   type RecordingStatus,
   type TagCount,
@@ -165,6 +166,33 @@ export async function exportEdited(
   } catch (error) {
     throw toAppError(error)
   }
+}
+
+// --- Captura panorámica manual (HU-05) ---
+
+/** Abre una sesión panorámica sobre una ventana; desplaza el usuario. */
+export function startPanorama(windowId: number): Promise<PanoramaStatus> {
+  return call<PanoramaStatus>('start_panorama', { windowId })
+}
+
+/** Pide un fotograma más; los que no aportan nada se descartan solos. */
+export function panoramaStep(): Promise<PanoramaStatus> {
+  return call<PanoramaStatus>('panorama_step')
+}
+
+/** Descarta el último fotograma guardado. */
+export function panoramaUndo(): Promise<PanoramaStatus> {
+  return call<PanoramaStatus>('panorama_undo')
+}
+
+/** Cierra la panorámica y entrega la imagen unida. */
+export function finishPanorama(): Promise<CaptureOutcome> {
+  return call<CaptureOutcome>('finish_panorama')
+}
+
+/** Abandona la panorámica sin producir nada. */
+export function cancelPanorama(): Promise<void> {
+  return call<void>('cancel_panorama')
 }
 
 // --- Grabación de vídeo (HU-08) ---

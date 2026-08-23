@@ -89,6 +89,16 @@ pub enum AppError {
         reason: String,
     },
 
+    /// Se pidió algo que no encaja con el momento en que se pidió.
+    ///
+    /// Por ejemplo, seguir una panorámica que no se abrió. Suele ser un fallo de
+    /// la interfaz y no del usuario, pero conviene que no pase inadvertido.
+    #[error("no se puede {action} ahora mismo")]
+    WrongState {
+        /// Lo que se intentó hacer.
+        action: &'static str,
+    },
+
     /// La función existe en el plan pero todavía no está implementada.
     #[error("{feature}")]
     NotImplemented {
@@ -117,6 +127,7 @@ impl AppError {
             Self::Ocr(_) => "ocr",
             Self::Record(_) => "record",
             Self::NoRecording => "no-recording",
+            Self::WrongState { .. } => "wrong-state",
             Self::NotImplemented { .. } => "unsupported",
         }
     }

@@ -116,9 +116,12 @@ HISTORIAS: list[Historia] = [
         "respaldo para las aplicaciones que no responden a HU-04.",
         "Captura a petición o por temporizador; une con el mismo motor que "
         "HU-04; permite descartar el último fotograma.",
-        "Pendiente", "—", "",
-        "", "", "", "",
-        "El motor de cosido ya está hecho y probado; falta la interacción.",
+        "Completada", "Sí",
+        "Pruebas del motor de cosido + panorámica real de una ventana de "
+        "Chromium (1091 × 2675 px cosidos sin repetir ni perder filas)",
+        "2026-08-22", "2026-08-22", "2026-08-22", "",
+        "Resuelve el límite de HU-04: aquí desplaza el usuario, así que "
+        "funciona también en Chromium.",
     ),
     Historia(
         "HU-06", "1 · Captura", "Temporizador",

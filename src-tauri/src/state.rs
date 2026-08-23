@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use snat_capture::{CursorImage, Screenshot, WindowInfo};
+use snat_capture::{CursorImage, Panorama, Screenshot, WindowInfo};
 use snat_core::Config;
 use snat_library::Library;
 use snat_record::Recording;
@@ -35,6 +35,11 @@ pub struct AppState {
     /// Es atómica y no un `Mutex` porque la escribe el hilo de la interfaz (al
     /// pulsar Esc) mientras la lee el bucle de la cuenta atrás.
     countdown_cancelled: AtomicBool,
+    /// Sesión de captura panorámica en curso (HU-05), si la hay.
+    ///
+    /// Como la grabación, solo puede haber una: dos series de fotogramas a la
+    /// vez producirían dos imágenes mezcladas sin que el usuario sepa cuál para.
+    panorama: Mutex<Option<Panorama>>,
     /// Grabación de vídeo en curso (HU-08), si la hay.
     ///
     /// Solo puede haber una: dos sesiones de captura simultáneas se pelearían
@@ -69,9 +74,31 @@ impl AppState {
             config: Mutex::new(config),
             pending: Mutex::new(None),
             countdown_cancelled: AtomicBool::new(false),
+            panorama: Mutex::new(None),
             recording: Mutex::new(None),
             library: Mutex::new(None),
         }
+    }
+
+    /// Guarda la sesión panorámica recién abierta, si no había otra.
+    pub fn set_panorama(&self, session: Panorama) -> bool {
+        let mut slot = self.panorama.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.is_some() {
+            return false;
+        }
+        *slot = Some(session);
+        true
+    }
+
+    /// Retira la sesión panorámica para poder cerrarla.
+    pub fn take_panorama(&self) -> Option<Panorama> {
+        self.panorama.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+
+    /// Opera sobre la sesión panorámica en curso, si la hay.
+    pub fn with_panorama<T>(&self, operation: impl FnOnce(&mut Panorama) -> T) -> Option<T> {
+        let mut slot = self.panorama.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.as_mut().map(operation)
     }
 
     /// Guarda la grabación recién arrancada.
@@ -231,6 +258,14 @@ mod tests {
 
         assert!(state.has_library());
         assert_eq!(state.with_library(|library| library.count().unwrap()), Some(0));
+    }
+
+    #[test]
+    fn there_is_no_panorama_at_rest() {
+        let state = AppState::with_config(Config::with_defaults());
+
+        assert!(state.take_panorama().is_none());
+        assert!(state.with_panorama(|_| ()).is_none());
     }
 
     #[test]

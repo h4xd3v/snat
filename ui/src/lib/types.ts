@@ -96,6 +96,15 @@ export interface Config {
   runAtStartup: boolean
 }
 
+/** Panorámica manual en curso. Refleja `commands::PanoramaStatus`. */
+export interface PanoramaStatus {
+  frames: number
+  /** `true` cuando ya se sabe qué parte de la ventana se desplaza. */
+  tracking: boolean
+  /** Qué pasó con el último fotograma pedido. */
+  last: 'added' | 'unchanged' | 'jumped'
+}
+
 /** Calidad de la grabación. Refleja `snat_core::Quality`. */
 export type VideoQuality = 'high' | 'balanced' | 'small'
 

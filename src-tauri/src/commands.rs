@@ -526,6 +526,128 @@ fn pdf_stem(config: &Config, pages: usize) -> String {
     format!("{}_{pages}p", stem.unwrap_or(&named))
 }
 
+// --- Captura panorámica manual (HU-05) ---
+
+/// Lo que la interfaz necesita saber de la panorámica en curso.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PanoramaStatus {
+    /// Fotogramas guardados hasta ahora.
+    pub frames: usize,
+    /// `true` en cuanto se ha detectado qué parte de la ventana se desplaza.
+    pub tracking: bool,
+    /// Qué pasó con el último fotograma pedido: `added`, `unchanged` o `jumped`.
+    pub last: &'static str,
+}
+
+/// Abre una sesión de captura panorámica sobre una ventana (HU-05).
+///
+/// A diferencia de HU-04, aquí desplaza el usuario. Por eso funciona también en
+/// las aplicaciones que ignoran la rueda sintética, como los navegadores
+/// basados en Chromium.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Capture`] si la ventana no existe, y
+/// [`AppError::WrongState`] si ya había una sesión abierta.
+#[tauri::command]
+pub async fn start_panorama(window_id: u32, app: AppHandle) -> Result<PanoramaStatus> {
+    let session =
+        tauri::async_runtime::spawn_blocking(move || snat_capture::Panorama::start(window_id))
+            .await
+            .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let status = PanoramaStatus { frames: session.frames(), tracking: false, last: "unchanged" };
+
+    if !app.state::<AppState>().set_panorama(session) {
+        return Err(AppError::WrongState { action: "abrir otra panorámica" });
+    }
+
+    Ok(status)
+}
+
+/// Pide un fotograma más a la panorámica en curso (HU-05).
+///
+/// Se puede llamar con toda la frecuencia que se quiera: los fotogramas que no
+/// aportan nada se descartan solos.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::WrongState`] si no hay ninguna sesión abierta.
+#[tauri::command]
+pub fn panorama_step(app: AppHandle) -> Result<PanoramaStatus> {
+    app.state::<AppState>()
+        .with_panorama(|session| {
+            let step = session.capture()?;
+
+            Ok::<_, AppError>(PanoramaStatus {
+                frames: session.frames(),
+                tracking: session.viewport().is_some(),
+                last: match step {
+                    snat_capture::PanoramaStep::Added(_) => "added",
+                    snat_capture::PanoramaStep::Unchanged => "unchanged",
+                    snat_capture::PanoramaStep::Jumped => "jumped",
+                },
+            })
+        })
+        .ok_or(AppError::WrongState { action: "seguir una panorámica" })?
+}
+
+/// Descarta el último fotograma de la panorámica (HU-05).
+///
+/// # Errors
+///
+/// Igual que [`panorama_step`].
+#[tauri::command]
+pub fn panorama_undo(app: AppHandle) -> Result<PanoramaStatus> {
+    app.state::<AppState>()
+        .with_panorama(|session| {
+            session.discard_last();
+
+            PanoramaStatus {
+                frames: session.frames(),
+                tracking: session.viewport().is_some(),
+                last: "unchanged",
+            }
+        })
+        .ok_or(AppError::WrongState { action: "deshacer en una panorámica" })
+}
+
+/// Cierra la panorámica y entrega la imagen unida (HU-05).
+///
+/// # Errors
+///
+/// Devuelve [`AppError::WrongState`] sin sesión abierta y un error de captura si
+/// los fotogramas no se pueden unir.
+#[tauri::command]
+pub async fn finish_panorama(app: AppHandle) -> Result<CaptureOutcome> {
+    let session = app
+        .state::<AppState>()
+        .take_panorama()
+        .ok_or(AppError::WrongState { action: "terminar una panorámica" })?;
+
+    let config = app.state::<AppState>().config();
+    let delivery = Delivery::from_config(&config);
+    let indexer = app.clone();
+
+    // Coser decenas de fotogramas de pantalla completa cuesta segundos.
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let page = session.finish()?;
+        flow::deliver_and_index(&indexer, &page, &config, delivery)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    Ok(outcome)
+}
+
+/// Abandona la panorámica sin producir nada.
+#[tauri::command]
+pub fn cancel_panorama(app: AppHandle) {
+    app.state::<AppState>().take_panorama();
+}
+
 // --- Grabación de vídeo (HU-08) ---
 
 /// Lo que la interfaz necesita saber de la grabación en curso.

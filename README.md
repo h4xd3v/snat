@@ -10,7 +10,8 @@ Herramienta de captura y grabación de pantalla para Windows, escrita en Rust.
 > texto, con deshacer y rehacer (HU-15). Y la biblioteca indexa cada captura que
 > se guarda, con galería, búsqueda, etiquetas, favoritos y reconocimiento de
 > texto (HU-23, HU-25, HU-26). Y ya graba la pantalla a MP4, con pausa y
-> reanudación (HU-08), y captura páginas enteras recorriéndolas (HU-04). Exporta
+> reanudación (HU-08), y captura páginas enteras recorriéndolas sola (HU-04) o
+> mientras desplazas tú (HU-05). Exporta
 > a PNG, JPEG, BMP, WebP y PDF de varias páginas (HU-29), y sabe tapar lo que no
 > debe salir (HU-17), recortar la captura (HU-18) y numerar pasos (HU-16). Todo
 > lo demás está en [`plan_snat.md`](plan_snat.md), y el avance historia a
@@ -158,11 +159,26 @@ herramientas.
 Funciona con el Explorador y con las aplicaciones de desplazamiento clásico.
 **No funciona con los navegadores basados en Chromium**, que componen todo en
 una sola ventana y no atienden la rueda sintética; ahí se obtiene solo lo
-visible. El motor de cosido, que es la parte difícil, ya está listo para la
-variante manual de HU-05, donde desplazas tú y Snat solo une.
+visible. Para esos casos está «Panorámica…».
 
 Los detalles y los tres afinados que hicieron falta están en
 [`docs/adr/0005`](docs/adr/0005-captura-con-desplazamiento.md).
+
+## Panorámica
+
+«Panorámica…» es la misma idea al revés: **desplazas tú** y Snat va tomando
+fotogramas y uniéndolos con el mismo motor. Al no depender de que la aplicación
+atienda ningún mensaje, funciona en cualquier sitio donde puedas desplazar,
+Chromium incluido.
+
+Se elige la ventana, se pulsa «Empezar» y se desplaza al ritmo de siempre. Snat
+pide un fotograma cada medio segundo y descarta solo los que no aportan nada, así
+que no hay que acertar con el momento. Si un tirón se pasa de largo, «Quitar el
+último» deshace ese fotograma sin perder el resto. «Terminar» cose y devuelve la
+página entera.
+
+Si nunca llega a detectarse desplazamiento, devuelve la ventana tal cual: es más
+honesto que inventarse un recorte.
 
 ## Guías paso a paso
 

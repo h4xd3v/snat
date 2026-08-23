@@ -9,6 +9,7 @@
   import Editor from './lib/editor/Editor.svelte'
   import Library from './lib/Library.svelte'
   import MonitorMap from './lib/MonitorMap.svelte'
+  import Panorama from './lib/Panorama.svelte'
   import Presets from './lib/Presets.svelte'
   import Recorder from './lib/Recorder.svelte'
   import ScrollingCapture from './lib/ScrollingCapture.svelte'
@@ -234,6 +235,14 @@
         {/if}
 
         <ScrollingCapture
+          oncapture={(result) => {
+            outcome = result
+            editing = config?.output.openEditor ?? false
+          }}
+          onerror={(failure) => (error = failure)}
+        />
+
+        <Panorama
           oncapture={(result) => {
             outcome = result
             editing = config?.output.openEditor ?? false
