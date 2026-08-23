@@ -146,6 +146,16 @@ export interface Doc {
   /** Anotaciones en orden, de la más al fondo a la más al frente. */
   annotations: Annotation[]
   /**
+   * Imagen que se pinta debajo, o `null` para la captura tal como llegó.
+   *
+   * Solo cambia al quitar un objeto (HU-20), que es la única operación que no
+   * se puede representar con una anotación: hay que recalcular píxeles. Al
+   * vivir en el documento, deshacer devuelve la imagen anterior sin código
+   * aparte, y el archivo original nunca se toca —cada paso deja una copia
+   * nueva—.
+   */
+  base: string | null
+  /**
    * Región de la captura original que se está mostrando, o `null` si se ve
    * entera.
    *
@@ -158,7 +168,15 @@ export interface Doc {
 
 /** Documento sin anotaciones y sin recortar. */
 export function emptyDoc(): Doc {
-  return { annotations: [], crop: null }
+  return { annotations: [], crop: null, base: null }
+}
+
+/** Qué se hace con la zona que el usuario arrastra sobre la imagen. */
+export type RegionMode = 'crop' | 'heal'
+
+/** Ruta de la imagen que hay que pintar debajo. */
+export function baseOf(doc: Doc, original: string): string {
+  return doc.base ?? original
 }
 
 /** Estilo inicial: rojo de marca, trazo visible sobre capturas de interfaz. */
@@ -608,6 +626,7 @@ export function cropDoc(doc: Doc, box: Box): Doc {
   )
 
   return {
+    ...doc,
     annotations: moved,
     crop: {
       x: origin.x + box.x,

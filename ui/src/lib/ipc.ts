@@ -213,6 +213,19 @@ export function simplifyCapture(
   return call<Sketch>('simplify_capture', { path, region, detail })
 }
 
+// --- Quitar objetos (HU-20) ---
+
+/**
+ * Quita lo que hay en una zona rellenándola con lo que la rodea.
+ *
+ * `region` va en coordenadas de la captura original. Devuelve la ruta de una
+ * imagen nueva: la anterior no se toca, y por eso deshacer basta con volver a
+ * apuntar a ella.
+ */
+export function healCapture(path: string, region: Rect): Promise<string> {
+  return call<string>('heal_capture', { path, region })
+}
+
 // --- Grabación de vídeo (HU-08) ---
 
 /** Arranca una grabación. La primera vez descarga FFmpeg, así que puede tardar. */

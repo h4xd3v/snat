@@ -28,6 +28,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod cursor;
 pub mod error;
+pub mod heal;
 pub mod monitor;
 pub mod panorama;
 pub mod pdf;
@@ -43,6 +44,7 @@ pub use capture::{
 pub use clipboard::copy_image;
 pub use cursor::{CursorImage, capture_cursor};
 pub use error::{CaptureError, Result};
+pub use heal::heal;
 pub use monitor::{MonitorInfo, list_monitors, primary_monitor, virtual_desktop_bounds};
 pub use panorama::{Panorama, Step as PanoramaStep};
 pub use pdf::{encode as encode_pdf, write as write_pdf};

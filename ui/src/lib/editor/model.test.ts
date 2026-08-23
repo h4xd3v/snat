@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   add,
   applyTransform,
+  baseOf,
   boxFrom,
   canRedo,
   canUndo,
@@ -674,7 +675,7 @@ describe('simplificar (HU-19)', () => {
     // Cambiar el nivel y repetir es el uso normal; si se apilara, la pasada
     // nueva quedaría debajo y el usuario no vería ningún cambio.
     const primero = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
-    const conEsquema = { annotations: primero, crop: null }
+    const conEsquema = { annotations: primero, crop: null, base: null }
     const segundo = sketchAnnotations(sketch, { width: 80, height: 60 }, 10)
 
     const despues = replaceSketch(
@@ -688,7 +689,7 @@ describe('simplificar (HU-19)', () => {
 
   it('el esquema nuevo se queda debajo de lo que dibujó el usuario', () => {
     const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
-    const doc = { annotations: [flecha], crop: null }
+    const doc = { annotations: [flecha], crop: null, base: null }
     const blocks = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
 
     const despues = replaceSketch(doc, [], blocks)
@@ -696,12 +697,42 @@ describe('simplificar (HU-19)', () => {
     expect(despues.annotations.at(-1)?.id).toBe('99')
   })
 
+  it('el esquema no toca la imagen de fondo', () => {
+    // Simplificar dibuja encima; quitar un objeto (HU-20) es lo único que
+    // cambia los píxeles de debajo.
+    const doc = { annotations: [], crop: null, base: 'retocada.png' }
+    const blocks = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
+
+    expect(replaceSketch(doc, [], blocks).base).toBe('retocada.png')
+  })
+
   it('quitar un esquema que ya no está no toca el documento', () => {
     // Pasa al simplificar después de deshacer: los identificadores recordados
     // apuntan a anotaciones que ya no existen.
     const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
-    const doc = { annotations: [flecha], crop: null }
+    const doc = { annotations: [flecha], crop: null, base: null }
 
     expect(replaceSketch(doc, ['1', '2', '3'], []).annotations).toEqual([flecha])
+  })
+})
+
+describe('quitar objetos (HU-20)', () => {
+  it('sin retoques se dibuja la captura original', () => {
+    expect(baseOf(emptyDoc(), 'original.png')).toBe('original.png')
+  })
+
+  it('con un retoque se dibuja la imagen retocada', () => {
+    // Es lo que hace que deshacer devuelva la imagen anterior sin código
+    // aparte: el documento del historial ya dice cuál era.
+    const doc = { ...emptyDoc(), base: 'retocada.png' }
+
+    expect(baseOf(doc, 'original.png')).toBe('retocada.png')
+  })
+
+  it('recortar después de retocar conserva el retoque', () => {
+    // Sin esto, recortar devolvería el objeto que el usuario acababa de quitar.
+    const doc = { ...emptyDoc(), base: 'retocada.png' }
+
+    expect(cropDoc(doc, { x: 5, y: 5, width: 20, height: 20 }).base).toBe('retocada.png')
   })
 })

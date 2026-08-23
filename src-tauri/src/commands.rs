@@ -871,6 +871,43 @@ pub async fn simplify_capture(
     Ok(sketch)
 }
 
+// --- Quitar objetos (HU-20) ---
+
+/// Quita lo que hay en una zona rellenándola con lo que la rodea (HU-20).
+///
+/// `region` va en coordenadas de la **captura original**, no del recorte: el
+/// editor suma el origen antes de llamar.
+///
+/// Devuelve la ruta de una vista previa nueva en vez de modificar la existente.
+/// Así deshacer no necesita nada especial —el documento vuelve a apuntar a la
+/// imagen anterior, que sigue en su sitio— y la captura original no se toca
+/// nunca, igual que con las anotaciones.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Capture`] si la imagen no se puede leer o la zona queda
+/// fuera de ella, y [`AppError::Preview`] si la copia no se puede escribir.
+#[tauri::command]
+pub async fn heal_capture(path: PathBuf, region: Rect) -> Result<PathBuf> {
+    // Rellenar dos millones de píxeles cuesta décimas de segundo; en el hilo de
+    // la interfaz se notaría como un tirón.
+    let healed = tauri::async_runtime::spawn_blocking(move || {
+        let shot = snat_capture::Screenshot::from_file(&path, snat_capture::CaptureSource::Region)?;
+        let image = snat_capture::heal(shot.image(), region)?;
+
+        let bounds = Rect::new(0, 0, image.width(), image.height());
+        let patched =
+            snat_capture::Screenshot::new(image, bounds, snat_capture::CaptureSource::Region);
+
+        crate::preview::write(&patched)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    tracing::info!(?region, "objeto quitado de una captura");
+    Ok(healed)
+}
+
 /// Un color en la notación que entiende el lienzo.
 fn css([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")

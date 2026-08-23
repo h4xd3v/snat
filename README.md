@@ -244,6 +244,21 @@ por qué el fondo se busca **dentro de cada ventana** y no una sola vez para tod
 la pantalla están en
 [`docs/adr/0006`](docs/adr/0006-simplificar.md).
 
+## Quitar algo de la captura
+
+**Quitar objeto…** (tecla `Q`) borra lo que estorba —un aviso que saltó, un
+nombre, un icono— rellenando la zona con lo que la rodea. Se arrastra un
+rectángulo sobre lo que sobra y se pulsa «Quitar»; el velo va **por dentro**,
+porque aquí lo que hay que ver es lo que se va.
+
+Sobre fondos lisos no queda costura, y sobre los degradados de las superficies
+de Windows continúa el degradado en vez de estampar un tono plano. Sobre una
+fotografía o un patrón queda un manchón suave: no inventa textura.
+
+No toca el archivo original. Cada retoque deja una copia nueva, así que deshacer
+devuelve la imagen anterior igual que deshace una flecha. El porqué está en
+[`docs/adr/0007`](docs/adr/0007-quitar-objetos.md).
+
 ## Formatos de salida
 
 Las capturas se guardan en PNG, JPEG, BMP o **WebP**. El WebP de Snat es

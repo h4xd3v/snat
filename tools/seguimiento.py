@@ -273,8 +273,13 @@ HISTORIAS: list[Historia] = [
         "Quitar un elemento de la captura rellenando con el fondo dominante o "
         "clonando de al lado.",
         "El relleno no deja bordes evidentes en fondos planos.",
-        "Pendiente", "—", "", "", "", "", "",
-        "El plan deja el modelo ONNX opcional para v1.1.",
+        "Completada", "Sí",
+        "10 pruebas del relleno (fondo plano exacto, degradado continuado, "
+        "bordes de la imagen, sin veteado) + 3 del modelo del editor + "
+        "verificación en la aplicación: quitar y deshacer sobre una captura real",
+        "2026-08-22", "2026-08-22", "2026-08-22", "",
+        "Rellena por difusión desde los cuatro bordes, no por color dominante; "
+        "ver ADR 0007. El modelo ONNX sigue siendo opcional para v1.1.",
     ),
     Historia(
         "HU-21", "2 · Editor", "Combinar capturas",

@@ -12,7 +12,13 @@
    */
   import Konva from 'konva'
 
-  import { assetUrl, exportEdited, simplifyCapture, type ExportTargets } from '../ipc'
+  import {
+    assetUrl,
+    exportEdited,
+    healCapture,
+    simplifyCapture,
+    type ExportTargets,
+  } from '../ipc'
   import {
     toAppError,
     type AppError,
@@ -51,10 +57,16 @@
   let scale = $state(1)
   /** Texto en curso de escritura, con su ancla en píxeles de la imagen. */
   let typing = $state<{ at: model.Point; value: string } | null>(null)
-  /** `true` mientras se elige la zona a conservar (HU-18). */
-  let cropping = $state(false)
+  /**
+   * Qué se está haciendo con la zona que el usuario arrastra, si es que hay algo.
+   *
+   * Recortar (HU-18) y quitar un objeto (HU-20) piden lo mismo —arrastra un
+   * rectángulo sobre la imagen— y se diferencian solo en qué pasa después, así
+   * que comparten modo en vez de duplicar el arrastre.
+   */
+  let regionMode = $state<model.RegionMode | null>(null)
   /** Zona elegida, en coordenadas de lo que se ve ahora. */
-  let cropDraft = $state<model.Box | null>(null)
+  let regionDraft = $state<model.Box | null>(null)
 
   let host = $state<HTMLDivElement | null>(null)
   let typingField = $state<HTMLInputElement | null>(null)
@@ -84,6 +96,8 @@
   const canUndo = $derived(model.canUndo(history))
   const canRedo = $derived(model.canRedo(history))
   const empty = $derived(doc.annotations.length === 0)
+  /** `true` mientras se está eligiendo una zona, sea para lo que sea. */
+  const picking = $derived(regionMode !== null)
 
   /** Registra un documento nuevo en el historial. */
   function commit(next: model.Doc) {
@@ -102,6 +116,8 @@
     // protocolo devuelve la cabecera CORS correspondiente, así que pedir la
     // imagen en modo anónimo basta. Hay que fijarlo antes de asignar `src`.
     image.crossOrigin = 'anonymous'
+    // Qué imagen es, para no recargarla cuando el documento ya apunta a ella.
+    image.dataset.path = outcome.previewPath
     image.src = assetUrl(outcome.previewPath)
 
     let observer: ResizeObserver | null = null
@@ -161,6 +177,36 @@
     }
   })
 
+  /**
+   * Cambia la imagen de fondo cuando el documento apunta a otra (HU-20).
+   *
+   * No reconstruye el escenario: solo sustituye los píxeles del fondo. Así
+   * deshacer un «quitar objeto» devuelve la imagen anterior sin perder la
+   * selección, el zoom ni nada de lo que hubiera encima.
+   */
+  $effect(() => {
+    const wanted = model.baseOf(doc, outcome.previewPath)
+    if (backdropNode === null || picture === null || picture.dataset.path === wanted) return
+
+    const image = new Image()
+    image.crossOrigin = 'anonymous'
+    image.dataset.path = wanted
+    image.onload = () => {
+      if (backdropNode === null) return
+      picture = image
+      backdropNode.image(image)
+      render()
+    }
+    image.onerror = () => {
+      onerror({
+        kind: 'preview',
+        message: 'no se pudo cargar la imagen retocada',
+        causes: [wanted],
+      })
+    }
+    image.src = assetUrl(wanted)
+  })
+
   /** Ajusta el escenario al espacio disponible sin ampliar más allá del tamaño real. */
   function fit() {
     if (stage === null || picture === null || host === null) return
@@ -186,9 +232,9 @@
 
   function attachStageHandlers(target: Konva.Stage) {
     target.on('mousedown touchstart', (event) => {
-      if (cropping) {
+      if (picking) {
         drawingFrom = target.getRelativePointerPosition()
-        cropDraft = null
+        regionDraft = null
         return
       }
 
@@ -218,10 +264,10 @@
     })
 
     target.on('mousemove touchmove', () => {
-      if (cropping) {
+      if (picking) {
         const point = target.getRelativePointerPosition()
         if (drawingFrom !== null && point !== null) {
-          cropDraft = model.boxFrom(drawingFrom, point)
+          regionDraft = model.boxFrom(drawingFrom, point)
         }
         return
       }
@@ -243,11 +289,11 @@
     })
 
     target.on('mouseup touchend', () => {
-      if (cropping) {
+      if (picking) {
         drawingFrom = null
         // Un recorte de unos pocos píxeles casi siempre es un clic sin querer.
-        if (cropDraft !== null && (cropDraft.width < 8 || cropDraft.height < 8)) {
-          cropDraft = null
+        if (regionDraft !== null && (regionDraft.width < 8 || regionDraft.height < 8)) {
+          regionDraft = null
         }
         return
       }
@@ -301,8 +347,8 @@
     void doc
     void selectedId
     void tool
-    void cropping
-    void cropDraft
+    void picking
+    void regionDraft
     render()
   })
 
@@ -353,7 +399,7 @@
       shapeLayer.add(node)
     }
 
-    drawCropOverlay()
+    drawRegionOverlay()
 
     const node = selectedId === null ? undefined : shapeLayer.findOne(`#${CSS.escape(selectedId)}`)
     if (node !== undefined && selected !== null && isResizable(selected)) {
@@ -367,23 +413,27 @@
   }
 
   /**
-   * Dibuja el velo y el marco de la zona a conservar (HU-18).
+   * Dibuja el velo y el marco de la zona elegida.
    *
-   * El velo va por fuera y no por dentro: lo que hay que ver con claridad es lo
-   * que se queda, no lo que se va.
+   * De qué lado va el velo depende de para qué se elige, y no es un detalle
+   * estético: al recortar (HU-18) lo que hay que ver con claridad es lo que se
+   * queda, así que el velo va por fuera; al quitar un objeto (HU-20) lo que
+   * hay que ver es lo que se va, así que va por dentro.
    */
-  function drawCropOverlay() {
+  function drawRegionOverlay() {
     if (uiLayer === null || picture === null) return
 
     uiLayer.findOne('#crop-veil')?.destroy()
     uiLayer.findOne('#crop-frame')?.destroy()
-    if (!cropping) return
+    if (!picking) return
+
+    const inverted = regionMode === 'heal'
 
     const visible = model.visibleSize(doc, {
       width: picture.naturalWidth,
       height: picture.naturalHeight,
     })
-    const box = cropDraft
+    const box = regionDraft
 
     const veil = new Konva.Shape({
       id: 'crop-veil',
@@ -391,15 +441,20 @@
       fill: 'rgba(13, 27, 42, 0.62)',
       sceneFunc: (context, shape) => {
         context.beginPath()
-        context.rect(0, 0, visible.width, visible.height)
-        if (box !== null) {
-          // Un segundo camino en sentido inverso deja el interior sin pintar,
-          // por la regla de par e impar: ese hueco es justo lo que se conserva.
-          context.moveTo(box.x, box.y)
-          context.lineTo(box.x, box.y + box.height)
-          context.lineTo(box.x + box.width, box.y + box.height)
-          context.lineTo(box.x + box.width, box.y)
-          context.closePath()
+        if (inverted) {
+          // Solo la zona elegida: es lo que va a desaparecer.
+          if (box !== null) context.rect(box.x, box.y, box.width, box.height)
+        } else {
+          context.rect(0, 0, visible.width, visible.height)
+          if (box !== null) {
+            // Un segundo camino en sentido inverso deja el interior sin pintar,
+            // por la regla de par e impar: ese hueco es lo que se conserva.
+            context.moveTo(box.x, box.y)
+            context.lineTo(box.x, box.y + box.height)
+            context.lineTo(box.x + box.width, box.y + box.height)
+            context.lineTo(box.x + box.width, box.y)
+            context.closePath()
+          }
         }
         context.fillStrokeShape(shape)
       },
@@ -453,20 +508,63 @@
 
   // --- Acciones de la barra ---
 
-  /** Confirma el recorte elegido (HU-18). */
-  function applyCrop() {
-    const box = cropDraft
-    cropDraft = null
-    cropping = false
+  /** Confirma lo que se estaba eligiendo: recortar (HU-18) o quitar (HU-20). */
+  function applyRegion() {
+    const box = regionDraft
+    const mode = regionMode
+    cancelRegion()
     if (box === null) return
 
     selectedId = null
-    commit(model.cropDoc(doc, box))
+    if (mode === 'crop') commit(model.cropDoc(doc, box))
+    else void removeObject(box)
   }
 
-  function cancelCrop() {
-    cropDraft = null
-    cropping = false
+  function cancelRegion() {
+    regionDraft = null
+    regionMode = null
+  }
+
+  /** Entra en modo de elegir zona, para recortar o para quitar. */
+  function startRegion(mode: model.RegionMode) {
+    regionMode = mode
+    regionDraft = null
+    selectedId = null
+  }
+
+  /**
+   * Quita lo que hay en la zona rellenándola con lo que la rodea (HU-20).
+   *
+   * El relleno lo calcula Rust y devuelve una **imagen nueva**; el documento
+   * pasa a apuntar a ella. Deshacer no necesita nada especial: el documento
+   * anterior sigue apuntando a la imagen anterior, que no se ha tocado.
+   *
+   * La zona llega en coordenadas de lo que se ve, así que hay que sumarle el
+   * origen del recorte para hablar en coordenadas de la captura.
+   */
+  async function removeObject(box: model.Box) {
+    if (picture === null) return
+
+    busy = true
+    try {
+      const origin = model.sourceRegion(doc, {
+        width: picture.naturalWidth,
+        height: picture.naturalHeight,
+      })
+
+      const healed = await healCapture(model.baseOf(doc, outcome.previewPath), {
+        x: Math.round(box.x + origin.x),
+        y: Math.round(box.y + origin.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      })
+
+      commit({ ...doc, base: healed })
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      busy = false
+    }
   }
 
   /**
@@ -520,7 +618,7 @@
 
     // Exportar en mitad de un recorte sin confirmar sería ambiguo; se sale del
     // modo y se exporta lo que se ve.
-    cancelCrop()
+    cancelRegion()
 
     busy = true
     // Los tiradores de selección no forman parte de la imagen.
@@ -581,7 +679,7 @@
       return
     }
     if (event.key === 'Escape') {
-      if (cropping) cancelCrop()
+      if (picking) cancelRegion()
       else if (selectedId !== null) selectedId = null
       else onclose()
       return
@@ -591,12 +689,13 @@
     // cualquier editor gráfico; por eso se descartan las combinaciones antes.
     if (control || event.altKey) return
 
-    // Recortar no es una herramienta de dibujo, así que va aparte del mapa.
-    if (event.key.toLowerCase() === 'c') {
+    // Recortar y quitar no son herramientas de dibujo, así que van aparte del
+    // mapa: no crean una anotación, piden una zona y hacen algo con ella.
+    const REGIONS: Record<string, model.RegionMode> = { c: 'crop', q: 'heal' }
+    const region = REGIONS[event.key.toLowerCase()]
+    if (region !== undefined) {
       event.preventDefault()
-      cropping = true
-      cropDraft = null
-      selectedId = null
+      startRegion(region)
       return
     }
 
@@ -643,15 +742,11 @@
     onredo={() => (history = model.redo(history))}
     ondelete={removeSelected}
     onexport={exportTo}
-    {cropping}
-    canApplyCrop={cropDraft !== null}
-    oncrop={() => {
-      cropping = true
-      cropDraft = null
-      selectedId = null
-    }}
-    onapplycrop={applyCrop}
-    oncancelcrop={cancelCrop}
+    {regionMode}
+    canApplyRegion={regionDraft !== null}
+    onregion={startRegion}
+    onapplyregion={applyRegion}
+    oncancelregion={cancelRegion}
     {detail}
     ondetail={(next) => {
       detail = next
@@ -660,7 +755,7 @@
     {onclose}
   />
 
-  <div class="canvas" class:drawing={tool !== 'select' || cropping}>
+  <div class="canvas" class:drawing={tool !== 'select' || picking}>
     <div class="stage" bind:this={host}></div>
 
     {#if typing !== null}

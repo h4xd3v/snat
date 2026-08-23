@@ -2,7 +2,7 @@
   /** Barra del editor: herramienta, estilo, historial y salida. */
   import type { ExportTargets } from '../ipc'
   import type { SimplifyDetail } from '../types'
-  import type { Style, Tool } from './model'
+  import type { RegionMode, Style, Tool } from './model'
 
   interface Props {
     tool: Tool
@@ -13,19 +13,19 @@
     hasSelection: boolean
     /** `true` si no hay ninguna anotación todavía. */
     empty: boolean
-    /** `true` mientras se está eligiendo la zona a conservar (HU-18). */
-    cropping: boolean
+    /** Qué se está haciendo con la zona elegida, si es que hay algo. */
+    regionMode: RegionMode | null
     /** `true` si ya hay una zona elegida que se pueda aplicar. */
-    canApplyCrop: boolean
+    canApplyRegion: boolean
     ontool: (tool: Tool) => void
     onstyle: (style: Style) => void
     onundo: () => void
     onredo: () => void
     ondelete: () => void
     onexport: (targets: ExportTargets) => void
-    oncrop: () => void
-    onapplycrop: () => void
-    oncancelcrop: () => void
+    onregion: (mode: RegionMode) => void
+    onapplyregion: () => void
+    oncancelregion: () => void
     /** Nivel de detalle de la simplificación (HU-19). */
     detail: SimplifyDetail
     ondetail: (detail: SimplifyDetail) => void
@@ -48,11 +48,11 @@
     onredo,
     ondelete,
     onexport,
-    cropping,
-    canApplyCrop,
-    oncrop,
-    onapplycrop,
-    oncancelcrop,
+    regionMode,
+    canApplyRegion,
+    onregion,
+    onapplyregion,
+    oncancelregion,
     detail,
     ondetail,
     onsimplify,
@@ -126,17 +126,21 @@
 </script>
 
 <div class="toolbar">
-  {#if cropping}
-    <!-- En modo recorte la barra se reduce a lo único que se puede hacer: no
-         tiene sentido ofrecer una flecha mientras se elige qué conservar. -->
-    <div class="group" role="group" aria-label="Recorte">
-      <span class="prompt">Arrastra sobre la imagen la zona que quieres conservar.</span>
+  {#if regionMode !== null}
+    <!-- Eligiendo una zona la barra se reduce a lo único que se puede hacer: no
+         tiene sentido ofrecer una flecha mientras se arrastra un rectángulo. -->
+    <div class="group" role="group" aria-label="Zona">
+      <span class="prompt">
+        {regionMode === 'crop'
+          ? 'Arrastra sobre la imagen la zona que quieres conservar.'
+          : 'Arrastra sobre lo que quieres quitar; se rellenará con lo que lo rodea.'}
+      </span>
     </div>
 
-    <div class="group end" role="group" aria-label="Confirmar recorte">
-      <button type="button" class="ghost" onclick={oncancelcrop}>Cancelar (Esc)</button>
-      <button type="button" class="primary" disabled={!canApplyCrop} onclick={onapplycrop}>
-        Recortar
+    <div class="group end" role="group" aria-label="Confirmar">
+      <button type="button" class="ghost" onclick={oncancelregion}>Cancelar (Esc)</button>
+      <button type="button" class="primary" disabled={!canApplyRegion} onclick={onapplyregion}>
+        {regionMode === 'crop' ? 'Recortar' : 'Quitar'}
       </button>
     </div>
   {:else}
@@ -235,9 +239,18 @@
       type="button"
       class="ghost"
       title="Quedarse solo con una parte de la captura (C)"
-      onclick={oncrop}
+      onclick={() => onregion('crop')}
     >
       Recortar…
+    </button>
+    <button
+      type="button"
+      class="ghost"
+      disabled={busy}
+      title="Quitar algo de la captura rellenando con lo que lo rodea (Q)"
+      onclick={() => onregion('heal')}
+    >
+      Quitar objeto…
     </button>
     <button
       type="button"
