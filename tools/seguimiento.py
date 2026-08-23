@@ -117,9 +117,10 @@ HISTORIAS: list[Historia] = [
         "Captura a petición o por temporizador; une con el mismo motor que "
         "HU-04; permite descartar el último fotograma.",
         "Completada", "Sí",
-        "Pruebas del motor de cosido + panorámica real de una ventana de "
-        "Chromium (1091 × 2675 px cosidos sin repetir ni perder filas)",
-        "2026-08-22", "2026-08-22", "2026-08-22", "",
+        "Pruebas del motor de cosido y del veto de «quitar el último» + "
+        "panorámica real de una ventana de Chromium lanzada desde la interfaz "
+        "(1091 × 2969 px sin repetir ni perder filas)",
+        "2026-08-22", "2026-08-22", "2026-08-22", "48c4637",
         "Resuelve el límite de HU-04: aquí desplaza el usuario, así que "
         "funciona también en Chromium.",
     ),
