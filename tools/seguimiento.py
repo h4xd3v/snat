@@ -277,7 +277,7 @@ HISTORIAS: list[Historia] = [
         "10 pruebas del relleno (fondo plano exacto, degradado continuado, "
         "bordes de la imagen, sin veteado) + 3 del modelo del editor + "
         "verificación en la aplicación: quitar y deshacer sobre una captura real",
-        "2026-08-22", "2026-08-22", "2026-08-22", "",
+        "2026-08-22", "2026-08-22", "2026-08-22", "61706e4",
         "Rellena por difusión desde los cuatro bordes, no por color dominante; "
         "ver ADR 0007. El modelo ONNX sigue siendo opcional para v1.1.",
     ),
