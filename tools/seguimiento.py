@@ -194,7 +194,7 @@ HISTORIAS: list[Historia] = [
         "a extremo recortando grabaciones reales y comprobándolas con ffprobe + "
         "verificación en la aplicación (pedido 10-20 s → 10,07 s; quitado 5-10 s "
         "de 14,9 s → 9,97 s continuos)",
-        "2026-08-24", "2026-08-24", "2026-08-24", "",
+        "2026-08-24", "2026-08-24", "2026-08-24", "221035e",
         "Copia los flujos sin recodificar; para que el corte sea preciso, la "
         "grabación pasa a escribir un fotograma clave cada dos segundos. "
         "Ver ADR 0010.",
