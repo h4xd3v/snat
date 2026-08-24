@@ -296,7 +296,7 @@ HISTORIAS: list[Historia] = [
         "9 pruebas del margen, la sombra, el contorno rasgado y el resaltador + "
         "verificación en la aplicación midiendo el píxel exportado: borde de 8 px, "
         "sombra, esquinas y silueta rasgada, y el resaltador multiplicando",
-        "2026-08-24", "2026-08-24", "2026-08-24", "",
+        "2026-08-24", "2026-08-24", "2026-08-24", "9c377e5",
         "El acabado vive en el documento, así que se deshace como todo lo demás; "
         "el resaltador es una anotación más. Ver ADR 0009.",
     ),
