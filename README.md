@@ -282,6 +282,19 @@ El WebM no es «el MP4 pero más pequeño»: medido sobre veinte segundos de
 escritorio pesó 643 KB frente a 304 KB del MP4. Se ofrece por dónde se puede
 reproducir, no por tamaño.
 
+## Combinar capturas
+
+En la galería, cada captura tiene una casilla. Marca dos o más y aparece
+**Combinar (N)**: las junta en una sola imagen, en el orden en que las marcaste
+—el número de al lado te lo recuerda—.
+
+Las capturas casi nunca miden lo mismo, así que las más pequeñas se centran en su
+sitio en vez de quedar pegadas a un borde: es lo que hace que un antes y un
+después se lea como una comparación y no como dos capturas que cayeron ahí.
+
+El resultado **es una captura más**: se entrega según tus ajustes, entra en la
+biblioteca y se puede anotar. No es un archivo aparte que haya que ir a buscar.
+
 ## Acabado y resaltador
 
 La barra del editor tiene un grupo **Acabado** que se aplica a la imagen entera:

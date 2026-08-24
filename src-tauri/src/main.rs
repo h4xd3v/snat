@@ -86,6 +86,7 @@ fn main() {
             commands::export_webm,
             commands::share_destinations,
             commands::send_to,
+            commands::combine_captures,
             commands::cancel_overlay,
             commands::cancel_countdown,
             commands::run_capture,

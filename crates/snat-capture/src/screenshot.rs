@@ -36,6 +36,8 @@ pub enum CaptureSource {
     Edited,
     /// Varias capturas cosidas siguiendo el desplazamiento (HU-04, HU-05).
     Scrolling,
+    /// Varias capturas puestas juntas en un mismo lienzo (HU-21).
+    Combined,
 }
 
 impl CaptureSource {
@@ -49,6 +51,7 @@ impl CaptureSource {
             Self::Window { app, .. } => app,
             Self::Edited => "Edición",
             Self::Scrolling => "Página",
+            Self::Combined => "Combinada",
         }
     }
 }

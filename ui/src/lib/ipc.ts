@@ -214,6 +214,28 @@ export function simplifyCapture(
   return call<Sketch>('simplify_capture', { path, region, detail })
 }
 
+// --- Combinar capturas (HU-21) ---
+
+/** Cómo se colocan las capturas al combinarlas. Refleja `snat_capture::CollageOptions`. */
+export interface CollageOptions {
+  layout: 'row' | 'column' | { grid: { columns: number } }
+  align: 'start' | 'center' | 'end'
+  gap: number
+  padding: number
+  /** Color del hueco, en RGBA. */
+  background: [number, number, number, number]
+}
+
+/**
+ * Junta varias capturas en una sola imagen.
+ *
+ * El resultado entra como una captura más: se entrega, se indexa y se puede
+ * anotar. El orden es el de `ids`.
+ */
+export function combineCaptures(ids: number[], options: CollageOptions): Promise<CaptureOutcome> {
+  return call<CaptureOutcome>('combine_captures', { ids, options })
+}
+
 // --- Quitar objetos (HU-20) ---
 
 /**

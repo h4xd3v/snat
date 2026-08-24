@@ -515,6 +515,65 @@ pub async fn export_pdf(ids: Vec<i64>, app: AppHandle) -> Result<PathBuf> {
     .map_err(|err| AppError::Task { reason: err.to_string() })?
 }
 
+/// Combina varias capturas en una sola imagen (HU-21).
+///
+/// El resultado entra por el mismo camino que una captura recién hecha: se
+/// entrega según los ajustes, se indexa en la biblioteca y se puede anotar. Es
+/// una captura más, no un archivo aparte.
+///
+/// El orden es el que trae `ids`, que es el que el usuario ve en la galería.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Export`] sin capturas que combinar, [`AppError::Capture`]
+/// si alguna ya no se puede leer, y lo que falle la entrega.
+#[tauri::command]
+pub async fn combine_captures(
+    ids: Vec<i64>,
+    options: snat_capture::CollageOptions,
+    app: AppHandle,
+) -> Result<CaptureOutcome> {
+    if ids.len() < 2 {
+        return Err(AppError::Export {
+            reason: "hacen falta al menos dos capturas para combinarlas".to_owned(),
+        });
+    }
+
+    let mut sources = Vec::with_capacity(ids.len());
+    for id in ids {
+        sources.push(with_library(&app, |library| library.get(id))?);
+    }
+
+    let config = app.state::<AppState>().config();
+    let indexer = app.clone();
+
+    // Cargar varias capturas grandes y componerlas cuesta segundos.
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let mut images = Vec::with_capacity(sources.len());
+        for capture in &sources {
+            images.push(
+                snat_capture::Screenshot::from_file(
+                    &capture.path,
+                    snat_capture::CaptureSource::Region,
+                )?
+                .into_image(),
+            );
+        }
+
+        let combined = snat_capture::combine(&images, &options)?;
+        let bounds = Rect::new(0, 0, combined.width(), combined.height());
+        let shot =
+            snat_capture::Screenshot::new(combined, bounds, snat_capture::CaptureSource::Combined);
+
+        flow::deliver_and_index(&indexer, &shot, &config, Delivery::from_config(&config))
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    Ok(outcome)
+}
+
 /// Nombre del PDF, derivado de la plantilla de las capturas.
 ///
 /// Se le añade el número de páginas porque un PDF de una etiqueta entera no se

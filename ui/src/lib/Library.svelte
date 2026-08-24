@@ -10,6 +10,7 @@
   import {
     addTag,
     assetUrl,
+    combineCaptures,
     exportPdf,
     forgetCapture,
     listTags,
@@ -46,6 +47,20 @@
   /** Ruta del último PDF exportado, para poder abrirlo. */
   let lastPdf = $state<string | null>(null)
   let exporting = $state(false)
+  /**
+   * Capturas marcadas para combinar (HU-21).
+   *
+   * El PDF actúa sobre todo lo que se ve, porque un informe de una etiqueta
+   * entera tiene sentido. Combinar no: poner cincuenta capturas en fila daría
+   * una imagen de decenas de miles de píxeles que no sirve para nada. Aquí se
+   * eligen a mano, que además fija el orden.
+   */
+  let chosen = $state<number[]>([])
+  let combining = $state(false)
+
+  function toggleChosen(id: number) {
+    chosen = chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id]
+  }
 
   $effect(() => {
     void ocrAvailable()
@@ -157,6 +172,29 @@
       <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
     {/if}
 
+    {#if chosen.length >= 2}
+      <button
+        type="button"
+        class="chip"
+        disabled={combining}
+        title="Junta las capturas marcadas en una sola imagen, en el orden en que las marcaste"
+        onclick={async () => {
+          combining = true
+          try {
+            await combineCaptures(chosen, { layout: 'row', align: 'center', gap: 16, padding: 16, background: [255, 255, 255, 255] })
+            chosen = []
+            await reload()
+          } catch (failure) {
+            onerror(toAppError(failure))
+          } finally {
+            combining = false
+          }
+        }}
+      >
+        {combining ? 'Combinando…' : `Combinar (${chosen.length})`}
+      </button>
+    {/if}
+
     {#if captures.length > 0}
       <button
         type="button"
@@ -212,6 +250,16 @@
     <ul class="grid">
       {#each captures as capture (capture.id)}
         <li class="card" class:selected={openId === capture.id}>
+          <label class="pick" title="Marcar para combinar (HU-21)">
+            <input
+              type="checkbox"
+              checked={chosen.includes(capture.id)}
+              onchange={() => toggleChosen(capture.id)}
+            />
+            {#if chosen.includes(capture.id)}
+              <span class="order data">{chosen.indexOf(capture.id) + 1}</span>
+            {/if}
+          </label>
           <button
             type="button"
             class="shot"
@@ -426,6 +474,7 @@
   }
 
   .card {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -441,6 +490,24 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     overflow: hidden;
+  }
+
+  .pick {
+    position: absolute;
+    top: var(--space-1);
+    left: var(--space-1);
+    z-index: 1;
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    padding: 2px var(--space-1);
+    background: color-mix(in srgb, var(--surface-1) 85%, transparent);
+    border-radius: var(--radius);
+  }
+
+  .order {
+    color: var(--snat-red-text);
+    font-size: var(--text-xs);
   }
 
   .card.selected .shot {

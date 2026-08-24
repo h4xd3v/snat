@@ -285,7 +285,13 @@ HISTORIAS: list[Historia] = [
         "HU-21", "2 · Editor", "Combinar capturas",
         "Lienzo con varias imágenes, alineación y guías.",
         "Las imágenes se colocan y alinean; el resultado se exporta como una.",
-        "Pendiente", "—", "", "", "", "", "", "",
+        "Completada", "Sí",
+        "15 pruebas de la colocación (fila, columna, cuadrícula, alineación, "
+        "hueco y margen) + verificación en la aplicación combinando dos capturas "
+        "reales de distinto tamaño en una de 4330 × 1312 px",
+        "2026-08-24", "2026-08-24", "2026-08-24", "",
+        "La geometría va aparte del dibujo, así que se comprueba con números y "
+        "no con imágenes. El resultado entra como una captura más.",
     ),
     Historia(
         "HU-22", "2 · Editor", "Efectos de imagen",

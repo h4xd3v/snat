@@ -26,6 +26,7 @@
 
 pub mod capture;
 pub mod clipboard;
+pub mod collage;
 pub mod cursor;
 pub mod error;
 pub mod heal;
@@ -42,6 +43,7 @@ pub use capture::{
     capture_all_monitors, capture_monitor, capture_primary, capture_region, crop_to,
 };
 pub use clipboard::copy_image;
+pub use collage::{Align, CollageOptions, Layout, combine, place};
 pub use cursor::{CursorImage, capture_cursor};
 pub use error::{CaptureError, Result};
 pub use heal::heal;
