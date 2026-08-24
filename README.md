@@ -282,6 +282,25 @@ El WebM no es «el MP4 pero más pequeño»: medido sobre veinte segundos de
 escritorio pesó 643 KB frente a 304 KB del MP4. Se ofrece por dónde se puede
 reproducir, no por tamaño.
 
+## Acabado y resaltador
+
+La barra del editor tiene un grupo **Acabado** que se aplica a la imagen entera:
+**borde**, **sombra**, **esquinas redondeadas** y **rasgado**, que recorta el
+contorno como papel roto. Sirve para que una captura no aparezca pegada al fondo
+de la página donde acabe.
+
+No son anotaciones: no se colocan ni se seleccionan, y por eso viven en el
+documento. A cambio se deshacen como cualquier otra cosa. El escenario crece solo
+para dejarles sitio, así que el borde no sale cortado ni la sombra recortada.
+
+El **resaltador** (tecla `H`) es lo contrario: una anotación más, que se arrastra
+y se mueve como un rectángulo. Pinta multiplicando en vez de tapando, así que el
+texto de debajo se sigue leyendo.
+
+El porqué de las dos cosas —y un fallo que solo apareció midiendo el píxel
+exportado— está en
+[`docs/adr/0009`](docs/adr/0009-acabado-de-la-imagen.md).
+
 ## Enviar a
 
 Bajo la última captura hay una fila de destinos: **portapapeles**, **una carpeta

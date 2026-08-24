@@ -292,7 +292,13 @@ HISTORIAS: list[Historia] = [
         "Borde, sombra, esquinas redondeadas, resaltador y recorte con borde "
         "rasgado.",
         "Los efectos se aplican sin destruir la imagen hasta exportar.",
-        "Pendiente", "—", "", "", "", "", "", "",
+        "Completada", "Sí",
+        "9 pruebas del margen, la sombra, el contorno rasgado y el resaltador + "
+        "verificación en la aplicación midiendo el píxel exportado: borde de 8 px, "
+        "sombra, esquinas y silueta rasgada, y el resaltador multiplicando",
+        "2026-08-24", "2026-08-24", "2026-08-24", "",
+        "El acabado vive en el documento, así que se deshace como todo lo demás; "
+        "el resaltador es una anotación más. Ver ADR 0009.",
     ),
     Historia(
         "HU-23", "3 · Biblioteca", "Reconocimiento de texto",

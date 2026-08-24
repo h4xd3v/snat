@@ -38,6 +38,7 @@ export type Tool =
   | 'blur'
   | 'pixelate'
   | 'redact'
+  | 'highlight'
   | 'step'
 
 /** Tipos de anotación que se pueden dibujar. Es {@link Tool} sin `select`. */
@@ -79,7 +80,7 @@ export interface Segment extends Common {
 
 /** Anotación definida por un rectángulo: rectángulo o elipse. */
 export interface Shape extends Common {
-  kind: 'rect' | 'ellipse'
+  kind: 'rect' | 'ellipse' | 'highlight'
   box: Box
 }
 
@@ -155,6 +156,8 @@ export interface Doc {
    * nueva—.
    */
   base: string | null
+  /** Acabado de la imagen entera (HU-22). */
+  effects: Effects
   /**
    * Región de la captura original que se está mostrando, o `null` si se ve
    * entera.
@@ -166,9 +169,123 @@ export interface Doc {
   crop: Box | null
 }
 
-/** Documento sin anotaciones y sin recortar. */
+/**
+ * Acabado de la imagen entera (HU-22).
+ *
+ * No son anotaciones: no se colocan en un sitio ni se seleccionan, se aplican al
+ * marco de la captura. Por eso viven en el documento y no en la lista, y por eso
+ * entran en el historial como cualquier otro cambio.
+ */
+export interface Effects {
+  /** Grosor del borde en píxeles de la imagen; `0` deja la captura a hueso. */
+  border: number
+  /** Color del borde, en notación CSS. */
+  borderColor: string
+  /** Difuminado de la sombra; `0` la quita. */
+  shadow: number
+  /** Radio de las esquinas redondeadas; `0` las deja rectas. */
+  corners: number
+  /**
+   * Recortar el contorno como papel rasgado.
+   *
+   * Es incompatible con las esquinas redondeadas —las dos definen la silueta—,
+   * así que manda el rasgado cuando los dos están puestos.
+   */
+  torn: boolean
+}
+
+/** Sin ningún acabado: la captura tal cual. */
+export function defaultEffects(): Effects {
+  return { border: 0, borderColor: '#0D1B2A', shadow: 0, corners: 0, torn: false }
+}
+
+/**
+ * Cuánto espacio hay que dejar alrededor de la imagen para que quepa el acabado.
+ *
+ * Sin esto el borde se cortaría por la mitad y la sombra no se vería: el
+ * escenario mide lo que la captura, y lo que se sale no se exporta.
+ *
+ * La sombra ocupa más que su difuminado porque además cae un poco hacia abajo;
+ * ver [`shadowOffset`].
+ */
+export function frameMargin(effects: Effects): number {
+  if (effects.shadow === 0 && effects.border === 0) return 0
+
+  return Math.ceil(effects.border + effects.shadow * 2)
+}
+
+/** Cuánto cae la sombra hacia abajo y a la derecha, en píxeles. */
+export function shadowOffset(effects: Effects): number {
+  // La mitad del difuminado: lo justo para que se lea como relieve y no como un
+  // halo, que es lo que sale con desplazamiento cero.
+  return Math.round(effects.shadow / 2)
+}
+
+/**
+ * Contorno de papel rasgado alrededor de una imagen (HU-22).
+ *
+ * Recorre el perímetro dando pasos cortos y mete cada vértice hacia dentro una
+ * cantidad que depende solo de su posición: la misma imagen da siempre el mismo
+ * rasgado. Si dependiera del azar, el borde bailaría en cada redibujado, que
+ * ocurre en cada cambio del documento.
+ *
+ * Con `amplitude` a cero devuelve las cuatro esquinas, que es el rectángulo de
+ * siempre.
+ */
+export function tornEdge(size: { width: number; height: number }, amplitude: number): Point[] {
+  const { width, height } = size
+  const corners = [
+    { x: 0, y: 0 },
+    { x: width, y: 0 },
+    { x: width, y: height },
+    { x: 0, y: height },
+  ]
+
+  if (amplitude <= 0) return corners
+
+  // Un paso más corto que la amplitud daría picos altos y estrechos, que parecen
+  // una sierra; algo más largo se lee como papel.
+  const step = Math.max(4, amplitude * 1.6)
+  const points: Point[] = []
+
+  for (let side = 0; side < 4; side++) {
+    const from = corners[side]!
+    const to = corners[(side + 1) % 4]!
+    const length = Math.hypot(to.x - from.x, to.y - from.y)
+    const cuts = Math.max(1, Math.round(length / step))
+
+    // Hacia dónde es «adentro» en este lado.
+    const inward = { x: Math.sign(width / 2 - (from.x + to.x) / 2), y: Math.sign(height / 2 - (from.y + to.y) / 2) }
+
+    for (let cut = 0; cut < cuts; cut++) {
+      const t = cut / cuts
+      const bite = jitter(side * 1013 + cut) * amplitude
+
+      points.push({
+        x: from.x + (to.x - from.x) * t + inward.x * bite,
+        y: from.y + (to.y - from.y) * t + inward.y * bite,
+      })
+    }
+  }
+
+  return points
+}
+
+/**
+ * Un número entre 0 y 1 que depende solo de `seed`.
+ *
+ * Es la mezcla entera de siempre: barata, sin estado y repetible, que es lo
+ * único que se le pide.
+ */
+function jitter(seed: number): number {
+  let value = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b)
+  value = Math.imul(value ^ (value >>> 13), 0xc2b2ae35)
+  return ((value ^ (value >>> 16)) >>> 0) / 0xffffffff
+}
+
+/** Documento sin anotaciones, sin recortar y sin acabado. */
 export function emptyDoc(): Doc {
-  return { annotations: [], crop: null, base: null }
+  return { annotations: [], crop: null, base: null, effects: defaultEffects() }
 }
 
 /** Qué se hace con la zona que el usuario arrastra sobre la imagen. */
@@ -235,6 +352,7 @@ export function createAnnotation(
       return { id, kind, style, from, to }
     case 'rect':
     case 'ellipse':
+    case 'highlight':
     case 'blur':
     case 'pixelate':
     case 'redact':
@@ -353,6 +471,7 @@ export function isSubstantial(annotation: Annotation): boolean {
     }
     case 'rect':
     case 'ellipse':
+    case 'highlight':
     case 'blur':
     case 'pixelate':
     case 'redact':
@@ -513,6 +632,7 @@ export function applyTransform(annotation: Annotation, transform: Transform): An
     }
     case 'rect':
     case 'ellipse':
+    case 'highlight':
     case 'blur':
     case 'pixelate':
     case 'redact': {
@@ -559,6 +679,7 @@ export function anchorOf(annotation: Annotation): Point {
     case 'line':
       return { x: 0, y: 0 }
     case 'rect':
+    case 'highlight':
     case 'blur':
     case 'pixelate':
     case 'redact':

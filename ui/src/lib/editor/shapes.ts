@@ -174,6 +174,14 @@ function stepNode(annotation: Step, number: number): Konva.Shape {
 }
 
 /** Construye el nodo de una anotación de trazo: flechas, cajas y texto. */
+/**
+ * Opacidad del resaltador (HU-22).
+ *
+ * Bastante para que se vea el trazo y poca para que el texto de debajo siga
+ * leyéndose, que es la única razón de existir de un resaltador.
+ */
+const HIGHLIGHT_OPACITY = 0.45
+
 function drawnNode(annotation: Annotation): Konva.Shape {
   const { color, strokeWidth, fill, fontSize } = annotation.style
   const common = {
@@ -201,6 +209,24 @@ function drawnNode(annotation: Annotation): Konva.Shape {
 
     case 'line':
       return new Konva.Line({ ...common, points: pointsOf(annotation), lineCap: 'round' })
+
+    case 'highlight': {
+      // Un rotulador fluorescente no pinta encima: **multiplica**. Por eso el
+      // texto que hay debajo se sigue leyendo, en vez de quedar tapado por un
+      // rectángulo translúcido de color plano.
+      const { box } = annotation
+      return new Konva.Rect({
+        id: annotation.id,
+        name: NODE_NAME,
+        x: box.x,
+        y: box.y,
+        width: box.width,
+        height: box.height,
+        fill: color,
+        opacity: HIGHLIGHT_OPACITY,
+        globalCompositeOperation: 'multiply',
+      })
+    }
 
     case 'rect': {
       const { box } = annotation

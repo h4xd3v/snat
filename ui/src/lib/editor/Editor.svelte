@@ -25,6 +25,7 @@
     type CaptureOutcome,
     type SimplifyDetail,
   } from '../types'
+  import { backdropNode } from './backdrop'
   import * as model from './model'
   import { applyMaskFilter, isResizable, toNode } from './shapes'
   import Toolbar from './Toolbar.svelte'
@@ -82,7 +83,6 @@
   // Konva no es reactivo y no debe serlo: son objetos con identidad que se
   // mutan, no valores que se reemplazan.
   let stage: Konva.Stage | null = null
-  let backdropNode: Konva.Image | null = null
   let shapeLayer: Konva.Layer | null = null
   let uiLayer: Konva.Layer | null = null
   let transformer: Konva.Transformer | null = null
@@ -127,11 +127,10 @@
 
       stage = new Konva.Stage({ container: element, width: image.naturalWidth, height: image.naturalHeight })
 
-      const background = new Konva.Layer({ listening: false })
-      backdropNode = new Konva.Image({ image, x: 0, y: 0 })
-      background.add(backdropNode)
-      stage.add(background)
-
+      // El fondo va en la **misma capa** que las anotaciones, no en una propia.
+      // Cada capa de Konva es un lienzo aparte, y un modo de fusión solo alcanza
+      // a lo que ya hay en su lienzo: con el fondo en otra capa, el resaltador
+      // (HU-22) no tenía con qué multiplicar y acababa siendo pintura opaca.
       shapeLayer = new Konva.Layer()
       stage.add(shapeLayer)
 
@@ -169,7 +168,6 @@
       observer?.disconnect()
       stage?.destroy()
       stage = null
-      backdropNode = null
       shapeLayer = null
       uiLayer = null
       transformer = null
@@ -186,15 +184,13 @@
    */
   $effect(() => {
     const wanted = model.baseOf(doc, outcome.previewPath)
-    if (backdropNode === null || picture === null || picture.dataset.path === wanted) return
+    if (shapeLayer === null || picture === null || picture.dataset.path === wanted) return
 
     const image = new Image()
     image.crossOrigin = 'anonymous'
     image.dataset.path = wanted
     image.onload = () => {
-      if (backdropNode === null) return
       picture = image
-      backdropNode.image(image)
       render()
     }
     image.onerror = () => {
@@ -219,11 +215,19 @@
     const { width, height } = visible
     if (width === 0 || height === 0) return
 
-    const next = Math.min(host.clientWidth / width, host.clientHeight / height, 1)
+    // El acabado (HU-22) se sale de la imagen: hay que darle sitio o el borde se
+    // cortaría por la mitad y la sombra no se vería. Se consigue desplazando el
+    // origen del escenario, y no las capas, para que el puntero siga hablando en
+    // coordenadas de la imagen.
+    const margin = model.frameMargin(doc.effects)
+    const total = { width: width + margin * 2, height: height + margin * 2 }
+
+    const next = Math.min(host.clientWidth / total.width, host.clientHeight / total.height, 1)
     scale = next > 0 ? next : 1
 
-    stage.width(width * scale)
-    stage.height(height * scale)
+    stage.width(total.width * scale)
+    stage.height(total.height * scale)
+    stage.offset({ x: -margin, y: -margin })
     stage.scale({ x: scale, y: scale })
     stage.batchDraw()
   }
@@ -355,26 +359,21 @@
   function render() {
     if (shapeLayer === null || transformer === null) return
 
-    // El fondo enseña solo la región recortada (HU-18). Se hace aquí y no al
-    // montar porque el recorte vive en el documento y puede deshacerse.
-    if (backdropNode !== null && picture !== null) {
+    // El fondo enseña solo la región recortada (HU-18) y lleva el acabado
+    // (HU-22). Se reconstruye en vez de mutarse porque la silueta la dibuja un
+    // `sceneFunc` que se cierra sobre las dos cosas, y las dos viven en el
+    // documento: cambian al recortar, al retocar y al deshacer.
+    shapeLayer.destroyChildren()
+
+    if (picture !== null) {
       const region = model.sourceRegion(doc, {
         width: picture.naturalWidth,
         height: picture.naturalHeight,
       })
 
-      backdropNode.crop({
-        x: region.x,
-        y: region.y,
-        width: region.width,
-        height: region.height,
-      })
-      backdropNode.size({ width: region.width, height: region.height })
-      backdropNode.getLayer()?.batchDraw()
+      shapeLayer.add(backdropNode(picture, region, doc.effects))
       fit()
     }
-
-    shapeLayer.destroyChildren()
 
     for (const annotation of doc.annotations) {
       const node = toNode(
@@ -719,6 +718,7 @@
     b: 'blur',
     p: 'pixelate',
     x: 'redact',
+    h: 'highlight',
   }
 </script>
 
@@ -747,6 +747,8 @@
     onregion={startRegion}
     onapplyregion={applyRegion}
     oncancelregion={cancelRegion}
+    effects={doc.effects}
+    oneffects={(next) => commit({ ...doc, effects: next })}
     {detail}
     ondetail={(next) => {
       detail = next

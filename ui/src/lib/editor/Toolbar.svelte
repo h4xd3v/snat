@@ -2,7 +2,7 @@
   /** Barra del editor: herramienta, estilo, historial y salida. */
   import type { ExportTargets } from '../ipc'
   import type { SimplifyDetail } from '../types'
-  import type { RegionMode, Style, Tool } from './model'
+  import type { Effects, RegionMode, Style, Tool } from './model'
 
   interface Props {
     tool: Tool
@@ -26,6 +26,9 @@
     onregion: (mode: RegionMode) => void
     onapplyregion: () => void
     oncancelregion: () => void
+    /** Acabado de la imagen entera (HU-22). */
+    effects: Effects
+    oneffects: (effects: Effects) => void
     /** Nivel de detalle de la simplificación (HU-19). */
     detail: SimplifyDetail
     ondetail: (detail: SimplifyDetail) => void
@@ -53,6 +56,8 @@
     onregion,
     onapplyregion,
     oncancelregion,
+    effects,
+    oneffects,
     detail,
     ondetail,
     onsimplify,
@@ -93,6 +98,12 @@
    */
   const MASKS: { id: Tool; label: string; hint: string; glyph: string }[] = [
     {
+      id: 'highlight',
+      label: 'Resaltador',
+      hint: 'Resalta sin tapar (H): el texto de debajo se sigue leyendo',
+      glyph: '▬',
+    },
+    {
       id: 'blur',
       label: 'Difuminar',
       hint: 'Emborrona la zona (B). No garantiza que no se pueda recuperar',
@@ -109,6 +120,33 @@
       label: 'Tapar',
       hint: 'Sustituye la zona por un bloque (X). La única opción segura',
       glyph: '█',
+    },
+  ]
+
+  /**
+   * Los acabados con sus escalones (HU-22).
+   *
+   * En una tabla y no en tres bloques escritos a mano: los tres son «elige un
+   * número de esta lista» y solo cambian la etiqueta y los valores.
+   */
+  const FINISHES: { key: 'border' | 'shadow' | 'corners'; label: string; hint: string; steps: [string, number][] }[] = [
+    {
+      key: 'border',
+      label: 'Borde',
+      hint: 'Enmarca la captura para separarla del fondo de la página',
+      steps: [['Sin borde', 0], ['Fino', 3], ['Grueso', 8]],
+    },
+    {
+      key: 'shadow',
+      label: 'Sombra',
+      hint: 'Despega la captura del fondo',
+      steps: [['Sin sombra', 0], ['Suave', 14], ['Marcada', 30]],
+    },
+    {
+      key: 'corners',
+      label: 'Esquinas',
+      hint: 'Redondea las esquinas; el rasgado manda sobre esto',
+      steps: [['Rectas', 0], ['Redondeadas', 16], ['Muy redondeadas', 40]],
     },
   ]
 
@@ -273,6 +311,30 @@
     </select>
   </div>
 
+  <div class="group" role="group" aria-label="Acabado">
+    {#each FINISHES as finish (finish.key)}
+      <select
+        aria-label={finish.label}
+        title={finish.hint}
+        value={String(effects[finish.key])}
+        onchange={(e) =>
+          oneffects({ ...effects, [finish.key]: Number(e.currentTarget.value) })}
+      >
+        {#each finish.steps as [etiqueta, valor] (valor)}
+          <option value={String(valor)}>{etiqueta}</option>
+        {/each}
+      </select>
+    {/each}
+    <label class="check" title="Recorta el contorno como papel rasgado">
+      <input
+        type="checkbox"
+        checked={effects.torn}
+        onchange={(e) => oneffects({ ...effects, torn: e.currentTarget.checked })}
+      />
+      <span>Rasgado</span>
+    </label>
+  </div>
+
   <div class="group" role="group" aria-label="Historial">
     <button type="button" class="ghost" disabled={!canUndo} onclick={onundo} title="Deshacer (Ctrl+Z)">
       Deshacer
@@ -429,6 +491,7 @@
     font-size: var(--text-xs);
   }
 
+  .check,
   .fill {
     display: flex;
     gap: var(--space-1);

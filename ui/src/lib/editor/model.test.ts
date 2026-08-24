@@ -10,6 +10,10 @@ import {
   commit,
   createAnnotation,
   cropDoc,
+  defaultEffects,
+  frameMargin,
+  shadowOffset,
+  tornEdge,
   defaultStyle,
   emptyDoc,
   find,
@@ -675,7 +679,7 @@ describe('simplificar (HU-19)', () => {
     // Cambiar el nivel y repetir es el uso normal; si se apilara, la pasada
     // nueva quedaría debajo y el usuario no vería ningún cambio.
     const primero = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
-    const conEsquema = { annotations: primero, crop: null, base: null }
+    const conEsquema = { annotations: primero, crop: null, base: null, effects: defaultEffects() }
     const segundo = sketchAnnotations(sketch, { width: 80, height: 60 }, 10)
 
     const despues = replaceSketch(
@@ -689,7 +693,7 @@ describe('simplificar (HU-19)', () => {
 
   it('el esquema nuevo se queda debajo de lo que dibujó el usuario', () => {
     const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
-    const doc = { annotations: [flecha], crop: null, base: null }
+    const doc = { annotations: [flecha], crop: null, base: null, effects: defaultEffects() }
     const blocks = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
 
     const despues = replaceSketch(doc, [], blocks)
@@ -700,7 +704,7 @@ describe('simplificar (HU-19)', () => {
   it('el esquema no toca la imagen de fondo', () => {
     // Simplificar dibuja encima; quitar un objeto (HU-20) es lo único que
     // cambia los píxeles de debajo.
-    const doc = { annotations: [], crop: null, base: 'retocada.png' }
+    const doc = { annotations: [], crop: null, base: 'retocada.png', effects: defaultEffects() }
     const blocks = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
 
     expect(replaceSketch(doc, [], blocks).base).toBe('retocada.png')
@@ -710,7 +714,7 @@ describe('simplificar (HU-19)', () => {
     // Pasa al simplificar después de deshacer: los identificadores recordados
     // apuntan a anotaciones que ya no existen.
     const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
-    const doc = { annotations: [flecha], crop: null, base: null }
+    const doc = { annotations: [flecha], crop: null, base: null, effects: defaultEffects() }
 
     expect(replaceSketch(doc, ['1', '2', '3'], []).annotations).toEqual([flecha])
   })
@@ -724,15 +728,101 @@ describe('quitar objetos (HU-20)', () => {
   it('con un retoque se dibuja la imagen retocada', () => {
     // Es lo que hace que deshacer devuelva la imagen anterior sin código
     // aparte: el documento del historial ya dice cuál era.
-    const doc = { ...emptyDoc(), base: 'retocada.png' }
+    const doc = { ...emptyDoc(), base: 'retocada.png', effects: defaultEffects() }
 
     expect(baseOf(doc, 'original.png')).toBe('retocada.png')
   })
 
   it('recortar después de retocar conserva el retoque', () => {
     // Sin esto, recortar devolvería el objeto que el usuario acababa de quitar.
-    const doc = { ...emptyDoc(), base: 'retocada.png' }
+    const doc = { ...emptyDoc(), base: 'retocada.png', effects: defaultEffects() }
 
     expect(cropDoc(doc, { x: 5, y: 5, width: 20, height: 20 }).base).toBe('retocada.png')
+  })
+})
+
+describe('acabado de la imagen (HU-22)', () => {
+  it('sin acabado no se reserva ningún margen', () => {
+    // Con margen cero el escenario mide exactamente lo que la captura, igual
+    // que antes de existir los efectos.
+    expect(frameMargin(defaultEffects())).toBe(0)
+  })
+
+  it('el borde y la sombra reservan sitio', () => {
+    // Sin margen, el borde se cortaría por la mitad y la sombra no se vería:
+    // lo que se sale del escenario no se exporta.
+    expect(frameMargin({ ...defaultEffects(), border: 8 })).toBeGreaterThanOrEqual(8)
+    expect(frameMargin({ ...defaultEffects(), shadow: 10 })).toBeGreaterThanOrEqual(10)
+  })
+
+  it('la sombra cae hacia abajo en vez de rodear la imagen', () => {
+    // Con desplazamiento cero se lee como un halo, no como relieve.
+    expect(shadowOffset({ ...defaultEffects(), shadow: 20 })).toBeGreaterThan(0)
+    expect(shadowOffset(defaultEffects())).toBe(0)
+  })
+
+  it('sin rasgado el contorno son las cuatro esquinas', () => {
+    expect(tornEdge({ width: 100, height: 60 }, 0)).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 60 },
+      { x: 0, y: 60 },
+    ])
+  })
+
+  it('el rasgado siempre muerde hacia dentro y no se sale de la imagen', () => {
+    // Morder hacia fuera dejaría picos flotando sobre el margen, y pasarse de
+    // la amplitud se comería contenido.
+    const puntos = tornEdge({ width: 200, height: 120 }, 10)
+
+    for (const punto of puntos) {
+      expect(punto.x).toBeGreaterThanOrEqual(0)
+      expect(punto.x).toBeLessThanOrEqual(200)
+      expect(punto.y).toBeGreaterThanOrEqual(0)
+      expect(punto.y).toBeLessThanOrEqual(120)
+    }
+  })
+
+  it('el rasgado es el mismo en cada redibujado', () => {
+    // El lienzo se reconstruye en cada cambio del documento; si el borde
+    // dependiera del azar, bailaría con cada trazo.
+    expect(tornEdge({ width: 200, height: 120 }, 10)).toEqual(
+      tornEdge({ width: 200, height: 120 }, 10),
+    )
+  })
+
+  it('el rasgado da más vértices que un rectángulo', () => {
+    expect(tornEdge({ width: 200, height: 120 }, 10).length).toBeGreaterThan(8)
+  })
+
+  it('el resaltador se crea y se mueve como cualquier caja', () => {
+    const marca = createAnnotation(
+      'highlight',
+      defaultStyle(),
+      { x: 10, y: 10 },
+      { x: 60, y: 30 },
+      '1',
+    )
+
+    expect(marca).toMatchObject({ kind: 'highlight', box: { x: 10, y: 10, width: 50, height: 20 } })
+    expect(isSubstantial(marca)).toBe(true)
+    expect(applyTransform(marca, { dx: 5, dy: 0, scaleX: 1, scaleY: 1 })).toMatchObject({
+      box: { x: 15, y: 10 },
+    })
+  })
+
+  it('el resaltador no cuenta como ocultación', () => {
+    // Resaltar no tapa nada; confundirlo con una máscara haría que la barra
+    // ofreciera la intensidad de difuminado y avisara de un riesgo que no hay.
+    const marca = createAnnotation(
+      'highlight',
+      defaultStyle(),
+      { x: 0, y: 0 },
+      { x: 10, y: 10 },
+      '1',
+    )
+
+    expect(isMask(marca)).toBe(false)
+    expect(isIrreversible(marca)).toBe(false)
   })
 })
