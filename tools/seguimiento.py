@@ -342,7 +342,7 @@ HISTORIAS: list[Historia] = [
         "9 pruebas del catálogo y del nombre libre + verificación en la "
         "aplicación: los cinco destinos salen del backend, copiar dos veces no "
         "pisa el archivo y un destino inexistente se rechaza",
-        "2026-08-23", "2026-08-23", "2026-08-23", "",
+        "2026-08-23", "2026-08-23", "2026-08-23", "3703457",
         "Cinco destinos locales; la interfaz se dibuja a partir del catálogo "
         "(ADR 0008). Los destinos con API (Slack, Drive) necesitan credenciales "
         "del usuario y quedan fuera.",
@@ -365,7 +365,7 @@ HISTORIAS: list[Historia] = [
         "Completada", "Sí",
         "22 pruebas de WebP y PDF + 14 de los argumentos de WebM + 3 de extremo "
         "a extremo convirtiendo una grabación real y comprobándola con ffprobe",
-        "2026-08-22", "2026-08-23", "2026-08-23", "",
+        "2026-08-22", "2026-08-23", "2026-08-23", "3703457",
         "WebP, PDF, GIF (vía HU-11) y WebM con VP9. El WebM pesa más que el MP4: "
         "se ofrece por dónde se reproduce, no por tamaño.",
     ),
