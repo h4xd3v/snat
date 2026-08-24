@@ -783,6 +783,32 @@ pub async fn export_gif(path: PathBuf, app: AppHandle) -> Result<PathBuf> {
     Ok(gif)
 }
 
+/// Convierte una grabación en un WebM para incrustar en una página (HU-29).
+///
+/// El archivo queda junto al vídeo, con su mismo nombre y extensión `.webm`.
+///
+/// Usa la **calidad que el usuario ya eligió para grabar**: si le importa que el
+/// texto se lea, ya lo dijo una vez y no tiene sentido volver a preguntárselo.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Record`] si la grabación ya no está o si FFmpeg falla.
+#[tauri::command]
+pub async fn export_webm(path: PathBuf, app: AppHandle) -> Result<PathBuf> {
+    let options = snat_record::WebmOptions {
+        quality: app.state::<AppState>().config().video.quality,
+        ..Default::default()
+    };
+
+    // VP9 es lento: una grabación de un minuto son varios segundos de trabajo.
+    let webm = tauri::async_runtime::spawn_blocking(move || snat_record::to_webm(&path, &options))
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, ());
+    Ok(webm)
+}
+
 /// `true` si FFmpeg ya está disponible sin tener que descargarlo.
 ///
 /// La interfaz lo consulta para avisar de que la primera grabación tardará más
@@ -790,6 +816,67 @@ pub async fn export_gif(path: PathBuf, app: AppHandle) -> Result<PathBuf> {
 #[tauri::command]
 pub fn encoder_ready() -> bool {
     snat_record::ffmpeg::is_ready()
+}
+
+// --- Enviar a (HU-27) ---
+
+/// Un destino tal como lo ve la interfaz.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DestinationInfo {
+    pub id: String,
+    pub label: String,
+    pub hint: String,
+    /// `true` si hay que pedir una carpeta antes de enviar.
+    pub needs_folder: bool,
+}
+
+/// Los destinos a los que se puede enviar una captura (HU-27).
+///
+/// La interfaz dibuja un botón por entrada en vez de llevar su propia lista: así
+/// añadir un destino en el catálogo lo hace aparecer sin tocar nada más.
+#[tauri::command]
+pub fn share_destinations() -> Vec<DestinationInfo> {
+    crate::share::CATALOG
+        .iter()
+        .map(|destination| DestinationInfo {
+            id: destination.id.to_owned(),
+            label: destination.label.to_owned(),
+            hint: destination.hint.to_owned(),
+            needs_folder: destination.needs_folder,
+        })
+        .collect()
+}
+
+/// Manda una captura a uno de los destinos (HU-27).
+///
+/// `folder` solo lo usan los destinos que lo piden; la interfaz abre el diálogo
+/// antes de llamar, porque es donde ya viven los demás.
+///
+/// Devuelve el mensaje que hay que enseñarle al usuario: cada destino sabe
+/// mejor que nadie qué acaba de pasar.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::UnknownDestination`] si el identificador no existe, y lo
+/// que falle el destino en otro caso.
+#[tauri::command]
+pub async fn send_to(
+    id: String,
+    path: PathBuf,
+    folder: Option<PathBuf>,
+    app: AppHandle,
+) -> Result<String> {
+    // Copiar al portapapeles decodifica la imagen entera, y abrir el cliente de
+    // correo puede tardar; ninguna de las dos cosas puede bloquear la interfaz.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::share::send(
+            &id,
+            &crate::share::Errand { app: &app, image: &path, folder: folder.as_deref() },
+        )
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?
 }
 
 // --- Simplificar (HU-19) ---

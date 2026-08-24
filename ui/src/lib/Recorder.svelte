@@ -9,6 +9,7 @@
   import {
     encoderReady,
     exportGif,
+    exportWebm,
     pauseRecording,
     resumeRecording,
     recordingStatus,
@@ -31,9 +32,44 @@
   let busy = $state(false)
   /** `false` mientras FFmpeg no esté descargado. */
   let ready = $state(true)
-  /** Ruta del GIF ya convertido, o `null` si aún no se pidió. */
-  let gif = $state<string | null>(null)
-  let converting = $state(false)
+  /**
+   * Formatos a los que se puede convertir una grabación terminada.
+   *
+   * En una tabla y no en dos botones escritos a mano: los dos hacen lo mismo
+   * salvo a quién llaman, y duplicarlo garantiza que uno se quede atrás.
+   */
+  const FORMATS = [
+    {
+      id: 'gif' as const,
+      label: 'Hacer GIF',
+      hint: 'Convierte la grabación en un GIF que se puede pegar en un chat',
+      run: exportGif,
+    },
+    {
+      id: 'webm' as const,
+      label: 'Hacer WebM',
+      hint: 'Convierte la grabación en un WebM para incrustar en una página',
+      run: exportWebm,
+    },
+  ]
+
+  /** Ruta de cada conversión ya hecha, o `null` si aún no se pidió. */
+  let converted = $state<Record<'gif' | 'webm', string | null>>({ gif: null, webm: null })
+  /** Qué formato se está convirtiendo ahora mismo, si alguno. */
+  let converting = $state<'gif' | 'webm' | null>(null)
+
+  async function convert(format: (typeof FORMATS)[number]) {
+    if (finished === null) return
+
+    converting = format.id
+    try {
+      converted[format.id] = await format.run(finished.path)
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      converting = null
+    }
+  }
 
   const recording = $derived(status?.state === 'recording')
   const paused = $derived(status?.state === 'paused')
@@ -77,7 +113,9 @@
 
   function begin() {
     finished = null
-    gif = null
+    // Las conversiones son de la grabación anterior; conservarlas ofrecería
+    // «ver en la carpeta» de un archivo que no tiene nada que ver con esta.
+    converted = { gif: null, webm: null }
     void run(async () => {
       status = await startRecording(monitorIndex)
     })
@@ -141,31 +179,24 @@
       <button type="button" class="link" onclick={() => run(() => revealInExplorer(finished!.path))}>
         Ver en la carpeta
       </button>
-      {#if gif === null}
-        <button
-          type="button"
-          class="link"
-          disabled={converting}
-          title="Convierte la grabación en un GIF que se puede pegar en un chat"
-          onclick={async () => {
-            converting = true
-            try {
-              gif = await exportGif(finished!.path)
-            } catch (failure) {
-              onerror(toAppError(failure))
-            } finally {
-              converting = false
-            }
-          }}
-        >
-          {converting ? 'Convirtiendo…' : 'Hacer GIF'}
-        </button>
-      {:else}
-        {@const hecho = gif}
-        <button type="button" class="link" onclick={() => run(() => revealInExplorer(hecho))}>
-          GIF listo — ver en la carpeta
-        </button>
-      {/if}
+      {#each FORMATS as format (format.id)}
+        {@const hecho = converted[format.id]}
+        {#if hecho === null}
+          <button
+            type="button"
+            class="link"
+            disabled={converting !== null}
+            title={format.hint}
+            onclick={() => convert(format)}
+          >
+            {converting === format.id ? 'Convirtiendo…' : format.label}
+          </button>
+        {:else}
+          <button type="button" class="link" onclick={() => run(() => revealInExplorer(hecho))}>
+            {format.id.toUpperCase()} listo — ver en la carpeta
+          </button>
+        {/if}
+      {/each}
     </p>
   {/if}
 </div>

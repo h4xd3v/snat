@@ -129,6 +129,20 @@ export interface Sketch {
   blocks: SketchBlock[]
 }
 
+/**
+ * Un destino al que enviar una captura (HU-27). Refleja `commands::DestinationInfo`.
+ *
+ * La lista la manda el backend: la interfaz dibuja un botón por entrada, así que
+ * añadir un destino al catálogo lo hace aparecer sin tocar el frontend.
+ */
+export interface ShareDestination {
+  id: string
+  label: string
+  hint: string
+  /** `true` si hay que pedir una carpeta antes de enviar. */
+  needsFolder: boolean
+}
+
 /** Calidad de la grabación. Refleja `snat_core::Quality`. */
 export type VideoQuality = 'high' | 'balanced' | 'small'
 

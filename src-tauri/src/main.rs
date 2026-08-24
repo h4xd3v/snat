@@ -16,6 +16,7 @@ mod hotkeys;
 mod library;
 mod overlay;
 mod preview;
+mod share;
 mod state;
 mod tray;
 
@@ -82,6 +83,9 @@ fn main() {
             commands::cancel_panorama,
             commands::simplify_capture,
             commands::heal_capture,
+            commands::export_webm,
+            commands::share_destinations,
+            commands::send_to,
             commands::cancel_overlay,
             commands::cancel_countdown,
             commands::run_capture,

@@ -46,6 +46,23 @@ impl Quality {
         }
     }
 
+    /// Factor de tasa constante de VP9 correspondiente (HU-29).
+    ///
+    /// No se puede reutilizar [`Self::crf`]: la escala de VP9 llega hasta 63 y
+    /// no equivale a la de x264, así que un 23 aquí daría un archivo enorme y
+    /// un 40 allí, papilla.
+    ///
+    /// Los valores están escogidos para **texto**, que es lo que hay en una
+    /// captura de pantalla y lo primero que se rompe al comprimir.
+    #[must_use]
+    pub const fn vp9_crf(self) -> u8 {
+        match self {
+            Self::High => 24,
+            Self::Balanced => 32,
+            Self::Small => 40,
+        }
+    }
+
     /// Etiqueta legible para la interfaz.
     #[must_use]
     pub const fn label(self) -> &'static str {

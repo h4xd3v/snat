@@ -338,8 +338,14 @@ HISTORIAS: list[Historia] = [
         "externos, con los destinos como sistema de complementos.",
         "Los destinos locales funcionan sin cuenta; añadir un destino nuevo no "
         "obliga a tocar el resto.",
-        "Pendiente", "—", "", "", "", "", "",
-        "Los destinos con API (Slack, Drive) necesitan credenciales del usuario.",
+        "Completada", "Sí",
+        "9 pruebas del catálogo y del nombre libre + verificación en la "
+        "aplicación: los cinco destinos salen del backend, copiar dos veces no "
+        "pisa el archivo y un destino inexistente se rechaza",
+        "2026-08-23", "2026-08-23", "2026-08-23", "",
+        "Cinco destinos locales; la interfaz se dibuja a partir del catálogo "
+        "(ADR 0008). Los destinos con API (Slack, Drive) necesitan credenciales "
+        "del usuario y quedan fuera.",
     ),
     Historia(
         "HU-28", "6 · Lanzamiento", "Enlace para compartir",
@@ -356,10 +362,12 @@ HISTORIAS: list[Historia] = [
         "y WebM para vídeo.",
         "El WebP es sin pérdida y pesa menos que PNG; el PDF abre en un lector "
         "real y respeta una página por captura.",
-        "Parcial", "Sí",
-        "22 pruebas de WebP y PDF + verificación abriendo el PDF en el navegador",
-        "2026-08-22", "", "2026-08-22", "9c6a739",
-        "Hechos WebP, PDF y GIF (vía HU-11). Falta WebM.",
+        "Completada", "Sí",
+        "22 pruebas de WebP y PDF + 14 de los argumentos de WebM + 3 de extremo "
+        "a extremo convirtiendo una grabación real y comprobándola con ffprobe",
+        "2026-08-22", "2026-08-23", "2026-08-23", "",
+        "WebP, PDF, GIF (vía HU-11) y WebM con VP9. El WebM pesa más que el MP4: "
+        "se ofrece por dónde se reproduce, no por tamaño.",
     ),
     Historia(
         "HU-30", "1 · Captura", "Portapapeles y guardado automático",

@@ -1,7 +1,14 @@
 <script lang="ts">
   /** Vista previa de la última captura, con sus datos y el acceso al archivo. */
-  import { assetUrl, revealInExplorer } from './ipc'
-  import { toAppError, type AppError, type CaptureOutcome } from './types'
+  import { open } from '@tauri-apps/plugin-dialog'
+
+  import { assetUrl, revealInExplorer, sendTo, shareDestinations } from './ipc'
+  import {
+    toAppError,
+    type AppError,
+    type CaptureOutcome,
+    type ShareDestination,
+  } from './types'
 
   interface Props {
     outcome: CaptureOutcome
@@ -30,6 +37,45 @@
       await revealInExplorer(path)
     } catch (error) {
       onerror(toAppError(error))
+    }
+  }
+
+  // --- Enviar a (HU-27) ---
+
+  /**
+   * Los destinos los manda el backend en vez de estar escritos aquí.
+   *
+   * Es lo que hace que añadir uno al catálogo no obligue a tocar la interfaz:
+   * aparece su botón solo.
+   */
+  let destinations = $state<ShareDestination[]>([])
+  let sending = $state<string | null>(null)
+  /** Lo que contó el último destino al terminar. */
+  let sent = $state<string | null>(null)
+
+  $effect(() => {
+    void shareDestinations()
+      .then((list) => (destinations = list))
+      .catch(() => (destinations = []))
+  })
+
+  async function share(destination: ShareDestination) {
+    sending = destination.id
+    sent = null
+    try {
+      let folder: string | null = null
+      if (destination.needsFolder) {
+        const chosen = await open({ directory: true, title: 'Guardar una copia en…' })
+        // Cancelar el diálogo no es un error: el usuario cambió de idea.
+        if (typeof chosen !== 'string') return
+        folder = chosen
+      }
+
+      sent = await sendTo(destination.id, outcome.previewPath, folder)
+    } catch (error) {
+      onerror(toAppError(error))
+    } finally {
+      sending = null
     }
   }
 </script>
@@ -73,6 +119,25 @@
       </button>
     {:else}
       <p class="unsaved">Sin guardar: el guardado automático está desactivado.</p>
+    {/if}
+
+    <div class="share">
+      <span class="share-label">Enviar a</span>
+      {#each destinations as destination (destination.id)}
+        <button
+          type="button"
+          class="reveal"
+          disabled={sending !== null}
+          title={destination.hint}
+          onclick={() => share(destination)}
+        >
+          {sending === destination.id ? 'Enviando…' : destination.label}
+        </button>
+      {/each}
+    </div>
+
+    {#if sent}
+      <p class="sent" role="status">{sent}</p>
     {/if}
 
     {#if outcome.warning}
@@ -191,6 +256,26 @@
   .reveal:hover {
     border-color: var(--snat-red);
     color: var(--text-primary);
+  }
+
+  .share {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .share-label {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .sent {
+    margin: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
 
   .unsaved {

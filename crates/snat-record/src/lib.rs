@@ -35,12 +35,14 @@ pub mod ffmpeg;
 pub mod gif;
 pub mod recorder;
 pub mod session;
+pub mod webm;
 
 pub use encoder::StreamSpec;
 pub use error::{RecordError, Result};
 pub use gif::{GifOptions, convert as to_gif};
 pub use recorder::{Finished, Recording};
 pub use session::{State, format_duration};
+pub use webm::{WebmOptions, convert as to_webm};
 // Los ajustes son configuración persistente y viven en el núcleo; se
 // reexportan para que quien use el grabador no tenga que ir a buscarlos.
 pub use snat_core::{MAX_FPS, Quality, RecordingSettings};

@@ -224,3 +224,63 @@ fn a_trimmed_gif_is_shorter_than_the_whole_recording() {
 
     assert!(parcial < completo, "recortado {parcial} B, entero {completo} B");
 }
+
+// --- Conversión a WebM (HU-29) ---
+
+#[test]
+#[ignore = "graba la pantalla real y la convierte"]
+fn a_recording_becomes_a_playable_webm() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 3);
+
+    let webm = snat_record::to_webm(&finished.path, &snat_record::WebmOptions::default()).unwrap();
+
+    assert!(webm.is_file(), "no se escribió {}", webm.display());
+
+    // La firma de Matroska, que es el contenedor de WebM. Sin ella ningún
+    // navegador lo reproduce.
+    let bytes = std::fs::read(&webm).unwrap();
+    assert_eq!(&bytes[..4], &[0x1A, 0x45, 0xDF, 0xA3]);
+
+    // Y el códec tiene que ser VP9: un WebM con otra cosa dentro lo rechazan
+    // navegadores que sí aceptarían VP9.
+    assert_eq!(probe(&webm, "codec_name"), "vp9");
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la convierte"]
+fn the_webm_keeps_the_requested_width() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 2);
+
+    let options = snat_record::WebmOptions { width: Some(320), ..Default::default() };
+    let webm = snat_record::to_webm(&finished.path, &options).unwrap();
+
+    assert_eq!(probe(&webm, "width"), "320");
+
+    // La altura tiene que salir par: con submuestreo de color, una impar
+    // rompería la codificación.
+    let alto: u32 = probe(&webm, "height").parse().unwrap();
+    assert_eq!(alto % 2, 0, "altura impar: {alto}");
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la convierte"]
+fn better_quality_produces_a_bigger_file() {
+    // Es lo que el ajuste promete. Si la escala de VP9 se hubiera copiado de la
+    // de x264, esto saldría al revés o casi igual.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 3);
+
+    let mut tamanos = Vec::new();
+    for quality in [snat_record::Quality::Small, snat_record::Quality::High] {
+        let options = snat_record::WebmOptions { quality, ..Default::default() };
+        let webm = snat_record::to_webm(&finished.path, &options).unwrap();
+        tamanos.push(std::fs::metadata(&webm).unwrap().len());
+
+        // Cada pasada escribe en la misma ruta, así que se mide antes de seguir.
+        std::fs::remove_file(&webm).unwrap();
+    }
+
+    assert!(tamanos[1] > tamanos[0], "ligera {} B, alta {} B", tamanos[0], tamanos[1]);
+}

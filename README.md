@@ -272,3 +272,27 @@ resultado como informe. El PDF se genera sin bibliotecas externas: son unas
 pocas decenas de líneas, porque un PDF de imágenes es un subconjunto diminuto
 del formato. Cada página mide lo que la captura a 96 ppp, y lo transparente se
 compone sobre blanco, que es el color del papel.
+
+Una grabación terminada se puede convertir en **GIF** —para pegar en un chat— o
+en **WebM** con VP9 —para incrustar en una página, sin licencias de patente y sin
+plugin en ningún navegador—. El WebM usa la calidad que ya elegiste para grabar:
+si te importa que el texto se lea, ya lo dijiste una vez.
+
+El WebM no es «el MP4 pero más pequeño»: medido sobre veinte segundos de
+escritorio pesó 643 KB frente a 304 KB del MP4. Se ofrece por dónde se puede
+reproducir, no por tamaño.
+
+## Enviar a
+
+Bajo la última captura hay una fila de destinos: **portapapeles**, **una carpeta
+que elijas**, **abrir con** la aplicación asociada, **el Explorador** y
+**correo**. Todos funcionan sin cuenta ni credenciales.
+
+El correo abre un mensaje nuevo y deja la imagen en el portapapeles para que la
+pegues, porque `mailto:` no puede adjuntar archivos; Snat lo dice en vez de
+aparentar que la adjuntó. Y copiar a una carpeta nunca pisa un archivo que ya
+estuviera: si el nombre está ocupado, añade ` (2)`.
+
+Los destinos son una tabla en el backend y la interfaz se dibuja a partir de
+ella, así que añadir uno no obliga a tocar nada más. El porqué está en
+[`docs/adr/0008`](docs/adr/0008-destinos-de-envio.md).

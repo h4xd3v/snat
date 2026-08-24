@@ -21,6 +21,7 @@ import {
   type PanoramaStatus,
   type Rect,
   type RecordingStatus,
+  type ShareDestination,
   type SimplifyDetail,
   type Sketch,
   type TagCount,
@@ -260,6 +261,35 @@ export function recordingStatus(): Promise<RecordingStatus | null> {
  */
 export function exportGif(path: string): Promise<string> {
   return call<string>('export_gif', { path })
+}
+
+/**
+ * Convierte una grabación en un WebM para incrustar en una página (HU-29).
+ *
+ * Usa la calidad que el usuario ya eligió para grabar.
+ *
+ * @returns la ruta del WebM, que queda junto al vídeo.
+ */
+export function exportWebm(path: string): Promise<string> {
+  return call<string>('export_webm', { path })
+}
+
+// --- Enviar a (HU-27) ---
+
+/** Los destinos disponibles; la interfaz dibuja un botón por cada uno. */
+export function shareDestinations(): Promise<ShareDestination[]> {
+  return call<ShareDestination[]>('share_destinations')
+}
+
+/**
+ * Manda una captura a un destino.
+ *
+ * `folder` solo hace falta en los destinos que lo piden.
+ *
+ * @returns el mensaje que hay que enseñarle al usuario.
+ */
+export function sendTo(id: string, path: string, folder: string | null): Promise<string> {
+  return call<string>('send_to', { id, path, folder })
 }
 
 /** `true` si FFmpeg ya está descargado. */

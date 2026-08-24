@@ -53,6 +53,13 @@ pub enum AppError {
         id: String,
     },
 
+    /// Se pidió enviar la captura a un destino que no está en el catálogo.
+    ///
+    /// Solo puede pasar si la interfaz y el catálogo se desincronizan; la lista
+    /// de botones sale del propio catálogo.
+    #[error("no existe el destino «{id}»")]
+    UnknownDestination { id: String },
+
     /// El overlay respondió sin tener un escritorio congelado que recortar.
     ///
     /// Ocurre si la selección llega después de que el overlay se cerrara.
@@ -121,6 +128,7 @@ impl AppError {
             Self::Task { .. } => "task",
             Self::PresetNotFound { .. } => "preset",
             Self::NoPendingCapture => "expired",
+            Self::UnknownDestination { .. } => "destination",
             Self::Export { .. } => "export",
             Self::Library(_) => "library",
             Self::NoLibrary => "no-library",
