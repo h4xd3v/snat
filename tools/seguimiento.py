@@ -210,7 +210,7 @@ HISTORIAS: list[Historia] = [
         "apagado el punto bajo el cursor lo recibe la ventana de debajo y no la "
         "del trazo, y encendido pasa a recibirlo ella; el trazo aparece en el MP4 "
         "(101 de 101 puntos de la recta) y se desvanece en los cuadros siguientes",
-        "2026-08-24", "2026-08-24", "2026-08-24", "",
+        "2026-08-24", "2026-08-24", "2026-08-24", "af9f7cf",
         "Dos ventanas: la del trazo deja pasar los clics salvo mientras se "
         "dibuja, y por eso los mandos van aparte. Ver ADR 0011.",
     ),
