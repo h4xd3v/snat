@@ -289,7 +289,7 @@ HISTORIAS: list[Historia] = [
         "15 pruebas de la colocación (fila, columna, cuadrícula, alineación, "
         "hueco y margen) + verificación en la aplicación combinando dos capturas "
         "reales de distinto tamaño en una de 4330 × 1312 px",
-        "2026-08-24", "2026-08-24", "2026-08-24", "",
+        "2026-08-24", "2026-08-24", "2026-08-24", "a52148b",
         "La geometría va aparte del dibujo, así que se comprueba con números y "
         "no con imágenes. El resultado entra como una captura más.",
     ),
