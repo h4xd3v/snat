@@ -29,11 +29,13 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     rollupOptions: {
-      // El overlay es una página aparte: se abre en su propia ventana y no debe
-      // arrastrar el bundle de la interfaz principal.
+      // El overlay y el lápiz de pantalla son páginas aparte: se abren en sus
+      // propias ventanas y no deben arrastrar el bundle de la interfaz
+      // principal.
       input: {
         main: resolve(import.meta.dirname, 'ui/index.html'),
         overlay: resolve(import.meta.dirname, 'ui/overlay.html'),
+        draw: resolve(import.meta.dirname, 'ui/draw.html'),
       },
     },
     // WebView2 es Chromium permanentemente actualizado; no hace falta

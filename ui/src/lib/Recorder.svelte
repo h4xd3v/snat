@@ -9,6 +9,7 @@
   import {
     encoderReady,
     exportGif,
+    openScreenDraw,
     exportWebm,
     trimRecording,
     pauseRecording,
@@ -209,6 +210,15 @@
     {/if}
   {/if}
 
+    <button
+    type="button"
+    class="link draw"
+    title="Dibuja sobre la pantalla mientras grabas; el trazo se desvanece solo (HU-13)"
+    onclick={() => run(() => openScreenDraw())}
+  >
+    Dibujar en pantalla
+  </button>
+
   {#if finished}
     <p class="done">
       Grabado <span class="data">{lengthOf(finished.duration)}</span> ·
@@ -295,6 +305,10 @@
 </div>
 
 <style>
+  .draw {
+    align-self: flex-start;
+  }
+
   .timeline {
     display: flex;
     flex-direction: column;

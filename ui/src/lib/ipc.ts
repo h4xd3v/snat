@@ -313,6 +313,28 @@ export function trimRecording(
   return call<string>('trim_recording', { path, start, end, remove })
 }
 
+// --- Lápiz de pantalla (HU-13) ---
+
+/** Abre el lápiz para dibujar sobre la pantalla mientras se graba. */
+export function openScreenDraw(): Promise<void> {
+  return call<void>('open_screen_draw')
+}
+
+/** Cierra el lápiz de pantalla. */
+export function closeScreenDraw(): Promise<void> {
+  return call<void>('close_screen_draw')
+}
+
+/**
+ * Enciende o apaga el lápiz.
+ *
+ * Apagado, la ventana del trazo deja pasar los clics y el escritorio se usa con
+ * normalidad; lo dibujado se sigue viendo hasta que se desvanece.
+ */
+export function setScreenDrawing(drawing: boolean): Promise<void> {
+  return call<void>('set_screen_drawing', { drawing })
+}
+
 // --- Enviar a (HU-27) ---
 
 /** Los destinos disponibles; la interfaz dibuja un botón por cada uno. */

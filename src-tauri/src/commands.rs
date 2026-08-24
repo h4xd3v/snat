@@ -917,6 +917,42 @@ pub fn encoder_ready() -> bool {
     snat_record::ffmpeg::is_ready()
 }
 
+// --- Lápiz de pantalla (HU-13) ---
+
+/// Abre el lápiz para dibujar sobre la pantalla (HU-13).
+///
+/// Abre dos ventanas: una transparente donde se dibuja y una barra pequeña con
+/// los mandos. El porqué de que sean dos está en [`crate::draw`].
+///
+/// # Errors
+///
+/// Falla si el escritorio no se puede medir o las ventanas no se pueden crear.
+/// Es asíncrono porque crear ventanas desde un comando síncrono bloquea el hilo
+/// principal de Tauri, y la llamada no vuelve nunca. Le pasa igual al overlay.
+#[tauri::command]
+pub async fn open_screen_draw(app: AppHandle) -> Result<()> {
+    crate::draw::open(&app)
+}
+
+/// Cierra el lápiz de pantalla. Es idempotente.
+#[tauri::command]
+pub fn close_screen_draw(app: AppHandle) {
+    crate::draw::close(&app);
+}
+
+/// Enciende o apaga el lápiz (HU-13).
+///
+/// Apagado, la ventana del trazo deja pasar los clics y el escritorio se usa con
+/// normalidad, que es lo que la historia pide expresamente.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::WrongState`] si el lápiz no está abierto.
+#[tauri::command]
+pub fn set_screen_drawing(drawing: bool, app: AppHandle) -> Result<()> {
+    crate::draw::set_drawing(&app, drawing)
+}
+
 // --- Enviar a (HU-27) ---
 
 /// Un destino tal como lo ve la interfaz.

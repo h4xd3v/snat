@@ -8,6 +8,7 @@
 
 mod actions;
 mod commands;
+mod draw;
 mod error;
 mod events;
 mod export;
@@ -85,6 +86,9 @@ fn main() {
             commands::heal_capture,
             commands::export_webm,
             commands::trim_recording,
+            commands::open_screen_draw,
+            commands::close_screen_draw,
+            commands::set_screen_drawing,
             commands::share_destinations,
             commands::send_to,
             commands::combine_captures,

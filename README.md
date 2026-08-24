@@ -314,6 +314,26 @@ El porqué de las dos cosas —y un fallo que solo apareció midiendo el píxel
 exportado— está en
 [`docs/adr/0009`](docs/adr/0009-acabado-de-la-imagen.md).
 
+## Dibujar sobre la pantalla
+
+**Dibujar en pantalla** abre un lápiz para señalar cosas mientras grabas. Salen
+dos ventanas: una transparente donde se dibuja y una barra pequeña con los
+mandos.
+
+La barra tiene un interruptor. **Apagado —que es como se abre— los clics
+atraviesan la ventana del trazo** y el escritorio se usa con normalidad; lo
+dibujado se sigue viendo. Encendido, el lápiz coge el ratón y dibujas. Se sale
+con «Salir» o con Esc.
+
+Los trazos **se desvanecen solos**: se quedan un segundo y medio y se van en dos.
+Dibujar sobre la pantalla sirve para señalar algo *ahora*, y si el trazo se
+quedara, a los diez segundos la pantalla sería una maraña tapando lo que se
+explica.
+
+En el vídeo sale todo tal cual: la grabación captura el monitor, y estas ventanas
+están en el monitor. El porqué de que sean dos está en
+[`docs/adr/0011`](docs/adr/0011-lapiz-de-pantalla.md).
+
 ## Recortar una grabación
 
 Al terminar de grabar aparece una **línea de tiempo** con dos extremos. Mueves
