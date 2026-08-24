@@ -163,7 +163,12 @@ pub struct Recording {
 pub struct Finished {
     /// Archivo escrito.
     pub path: std::path::PathBuf,
-    /// Duración del vídeo, sin contar las pausas.
+    /// Duración **del archivo**, medida sobre el vídeo escrito.
+    ///
+    /// No es lo mismo que lo que duró la sesión: si el codificador no siguió el
+    /// ritmo de la pantalla, los fotogramas que no llegaron no se escribieron y
+    /// el archivo dura menos. Se enseña esta porque es la que describe lo que
+    /// hay en el disco, y es la que acota la línea de tiempo (HU-12).
     ///
     /// Se serializa en segundos: la interfaz la formatea a su manera y un
     /// objeto con segundos y nanosegundos no le sirve de nada.
@@ -357,11 +362,24 @@ impl Recording {
         }
 
         let bytes = std::fs::metadata(&self.output).map(|meta| meta.len()).unwrap_or(0);
-        tracing::info!(path = %self.output.display(), ?duration, bytes, "grabación terminada");
+
+        // Lo que dura el archivo, no lo que duró la sesión: si el codificador no
+        // siguió el ritmo, hay fotogramas que no se escribieron. Ver
+        // [`crate::ffmpeg::duration_of`].
+        let written = crate::ffmpeg::duration_of(&self.output).unwrap_or(duration);
+        if written.abs_diff(duration) > Duration::from_secs(1) {
+            tracing::warn!(
+                ?duration,
+                ?written,
+                "el vídeo dura menos que la sesión: se perdieron fotogramas"
+            );
+        }
+
+        tracing::info!(path = %self.output.display(), ?written, bytes, "grabación terminada");
 
         Ok(Finished {
             path: self.output.clone(),
-            duration,
+            duration: written,
             bytes,
             size: (self.spec.width, self.spec.height),
         })

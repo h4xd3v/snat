@@ -296,6 +296,23 @@ export function exportWebm(path: string): Promise<string> {
   return call<string>('export_webm', { path })
 }
 
+/**
+ * Recorta una grabación por la línea de tiempo (HU-12).
+ *
+ * Con `remove` a `false` se queda con el tramo; con `true` lo quita y pega lo
+ * que hay a los lados. El archivo original no se toca.
+ *
+ * @returns la ruta del resultado, que queda junto al vídeo.
+ */
+export function trimRecording(
+  path: string,
+  start: number,
+  end: number,
+  remove: boolean,
+): Promise<string> {
+  return call<string>('trim_recording', { path, start, end, remove })
+}
+
 // --- Enviar a (HU-27) ---
 
 /** Los destinos disponibles; la interfaz dibuja un botón por cada uno. */

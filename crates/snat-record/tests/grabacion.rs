@@ -284,3 +284,79 @@ fn better_quality_produces_a_bigger_file() {
 
     assert!(tamanos[1] > tamanos[0], "ligera {} B, alta {} B", tamanos[0], tamanos[1]);
 }
+
+// --- Recorte y corte (HU-12) ---
+
+/// Duración del vídeo según `ffprobe`, en segundos.
+fn seconds_of(path: &std::path::Path) -> f64 {
+    probe(path, "duration").parse().unwrap_or(0.0)
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la recorta"]
+fn keeping_a_span_leaves_a_shorter_playable_video() {
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 8);
+    let entero = seconds_of(&finished.path);
+
+    let span = snat_record::Span::new(Duration::from_secs(2), Duration::from_secs(5)).unwrap();
+    let recorte = snat_record::trim_keep(&finished.path, span).unwrap();
+
+    assert!(recorte.is_file(), "no se escribió {}", recorte.display());
+    assert_eq!(probe(&recorte, "codec_name"), "h264");
+
+    // Copiar solo corta en fotogramas clave, y Snat pone uno cada dos segundos;
+    // por eso la tolerancia y no una igualdad exacta.
+    let trozo = seconds_of(&recorte);
+    assert!(trozo < entero, "el recorte ({trozo}) no es más corto que el original ({entero})");
+    assert!((trozo - 3.0).abs() < 2.5, "el recorte dura {trozo} s en vez de unos 3");
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la recorta"]
+fn removing_a_middle_span_leaves_a_continuous_video() {
+    // Es la otra mitad del criterio: los cortes interiores tienen que producir
+    // un archivo continuo, no dos.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 9);
+    let entero = seconds_of(&finished.path);
+
+    let span = snat_record::Span::new(Duration::from_secs(3), Duration::from_secs(6)).unwrap();
+    let cortado = snat_record::trim_remove(&finished.path, span).unwrap();
+
+    assert!(cortado.is_file(), "no se escribió {}", cortado.display());
+    assert_eq!(probe(&cortado, "codec_name"), "h264");
+
+    let queda = seconds_of(&cortado);
+    assert!(queda < entero, "lo que queda ({queda}) no es más corto que el original ({entero})");
+    assert!(queda > 1.0, "no quedó casi nada: {queda} s");
+}
+
+#[test]
+#[ignore = "graba la pantalla real y la recorta"]
+fn removing_from_the_start_is_just_keeping_the_tail() {
+    // Sin nada delante que pegar, no hacen falta archivos intermedios.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 6);
+
+    let span = snat_record::Span::new(Duration::ZERO, Duration::from_secs(3)).unwrap();
+    let cortado = snat_record::trim_remove(&finished.path, span).unwrap();
+
+    assert!(cortado.is_file());
+    assert_eq!(probe(&cortado, "codec_name"), "h264");
+}
+
+#[test]
+#[ignore = "graba la pantalla real"]
+fn the_reported_length_is_the_one_the_file_has() {
+    // El contador de la sesión mide reloj de pared y el archivo puede durar
+    // menos. Enseñar el reloj sería mentir sobre el archivo, y acotar la línea
+    // de tiempo (HU-12) con él daría un extremo que no existe.
+    let folder = tempfile::tempdir().unwrap();
+    let finished = record_for(folder.path(), 6);
+
+    let real = seconds_of(&finished.path);
+    let dicho = finished.duration.as_secs_f64();
+
+    assert!((real - dicho).abs() < 0.5, "dice {dicho} s y el archivo tiene {real} s");
+}

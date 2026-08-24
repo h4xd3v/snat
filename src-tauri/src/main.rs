@@ -84,6 +84,7 @@ fn main() {
             commands::simplify_capture,
             commands::heal_capture,
             commands::export_webm,
+            commands::trim_recording,
             commands::share_destinations,
             commands::send_to,
             commands::combine_captures,

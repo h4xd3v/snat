@@ -14,6 +14,9 @@ snat-core.workspace = true
 chrono.workspace = true
 ffmpeg-sidecar.workspace = true
 serde.workspace = true
+# Los trozos intermedios de un corte interior (HU-12) viven en una carpeta
+# temporal que se borra sola aunque FFmpeg falle a mitad.
+tempfile.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 windows-capture.workspace = true
@@ -23,7 +26,6 @@ windows-capture.workspace = true
 # el MP4 resultante en las pruebas de extremo a extremo.
 ffmpeg-sidecar.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

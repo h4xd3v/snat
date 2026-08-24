@@ -10,6 +10,7 @@
     encoderReady,
     exportGif,
     exportWebm,
+    trimRecording,
     pauseRecording,
     resumeRecording,
     recordingStatus,
@@ -57,6 +58,37 @@
   let converted = $state<Record<'gif' | 'webm', string | null>>({ gif: null, webm: null })
   /** Qué formato se está convirtiendo ahora mismo, si alguno. */
   let converting = $state<'gif' | 'webm' | null>(null)
+
+  // --- Línea de tiempo (HU-12) ---
+
+  /** Principio y final del tramo elegido, en segundos. */
+  let from = $state(0)
+  let to = $state(0)
+  /** Ruta del último recorte, para poder ir a verlo. */
+  let trimmed = $state<string | null>(null)
+  let trimming = $state(false)
+
+  /** El tramo elegido tiene que tener algo dentro para poder hacer nada con él. */
+  const spanIsUsable = $derived(to - from >= 0.5)
+
+  /**
+   * Recorta o corta, según lo que se pida.
+   *
+   * El original no se toca: el resultado sale al lado, así que equivocarse de
+   * tramo no cuesta la grabación.
+   */
+  async function trim(remove: boolean) {
+    if (finished === null || !spanIsUsable) return
+
+    trimming = true
+    try {
+      trimmed = await trimRecording(finished.path, from, to, remove)
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      trimming = false
+    }
+  }
 
   async function convert(format: (typeof FORMATS)[number]) {
     if (finished === null) return
@@ -124,6 +156,11 @@
   function finish() {
     void run(async () => {
       finished = await stopRecording()
+      // De partida se elige el vídeo entero: mover un extremo es más natural
+      // que tener que crear la selección desde cero.
+      from = 0
+      to = finished?.duration ?? 0
+      trimmed = null
       status = null
     })
   }
@@ -198,10 +235,97 @@
         {/if}
       {/each}
     </p>
+
+    <div class="timeline">
+      <label>
+        <span>Desde <span class="data">{lengthOf(from)}</span></span>
+        <input
+          type="range"
+          min="0"
+          max={finished.duration}
+          step="0.1"
+          value={from}
+          oninput={(e) => {
+            from = Math.min(Number(e.currentTarget.value), to)
+          }}
+        />
+      </label>
+      <label>
+        <span>Hasta <span class="data">{lengthOf(to)}</span></span>
+        <input
+          type="range"
+          min="0"
+          max={finished.duration}
+          step="0.1"
+          value={to}
+          oninput={(e) => {
+            to = Math.max(Number(e.currentTarget.value), from)
+          }}
+        />
+      </label>
+
+      <div class="trim-actions">
+        <button
+          type="button"
+          class="link"
+          disabled={trimming || !spanIsUsable}
+          title="Se queda con el tramo elegido y descarta el resto, sin recodificar"
+          onclick={() => trim(false)}
+        >
+          {trimming ? 'Recortando…' : 'Quedarme con el tramo'}
+        </button>
+        <button
+          type="button"
+          class="link"
+          disabled={trimming || !spanIsUsable}
+          title="Quita el tramo elegido y pega lo que queda a los lados"
+          onclick={() => trim(true)}
+        >
+          Quitar el tramo
+        </button>
+        {#if trimmed}
+          {@const hecho = trimmed}
+          <button type="button" class="link" onclick={() => run(() => revealInExplorer(hecho))}>
+            Recorte listo — ver en la carpeta
+          </button>
+        {/if}
+      </div>
+    </div>
   {/if}
 </div>
 
 <style>
+  .timeline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .timeline label {
+    display: grid;
+    grid-template-columns: 12ch 1fr;
+    gap: var(--space-2);
+    align-items: center;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+  }
+
+  .timeline input {
+    width: 100%;
+    accent-color: var(--snat-red);
+  }
+
+  .trim-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
   .recorder {
     display: flex;
     flex-wrap: wrap;

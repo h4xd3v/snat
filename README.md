@@ -314,6 +314,27 @@ El porqué de las dos cosas —y un fallo que solo apareció midiendo el píxel
 exportado— está en
 [`docs/adr/0009`](docs/adr/0009-acabado-de-la-imagen.md).
 
+## Recortar una grabación
+
+Al terminar de grabar aparece una **línea de tiempo** con dos extremos. Mueves
+«desde» y «hasta» y eliges qué hacer con el tramo: **quedarte con él** o
+**quitarlo**, pegando lo que queda a los lados.
+
+Ninguna de las dos recodifica: copian los flujos tal cual, así que el recorte
+tarda lo que tarde el disco y **no pierde calidad**. El precio es que solo se
+puede cortar en un fotograma clave, y por eso Snat graba con uno cada dos
+segundos: con el valor de fábrica de x264 —uno cada ocho— un recorte dejaba de
+parecer un recorte.
+
+El archivo original no se toca: el resultado sale al lado con el sufijo
+`_recorte` o `_cortado`.
+
+Ojo a un detalle que sorprende: la duración que ves es la **del archivo**, y
+puede ser menor que el tiempo que estuviste grabando. Si el codificador no sigue
+el ritmo de la pantalla, los fotogramas que no llegan no se escriben. Es
+incómodo de leer y es lo cierto. El porqué de todo esto está en
+[`docs/adr/0010`](docs/adr/0010-recorte-de-video.md).
+
 ## Enviar a
 
 Bajo la última captura hay una fila de destinos: **portapapeles**, **una carpeta

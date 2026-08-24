@@ -81,6 +81,12 @@ pub fn encode_args(spec: &StreamSpec, output: &Path) -> Vec<String> {
     push("yuv420p");
     push("-movflags");
     push("+faststart");
+    // Un fotograma clave cada dos segundos. Por omisión x264 pone uno cada
+    // doscientos cincuenta, y recortar sin recodificar (HU-12) solo puede cortar
+    // en un fotograma clave: con el valor de fábrica, pedir un corte en el
+    // segundo 5 podía dar el 0 o el 8. Cuesta unos pocos por ciento de tamaño.
+    push("-g");
+    push(&(u32::from(spec.fps) * 2).max(1).to_string());
 
     args.push(output.display().to_string());
     args

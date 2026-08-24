@@ -868,6 +868,46 @@ pub async fn export_webm(path: PathBuf, app: AppHandle) -> Result<PathBuf> {
     Ok(webm)
 }
 
+/// Recorta una grabación por la línea de tiempo (HU-12).
+///
+/// Con `remove` a `false` se queda con el tramo elegido; con `true` lo quita y
+/// pega lo que hay a los lados. En los dos casos copia los flujos sin
+/// recodificar, así que no se pierde calidad.
+///
+/// El archivo original **no se toca**: el resultado sale al lado, con sufijo.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Record`] si el tramo no tiene sentido, si la grabación
+/// ya no está o si FFmpeg falla.
+#[tauri::command]
+pub async fn trim_recording(
+    path: PathBuf,
+    start: f64,
+    end: f64,
+    remove: bool,
+    app: AppHandle,
+) -> Result<PathBuf> {
+    let span = snat_record::Span::new(
+        std::time::Duration::from_secs_f64(start.max(0.0)),
+        std::time::Duration::from_secs_f64(end.max(0.0)),
+    )?;
+
+    // Copiar flujos es rápido, pero un corte interior lanza FFmpeg tres veces.
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        if remove {
+            snat_record::trim_remove(&path, span)
+        } else {
+            snat_record::trim_keep(&path, span)
+        }
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, ());
+    Ok(result)
+}
+
 /// `true` si FFmpeg ya está disponible sin tener que descargarlo.
 ///
 /// La interfaz lo consulta para avisar de que la primera grabación tardará más

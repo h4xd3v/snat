@@ -54,6 +54,45 @@ pub fn resolve() -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Cuánto dura de verdad un vídeo, según `ffprobe`.
+///
+/// # Por qué hace falta preguntarlo
+///
+/// El contador de la sesión mide **reloj de pared**, y el archivo puede durar
+/// menos: si el codificador no sigue el ritmo de la pantalla, los fotogramas que
+/// no llegan no se escriben. Medido sobre una grabación real, cuarenta segundos
+/// de reloj dieron treinta de vídeo.
+///
+/// Enseñar el reloj sería mentir sobre el archivo, y usarlo para la línea de
+/// tiempo (HU-12) daría un extremo que no existe.
+///
+/// Devuelve `None` si `ffprobe` no está o no sabe responder; quien llama se
+/// queda entonces con lo que tenía, que es peor pero no es nada.
+#[must_use]
+pub fn duration_of(path: &std::path::Path) -> Option<std::time::Duration> {
+    // `ffprobe` viaja en el mismo paquete que `ffmpeg` y queda a su lado; el
+    // sidecar no expone una función para localizarlo.
+    let probe = ffmpeg_sidecar::paths::ffmpeg_path().parent()?.join("ffprobe.exe");
+
+    let output = std::process::Command::new(probe)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=duration",
+            "-of",
+            "default=nw=1:nk=1",
+        ])
+        .arg(path)
+        .output()
+        .ok()?;
+
+    let seconds: f64 = String::from_utf8_lossy(&output.stdout).trim().parse().ok()?;
+    (seconds.is_finite() && seconds > 0.0).then(|| std::time::Duration::from_secs_f64(seconds))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
