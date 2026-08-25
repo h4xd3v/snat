@@ -348,7 +348,7 @@ HISTORIAS: list[Historia] = [
         "la aplicación: con tres capturas marcadas solo la guía de pasos está "
         "disponible, y las tres montan bien (guía numerada, comparación y ficha "
         "con su banda de título)",
-        "2026-08-25", "2026-08-25", "2026-08-25", "",
+        "2026-08-25", "2026-08-25", "2026-08-25", "02cf17c",
         "Se apoya en el motor de composición de HU-21. El texto se dibuja con la "
         "tipografía del sistema, sin empaquetar ninguna.",
     ),
