@@ -234,7 +234,7 @@ HISTORIAS: list[Historia] = [
         "narrar deja una sola pista + verificación en la aplicación: cortando la "
         "narración en el segundo 1,73 de un montaje de 6, el archivo mide 6,000 s "
         "de imagen y 5,995 de voz",
-        "2026-08-25", "2026-08-25", "2026-08-25", "(este commit)",
+        "2026-08-25", "2026-08-25", "2026-08-25", "5727342",
         "La voz se graba viendo el montaje dentro de la aplicación, para que caiga "
         "donde toca. El vídeo manda sobre la duración: callarse antes no recorta "
         "el montaje. Ver ADR 0012.",
