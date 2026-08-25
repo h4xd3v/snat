@@ -26,6 +26,15 @@
     onregion: (mode: RegionMode) => void
     onapplyregion: () => void
     oncancelregion: () => void
+    /** Giros de un cuarto aplicados a la imagen (HU-18). */
+    turns: number
+    /** Factor de tamaño de la imagen (HU-18). */
+    zoom: number
+    /** Margen del lienzo extendido (HU-18). */
+    margin: number
+    onrotate: () => void
+    onzoom: (zoom: number) => void
+    onmargin: (margin: number) => void
     /** Acabado de la imagen entera (HU-22). */
     effects: Effects
     oneffects: (effects: Effects) => void
@@ -56,6 +65,12 @@
     onregion,
     onapplyregion,
     oncancelregion,
+    turns,
+    zoom,
+    margin,
+    onrotate,
+    onzoom,
+    onmargin,
     effects,
     oneffects,
     detail,
@@ -149,6 +164,12 @@
       steps: [['Rectas', 0], ['Redondeadas', 16], ['Muy redondeadas', 40]],
     },
   ]
+
+  /** Tamaños que se ofrecen, como porcentaje del original. */
+  const ZOOMS = [0.25, 0.5, 1, 2]
+
+  /** Márgenes del lienzo extendido, en píxeles. */
+  const MARGINS = [0, 40, 120]
 
   /** Intensidades de ocultación, en píxeles. */
   const STRENGTHS = [6, 14, 28]
@@ -299,6 +320,34 @@
     >
       Simplificar
     </button>
+    <button
+      type="button"
+      class="ghost"
+      title="Gira la imagen un cuarto de vuelta a la derecha; las anotaciones giran con ella"
+      onclick={onrotate}
+    >
+      Girar{turns === 0 ? '' : ` (${turns * 90}°)`}
+    </button>
+    <select
+      aria-label="Tamaño"
+      title="Cambia el tamaño de la imagen; las anotaciones se escalan con ella"
+      value={String(zoom)}
+      onchange={(e) => onzoom(Number(e.currentTarget.value))}
+    >
+      {#each ZOOMS as step (step)}
+        <option value={String(step)}>{Math.round(step * 100)} %</option>
+      {/each}
+    </select>
+    <select
+      aria-label="Lienzo"
+      title="Hace sitio alrededor de la captura para anotar sin taparla"
+      value={String(margin)}
+      onchange={(e) => onmargin(Number(e.currentTarget.value))}
+    >
+      {#each MARGINS as step (step)}
+        <option value={String(step)}>{step === 0 ? 'Sin margen' : `Margen ${step}`}</option>
+      {/each}
+    </select>
     <select
       aria-label="Nivel de simplificación"
       title="Cuánto se agrupa: de una pieza por palabra a una por panel"

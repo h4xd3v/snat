@@ -269,11 +269,13 @@ HISTORIAS: list[Historia] = [
         "girarla o ampliar el lienzo.",
         "El recorte se deshace con Ctrl+Z; las anotaciones se desplazan con la "
         "imagen; recortar dos veces se compone bien.",
-        "Parcial", "Sí",
-        "13 pruebas de recorte y composición + verificación con el ratón, "
-        "incluido deshacer",
-        "2026-08-22", "", "2026-08-22", "11cf67f",
-        "Hecho el recorte. Redimensionar, rotar y lienzo extendido pendientes.",
+        "Completada", "Sí",
+        "13 pruebas de recorte y composición + 15 de girar, redimensionar y "
+        "ampliar el lienzo + verificación en la aplicación: girado, a la mitad y "
+        "con margen, una captura de 2250 × 1280 exporta 880 × 1365",
+        "2026-08-22", "2026-08-25", "2026-08-25", "",
+        "Las tres transformaciones viven en el documento, así que se deshacen "
+        "como el recorte y las anotaciones van con la imagen.",
     ),
     Historia(
         "HU-19", "5 · Avanzadas", "Simplify",

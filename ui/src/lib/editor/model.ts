@@ -156,6 +156,27 @@ export interface Doc {
    * nueva—.
    */
   base: string | null
+  /**
+   * Giros de un cuarto de vuelta aplicados a la imagen, de 0 a 3 (HU-18).
+   *
+   * Solo cuartos: girar un ángulo cualquiera obliga a remuestrear y ensucia el
+   * texto de una captura, que es lo último que se quiere. Con cuartos el giro es
+   * exacto —los píxeles se reordenan, no se recalculan—.
+   */
+  turns: number
+  /**
+   * Factor de tamaño de la imagen; `1` la deja como está (HU-18).
+   *
+   * Sirve para bajar el peso de una captura enorme sin salir a otro programa.
+   */
+  zoom: number
+  /**
+   * Margen añadido alrededor de la imagen, en píxeles (HU-18).
+   *
+   * Es el «lienzo extendido»: hace sitio fuera de la captura para poner una
+   * flecha o una nota sin taparla.
+   */
+  margin: number
   /** Acabado de la imagen entera (HU-22). */
   effects: Effects
   /**
@@ -285,7 +306,122 @@ function jitter(seed: number): number {
 
 /** Documento sin anotaciones, sin recortar y sin acabado. */
 export function emptyDoc(): Doc {
-  return { annotations: [], crop: null, base: null, effects: defaultEffects() }
+  return {
+    annotations: [],
+    crop: null,
+    base: null,
+    turns: 0,
+    zoom: 1,
+    margin: 0,
+    effects: defaultEffects(),
+  }
+}
+
+/**
+ * Color con el que se rellena el lienzo extendido.
+ *
+ * Blanco, porque una captura ampliada acaba casi siempre en un documento.
+ */
+export const CANVAS_FILL = '#FFFFFF'
+
+/** Cuánto puede reducirse o ampliarse la imagen. */
+export const ZOOM_RANGE = { min: 0.1, max: 4 } as const
+
+/**
+ * Gira la imagen un cuarto de vuelta a la derecha (HU-18).
+ *
+ * Las anotaciones giran con ella: una flecha que señalaba algo tiene que seguir
+ * señalándolo. Un punto `(x, y)` de un lienzo de `ancho × alto` acaba en
+ * `(alto - y, x)`, que es la rotación de toda la vida escrita para píxeles.
+ *
+ * `size` es el tamaño **visible antes** de girar.
+ */
+export function rotateDoc(doc: Doc, size: { width: number; height: number }): Doc {
+  const turn = (point: Point): Point => ({ x: size.height - point.y, y: point.x })
+
+  const annotations = doc.annotations.map((annotation): Annotation => {
+    switch (annotation.kind) {
+      case 'arrow':
+      case 'line':
+        return { ...annotation, from: turn(annotation.from), to: turn(annotation.to) }
+      case 'step':
+      case 'text':
+        return { ...annotation, at: turn(annotation.at) }
+      default: {
+        // Una caja gira por dos esquinas opuestas y se vuelve a normalizar: al
+        // girar, la que era superior izquierda deja de serlo.
+        const { box } = annotation
+        const a = turn({ x: box.x, y: box.y })
+        const b = turn({ x: box.x + box.width, y: box.y + box.height })
+        return { ...annotation, box: boxFrom(a, b) }
+      }
+    }
+  })
+
+  return { ...doc, annotations, turns: (doc.turns + 1) % 4 }
+}
+
+/**
+ * Cambia el tamaño de la imagen (HU-18).
+ *
+ * Las anotaciones se escalan con ella. El grosor del trazo **no** se toca: son
+ * píxeles de pantalla y a la mitad de tamaño un trazo de 4 px sigue queriendo
+ * verse, no convertirse en 2.
+ */
+export function resizeDoc(doc: Doc, zoom: number): Doc {
+  const clamped = Math.min(Math.max(zoom, ZOOM_RANGE.min), ZOOM_RANGE.max)
+  const factor = clamped / doc.zoom
+
+  const annotations = doc.annotations.map((annotation) =>
+    applyTransform(annotation, {
+      dx: 0,
+      dy: 0,
+      scaleX: factor,
+      scaleY: factor,
+    }),
+  )
+
+  // `applyTransform` escala el tamaño pero no mueve el ancla proporcionalmente;
+  // eso se hace aquí, que es donde se sabe que el cambio es global.
+  const moved = annotations.map((annotation) => scaleAnchor(annotation, factor))
+
+  return { ...doc, annotations: moved, zoom: clamped }
+}
+
+/** Mueve el ancla de una anotación al escalar la imagen entera. */
+function scaleAnchor(annotation: Annotation, factor: number): Annotation {
+  const at = (point: Point): Point => ({ x: point.x * factor, y: point.y * factor })
+
+  switch (annotation.kind) {
+    case 'arrow':
+    case 'line':
+      return { ...annotation, from: at(annotation.from), to: at(annotation.to) }
+    case 'step':
+    case 'text':
+      return { ...annotation, at: at(annotation.at) }
+    default:
+      return {
+        ...annotation,
+        box: { ...annotation.box, x: annotation.box.x * factor, y: annotation.box.y * factor },
+      }
+  }
+}
+
+/**
+ * Amplía el lienzo alrededor de la imagen (HU-18).
+ *
+ * Las anotaciones se desplazan con la imagen, que se queda centrada en el
+ * lienzo nuevo. Poner el margen a cero lo deshace.
+ */
+export function extendDoc(doc: Doc, margin: number): Doc {
+  const next = Math.max(0, Math.round(margin))
+  const shift = next - doc.margin
+
+  const annotations = doc.annotations.map((annotation) =>
+    applyTransform(annotation, { dx: shift, dy: shift, scaleX: 1, scaleY: 1 }),
+  )
+
+  return { ...doc, annotations, margin: next }
 }
 
 /** Qué se hace con la zona que el usuario arrastra sobre la imagen. */
@@ -759,12 +895,25 @@ export function cropDoc(doc: Doc, box: Box): Doc {
 }
 
 /**
- * Tamaño de lo que se ve, que es el del recorte o el de la captura entera.
+ * Tamaño de lo que se ve.
+ *
+ * Parte del recorte —o de la captura entera— y le aplica lo que HU-18 permite
+ * hacerle a la imagen: girarla, cambiarle el tamaño y ampliarle el lienzo. El
+ * orden importa: girar y escalar afectan a la captura, y el margen se suma
+ * después porque rodea al resultado.
  */
 export function visibleSize(doc: Doc, full: { width: number; height: number }) {
-  return doc.crop === null
-    ? full
-    : { width: doc.crop.width, height: doc.crop.height }
+  const source = doc.crop === null ? full : { width: doc.crop.width, height: doc.crop.height }
+  // Un cuarto y tres cuartos de vuelta intercambian los lados; media vuelta no.
+  const turned =
+    doc.turns % 2 === 0
+      ? source
+      : { width: source.height, height: source.width }
+
+  return {
+    width: Math.round(turned.width * doc.zoom) + doc.margin * 2,
+    height: Math.round(turned.height * doc.zoom) + doc.margin * 2,
+  }
 }
 
 /** Región de la captura original que hay que pintar de fondo. */

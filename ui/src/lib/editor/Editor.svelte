@@ -371,7 +371,18 @@
         height: picture.naturalHeight,
       })
 
-      shapeLayer.add(backdropNode(picture, region, doc.effects))
+      shapeLayer.add(
+        backdropNode(
+          picture,
+          region,
+          doc.effects,
+          { turns: doc.turns, zoom: doc.zoom, margin: doc.margin },
+          model.visibleSize(doc, {
+            width: picture.naturalWidth,
+            height: picture.naturalHeight,
+          }),
+        ),
+      )
       fit()
     }
 
@@ -517,6 +528,19 @@
     selectedId = null
     if (mode === 'crop') commit(model.cropDoc(doc, box))
     else void removeObject(box)
+  }
+
+  /** Gira la imagen un cuarto de vuelta (HU-18). */
+  function rotate() {
+    if (picture === null) return
+
+    selectedId = null
+    commit(
+      model.rotateDoc(
+        doc,
+        model.visibleSize(doc, { width: picture.naturalWidth, height: picture.naturalHeight }),
+      ),
+    )
   }
 
   function cancelRegion() {
@@ -742,6 +766,12 @@
     onredo={() => (history = model.redo(history))}
     ondelete={removeSelected}
     onexport={exportTo}
+    turns={doc.turns}
+    zoom={doc.zoom}
+    margin={doc.margin}
+    onrotate={rotate}
+    onzoom={(next) => commit(model.resizeDoc(doc, next))}
+    onmargin={(next) => commit(model.extendDoc(doc, next))}
     {regionMode}
     canApplyRegion={regionDraft !== null}
     onregion={startRegion}

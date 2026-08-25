@@ -221,6 +221,20 @@ mientras están activas en vez de dejarlo a la intuición.
 
 Ninguna de las tres toca el archivo original: protegen la copia que exportas.
 
+## Girar, redimensionar y ampliar el lienzo
+
+Junto a **Recortar…** hay tres mandos más que cambian la imagen misma:
+
+- **Girar** la da un cuarto de vuelta a la derecha. Solo cuartos: girar un ángulo
+  cualquiera obliga a remuestrear y ensucia el texto de una captura.
+- **Tamaño** la reduce o la amplía, para bajar el peso de una captura enorme sin
+  salir a otro programa.
+- **Lienzo** hace sitio alrededor para poner una flecha o una nota sin taparla.
+
+Las anotaciones van con la imagen en los tres casos: una flecha que señalaba algo
+sigue señalándolo después de girar. Y los tres se combinan y se deshacen como
+todo lo demás.
+
 ## Simplificar
 
 **Simplificar** sustituye el contenido de la captura por bloques de color: la

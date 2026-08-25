@@ -9,6 +9,7 @@ import {
   canUndo,
   commit,
   createAnnotation,
+  extendDoc,
   cropDoc,
   defaultEffects,
   frameMargin,
@@ -28,6 +29,8 @@ import {
   replace,
   readableInk,
   replaceSketch,
+  resizeDoc,
+  rotateDoc,
   sketchAnnotations,
   sourceRegion,
   startHistory,
@@ -36,6 +39,7 @@ import {
   stepRadius,
   transformFromNode,
   visibleSize,
+  ZOOM_RANGE,
   undo,
   type Annotation,
   type Doc,
@@ -679,7 +683,7 @@ describe('simplificar (HU-19)', () => {
     // Cambiar el nivel y repetir es el uso normal; si se apilara, la pasada
     // nueva quedaría debajo y el usuario no vería ningún cambio.
     const primero = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
-    const conEsquema = { annotations: primero, crop: null, base: null, effects: defaultEffects() }
+    const conEsquema = { ...emptyDoc(), annotations: primero }
     const segundo = sketchAnnotations(sketch, { width: 80, height: 60 }, 10)
 
     const despues = replaceSketch(
@@ -693,7 +697,7 @@ describe('simplificar (HU-19)', () => {
 
   it('el esquema nuevo se queda debajo de lo que dibujó el usuario', () => {
     const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
-    const doc = { annotations: [flecha], crop: null, base: null, effects: defaultEffects() }
+    const doc = { ...emptyDoc(), annotations: [flecha] }
     const blocks = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
 
     const despues = replaceSketch(doc, [], blocks)
@@ -704,7 +708,7 @@ describe('simplificar (HU-19)', () => {
   it('el esquema no toca la imagen de fondo', () => {
     // Simplificar dibuja encima; quitar un objeto (HU-20) es lo único que
     // cambia los píxeles de debajo.
-    const doc = { annotations: [], crop: null, base: 'retocada.png', effects: defaultEffects() }
+    const doc = { ...emptyDoc(), base: 'retocada.png' }
     const blocks = sketchAnnotations(sketch, { width: 80, height: 60 }, 1)
 
     expect(replaceSketch(doc, [], blocks).base).toBe('retocada.png')
@@ -714,7 +718,7 @@ describe('simplificar (HU-19)', () => {
     // Pasa al simplificar después de deshacer: los identificadores recordados
     // apuntan a anotaciones que ya no existen.
     const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 9, y: 9 }, '99')
-    const doc = { annotations: [flecha], crop: null, base: null, effects: defaultEffects() }
+    const doc = { ...emptyDoc(), annotations: [flecha] }
 
     expect(replaceSketch(doc, ['1', '2', '3'], []).annotations).toEqual([flecha])
   })
@@ -824,5 +828,128 @@ describe('acabado de la imagen (HU-22)', () => {
 
     expect(isMask(marca)).toBe(false)
     expect(isIrreversible(marca)).toBe(false)
+  })
+})
+
+describe('transformar la imagen (HU-18)', () => {
+  const lienzo = { width: 800, height: 600 }
+
+  it('sin tocar nada, lo visible es la captura entera', () => {
+    expect(visibleSize(emptyDoc(), lienzo)).toEqual(lienzo)
+  })
+
+  it('un cuarto de vuelta intercambia los lados', () => {
+    const girado = rotateDoc(emptyDoc(), lienzo)
+
+    expect(girado.turns).toBe(1)
+    expect(visibleSize(girado, lienzo)).toEqual({ width: 600, height: 800 })
+  })
+
+  it('media vuelta deja los lados como estaban', () => {
+    const dos = rotateDoc(rotateDoc(emptyDoc(), lienzo), { width: 600, height: 800 })
+
+    expect(dos.turns).toBe(2)
+    expect(visibleSize(dos, lienzo)).toEqual(lienzo)
+  })
+
+  it('cuatro cuartos vuelven al principio', () => {
+    let doc = emptyDoc()
+    let size = lienzo
+    for (let i = 0; i < 4; i++) {
+      doc = rotateDoc(doc, size)
+      size = visibleSize(doc, lienzo)
+    }
+
+    expect(doc.turns).toBe(0)
+    expect(visibleSize(doc, lienzo)).toEqual(lienzo)
+  })
+
+  it('las anotaciones giran con la imagen', () => {
+    // Una flecha que señalaba algo tiene que seguir señalándolo.
+    const flecha = createAnnotation('arrow', defaultStyle(), { x: 0, y: 0 }, { x: 100, y: 0 }, '1')
+    const doc = rotateDoc({ ...emptyDoc(), annotations: [flecha] }, lienzo)
+
+    // La esquina superior izquierda pasa a ser la superior derecha.
+    expect(doc.annotations[0]).toMatchObject({
+      from: { x: 600, y: 0 },
+      to: { x: 600, y: 100 },
+    })
+  })
+
+  it('una caja girada sigue siendo una caja bien formada', () => {
+    // Al girar, la esquina que era superior izquierda deja de serlo; sin
+    // normalizar saldrían anchuras negativas.
+    const caja = createAnnotation('rect', defaultStyle(), { x: 10, y: 20 }, { x: 60, y: 50 }, '1')
+    const doc = rotateDoc({ ...emptyDoc(), annotations: [caja] }, lienzo)
+
+    // Los lados se intercambian y la caja sigue teniendo medidas positivas.
+    expect(doc.annotations[0]).toMatchObject({ kind: 'rect', box: { width: 30, height: 50 } })
+  })
+
+  it('redimensionar cambia lo visible', () => {
+    const medio = resizeDoc(emptyDoc(), 0.5)
+
+    expect(medio.zoom).toBe(0.5)
+    expect(visibleSize(medio, lienzo)).toEqual({ width: 400, height: 300 })
+  })
+
+  it('el tamaño no se sale de lo razonable', () => {
+    // Ni desaparecer ni reventar la memoria.
+    expect(resizeDoc(emptyDoc(), 0).zoom).toBe(ZOOM_RANGE.min)
+    expect(resizeDoc(emptyDoc(), 1000).zoom).toBe(ZOOM_RANGE.max)
+  })
+
+  it('las anotaciones se escalan con la imagen', () => {
+    const caja = createAnnotation('rect', defaultStyle(), { x: 100, y: 100 }, { x: 200, y: 200 }, '1')
+    const doc = resizeDoc({ ...emptyDoc(), annotations: [caja] }, 0.5)
+
+    expect(doc.annotations[0]).toMatchObject({ box: { x: 50, y: 50, width: 50, height: 50 } })
+  })
+
+  it('redimensionar dos veces no acumula el factor', () => {
+    // El zoom es absoluto, no relativo: pedir 0,5 dos veces deja 0,5.
+    const caja = createAnnotation('rect', defaultStyle(), { x: 100, y: 100 }, { x: 200, y: 200 }, '1')
+    const doc = resizeDoc(resizeDoc({ ...emptyDoc(), annotations: [caja] }, 0.5), 0.5)
+
+    expect(doc.zoom).toBe(0.5)
+    expect(doc.annotations[0]).toMatchObject({ box: { x: 50, y: 50 } })
+  })
+
+  it('el lienzo extendido crece por los cuatro lados', () => {
+    const ancho = extendDoc(emptyDoc(), 40)
+
+    expect(visibleSize(ancho, lienzo)).toEqual({ width: 880, height: 680 })
+  })
+
+  it('al ampliar el lienzo la imagen se queda centrada', () => {
+    // Las anotaciones se desplazan con ella; si no, se despegarían de lo que
+    // señalaban.
+    const paso = createAnnotation('step', defaultStyle(), { x: 10, y: 10 }, { x: 10, y: 10 }, '1')
+    const doc = extendDoc({ ...emptyDoc(), annotations: [paso] }, 40)
+
+    expect(doc.annotations[0]).toMatchObject({ at: { x: 50, y: 50 } })
+  })
+
+  it('volver a poner el margen a cero lo deshace', () => {
+    const paso = createAnnotation('step', defaultStyle(), { x: 10, y: 10 }, { x: 10, y: 10 }, '1')
+    const doc = extendDoc(extendDoc({ ...emptyDoc(), annotations: [paso] }, 40), 0)
+
+    expect(doc.margin).toBe(0)
+    expect(doc.annotations[0]).toMatchObject({ at: { x: 10, y: 10 } })
+  })
+
+  it('un margen negativo no encoge el lienzo', () => {
+    expect(extendDoc(emptyDoc(), -50).margin).toBe(0)
+  })
+
+  it('girar, escalar y ampliar se combinan', () => {
+    // Los tres viven en el documento a la vez y el tamaño tiene que salir de
+    // los tres.
+    let doc = rotateDoc(emptyDoc(), lienzo)
+    doc = resizeDoc(doc, 0.5)
+    doc = extendDoc(doc, 10)
+
+    // 800×600 girado es 600×800, a la mitad 300×400, con 10 de margen 320×420.
+    expect(visibleSize(doc, lienzo)).toEqual({ width: 320, height: 420 })
   })
 })

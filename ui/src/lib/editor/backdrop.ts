@@ -1,29 +1,36 @@
 /**
- * La imagen de fondo del editor y su acabado (HU-22).
+ * La imagen de fondo del editor: su transformación y su acabado.
+ *
+ * # Qué dibuja
+ *
+ * La región visible de la captura (HU-18: recortada, girada, redimensionada y
+ * con el lienzo que se le haya ampliado) con el acabado que lleve (HU-22:
+ * borde, sombra, esquinas redondeadas o rasgado).
  *
  * # Por qué un nodo a medida y no una `Konva.Image`
  *
  * `Konva.Image` sabe hacer esquinas redondeadas, borde y sombra, pero no sabe
  * recortar por un contorno cualquiera, que es lo que pide el borde rasgado.
- * Manteniendo un solo nodo para los cuatro acabados, la silueta es siempre «el
- * camino que toque» y no hay dos formas distintas de dibujar el fondo según qué
- * casilla esté marcada.
+ * Manteniendo un solo nodo, la silueta es siempre «el camino que toque» y no hay
+ * dos formas distintas de dibujar el fondo según qué casilla esté marcada.
  *
  * # El orden de dibujado no es negociable
  *
- * 1. Si hay sombra, se rellena la silueta con un color opaco. Ese relleno no se
+ * 1. Si el lienzo está ampliado, se rellena entero: es el papel sobre el que se
+ *    apoya la captura.
+ * 2. Si hay sombra, se rellena la silueta con un color opaco. Ese relleno no se
  *    llega a ver —la imagen lo tapa— pero es lo que **proyecta la sombra**: una
  *    sombra se calcula a partir de lo que se pinta, y recortar una imagen no
  *    pinta nada que la proyecte.
- * 2. Se recorta a la silueta y se dibuja la imagen.
- * 3. Se traza el borde **encima**. Por debajo, la imagen se comería la mitad de
+ * 3. Se recorta a la silueta y se dibuja la imagen, girada y escalada.
+ * 4. Se traza el borde **encima**. Por debajo, la imagen se comería la mitad de
  *    su grosor.
  */
 
 import Konva from 'konva'
 
 import type { Box, Effects } from './model'
-import { shadowOffset, tornEdge } from './model'
+import { CANVAS_FILL, shadowOffset, tornEdge } from './model'
 
 /**
  * Color de la hoja sobre la que se apoya la captura.
@@ -46,25 +53,47 @@ const SHADOW_COLOR = 'rgba(13, 27, 42, 0.55)'
  */
 const TEAR = 14
 
+/** Lo que HU-18 le hace a la imagen antes de dibujarla. */
+export interface Placement {
+  /** Giros de un cuarto, de 0 a 3. */
+  turns: number
+  /** Factor de tamaño. */
+  zoom: number
+  /** Margen alrededor, en píxeles. */
+  margin: number
+}
+
+/** Tamaño de lo que se ve, margen incluido. */
+export interface Visible {
+  width: number
+  height: number
+}
+
 /**
- * Nodo de fondo con la región visible de la captura y su acabado.
+ * Nodo de fondo con la región visible de la captura, ya transformada.
  *
- * `region` es el trozo de la captura original que hay que enseñar (HU-18); el
- * nodo se dibuja siempre en el origen, porque las anotaciones viven en
- * coordenadas de lo visible.
+ * `region` es el trozo de la captura original que hay que enseñar; el nodo cubre
+ * todo lo visible, porque las anotaciones viven en esas coordenadas.
  */
 export function backdropNode(
   picture: HTMLImageElement,
   region: Box,
   effects: Effects,
+  placement: Placement,
+  visible: Visible,
 ): Konva.Shape {
   const offset = shadowOffset(effects)
+  // Lo que ocupa la captura dentro del lienzo, ya girada y escalada.
+  const drawn = {
+    width: visible.width - placement.margin * 2,
+    height: visible.height - placement.margin * 2,
+  }
 
   return new Konva.Shape({
     x: 0,
     y: 0,
-    width: region.width,
-    height: region.height,
+    width: visible.width,
+    height: visible.height,
     listening: false,
     fill: effects.shadow > 0 ? SHADOW_CASTER : undefined,
     stroke: effects.border > 0 ? effects.borderColor : undefined,
@@ -77,29 +106,72 @@ export function backdropNode(
     shadowOffsetX: offset,
     shadowOffsetY: offset,
     sceneFunc: (context, shape) => {
-      const { width, height } = region
+      if (placement.margin > 0) {
+        context.save()
+        context.beginPath()
+        context.rect(0, 0, visible.width, visible.height)
+        context.closePath()
+        context.setAttr('fillStyle', CANVAS_FILL)
+        context.fill()
+        context.restore()
+      }
 
-      // Una sombra se calcula a partir de lo que se pinta, y recortar una
-      // imagen no pinta nada que la proyecte: hace falta rellenar la silueta.
-      // Sin sombra no se rellena, para no meter blanco donde la captura era
-      // transparente.
+      context.save()
+      context.translate(placement.margin, placement.margin)
+
       if (effects.shadow > 0) {
-        trace(context, width, height, effects)
+        trace(context, drawn.width, drawn.height, effects)
         context.fillShape(shape)
       }
 
       context.save()
-      trace(context, width, height, effects)
+      trace(context, drawn.width, drawn.height, effects)
       context.clip()
-      context.drawImage(picture, region.x, region.y, width, height, 0, 0, width, height)
+      paint(context, picture, region, placement, drawn)
       context.restore()
 
       if (effects.border > 0) {
-        trace(context, width, height, effects)
+        trace(context, drawn.width, drawn.height, effects)
         context.strokeShape(shape)
       }
+
+      context.restore()
     },
   })
+}
+
+/**
+ * Dibuja la captura girada y escalada dentro de su hueco.
+ *
+ * Se gira alrededor del centro y se dibuja centrada: así el resultado ocupa el
+ * hueco entero sea cual sea el giro, sin tener que llevar la cuenta de qué
+ * esquina acabó dónde.
+ */
+function paint(
+  context: Konva.Context,
+  picture: HTMLImageElement,
+  region: Box,
+  placement: Placement,
+  drawn: Visible,
+): void {
+  const width = region.width * placement.zoom
+  const height = region.height * placement.zoom
+
+  context.save()
+  context.translate(drawn.width / 2, drawn.height / 2)
+  context.rotate((placement.turns % 4) * (Math.PI / 2))
+  context.drawImage(
+    picture,
+    region.x,
+    region.y,
+    region.width,
+    region.height,
+    -width / 2,
+    -height / 2,
+    width,
+    height,
+  )
+  context.restore()
 }
 
 /**
@@ -109,12 +181,7 @@ export function backdropNode(
  * combinarlas daría un papel roto con las esquinas limadas, que no se parece a
  * nada.
  */
-function trace(
-  context: Konva.Context,
-  width: number,
-  height: number,
-  effects: Effects,
-): void {
+function trace(context: Konva.Context, width: number, height: number, effects: Effects): void {
   context.beginPath()
 
   if (effects.torn) {
