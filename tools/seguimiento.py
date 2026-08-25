@@ -173,7 +173,7 @@ HISTORIAS: list[Historia] = [
         "midiendo con ffprobe: en un minuto de grabación el vídeo dura 59,90 s y "
         "el audio 59,88; las dos fuentes juntas dan una sola pista mezclada; "
         "pausar cinco segundos deja 10,00 s de vídeo y 9,98 de audio",
-        "2026-08-25", "2026-08-25", "2026-08-25", "(este commit)",
+        "2026-08-25", "2026-08-25", "2026-08-25", "0056618",
         "El sonido del sistema va por el modo escucha de WASAPI, no por un "
         "dispositivo: en este equipo no hay «Stereo Mix» y DirectShow no lo ve. "
         "Ver ADR 0012.",
