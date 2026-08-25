@@ -166,7 +166,7 @@ HISTORIAS: list[Historia] = [
         "píxeles del MP4: el recuadro sale en la esquina pedida, mide 636 px "
         "sobre los 644 pedidos, el círculo no llena su cuadrado y sin cámara no "
         "aparece un solo píxel del color",
-        "2026-08-25", "2026-08-25", "2026-08-25", "(este commit)",
+        "2026-08-25", "2026-08-25", "2026-08-25", "beee106",
         "Verificado todo salvo la entrega de fotogramas de una cámara real: en "
         "este equipo la webcam está registrada pero no conectada. La enumeración "
         "sí habla con Media Foundation. Ver ADR 0013.",
