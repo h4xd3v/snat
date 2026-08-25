@@ -273,7 +273,7 @@ HISTORIAS: list[Historia] = [
         "13 pruebas de recorte y composición + 15 de girar, redimensionar y "
         "ampliar el lienzo + verificación en la aplicación: girado, a la mitad y "
         "con margen, una captura de 2250 × 1280 exporta 880 × 1365",
-        "2026-08-22", "2026-08-25", "2026-08-25", "",
+        "2026-08-22", "2026-08-25", "2026-08-25", "179eb00",
         "Las tres transformaciones viven en el documento, así que se deshacen "
         "como el recorte y las anotaciones van con la imagen.",
     ),
