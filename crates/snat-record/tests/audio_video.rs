@@ -32,6 +32,10 @@ fn settings(folder: &Path, microphone: bool, system_audio: bool) -> RecordingSet
         fps: 10,
         quality: snat_record::Quality::Small,
         include_cursor: false,
+        // Sin cámara salvo que la prueba la pida; ver `camara.rs`.
+        camera: false,
+        camera_index: 0,
+        camera_overlay: snat_record::camera::Overlay::default(),
         microphone,
         system_audio,
         directory: folder.to_path_buf(),

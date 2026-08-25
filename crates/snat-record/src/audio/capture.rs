@@ -38,9 +38,7 @@ use windows::Win32::Media::Audio::{
     IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX,
     WAVEFORMATEXTENSIBLE, eCapture, eConsole, eRender,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, CoCreateInstance, CoIncrementMTAUsage, CoTaskMemFree,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
 
 use super::wav::{Format, Source as SampleSource, Writer};
 use crate::error::{RecordError, Result};
@@ -133,7 +131,7 @@ impl Track {
         let worker = std::thread::Builder::new()
             .name(format!("snat-audio-{}", origin.slug()))
             .spawn(move || {
-                ensure_apartment();
+                crate::com::ensure_apartment();
 
                 let ready = Session::open(origin).and_then(|session| {
                     let writer = Writer::create(&target, session.format)?;
@@ -407,37 +405,6 @@ impl Session {
     fn fault(origin: Origin, what: &str, err: &windows::core::Error) -> RecordError {
         RecordError::AudioDevice { origin: origin.slug(), reason: format!("{what}: {err}") }
     }
-}
-
-/// Deja el proceso listo para usar COM desde cualquier hebra.
-///
-/// # Por qué no se inicializa el apartamento de la hebra
-///
-/// Lo evidente sería que la hebra de captura llamara a `CoInitializeEx` y a
-/// `CoUninitialize` al terminar. Se hizo, y rompe el programa: **la grabación
-/// siguiente se cae con una violación de acceso**, reproducible, y también si se
-/// omite el cierre. El fallo solo aparece cuando la hebra del audio vive a la
-/// vez que una sesión de captura de pantalla y muere después.
-///
-/// `CoIncrementMTAUsage` es la alternativa que Windows ofrece justo para esto:
-/// declara que el proceso quiere un apartamento multihebra y lo mantiene en pie,
-/// sin atarlo al ciclo de vida de ninguna hebra. Las hebras que no inicializan
-/// nada quedan dentro de él, que es lo que WASAPI necesita.
-///
-/// Se pide una sola vez y no se deshace: el apartamento tiene que durar lo que
-/// dure el proceso.
-fn ensure_apartment() {
-    static MTA: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-
-    MTA.get_or_init(|| {
-        // SAFETY: no recibe argumentos que validar. El testigo que devuelve se
-        // descarta a propósito: soltarlo cerraría el apartamento, y sólo lo
-        // cierra quien llama a `CoDecrementMTAUsage`, cosa que aquí no se hace.
-        match unsafe { CoIncrementMTAUsage() } {
-            Ok(_) => tracing::debug!("apartamento multihebra sostenido para el audio"),
-            Err(err) => tracing::warn!(%err, "no se pudo sostener el apartamento multihebra"),
-        }
-    });
 }
 
 /// Instantes de silencio que faltan para que el audio cuadre con el reloj.

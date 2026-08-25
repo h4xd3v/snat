@@ -1,9 +1,18 @@
 <script lang="ts">
   /** Ajustes de captura, salida y atajos. */
   import { open } from '@tauri-apps/plugin-dialog'
+  import { onMount } from 'svelte'
 
   import HotkeyField from './HotkeyField.svelte'
-  import type { Config, ImageFormat, VideoQuality } from './types'
+  import { cameras } from './ipc'
+  import type {
+    CameraCorner,
+    CameraDevice,
+    CameraShape,
+    Config,
+    ImageFormat,
+    VideoQuality,
+  } from './types'
 
   interface Props {
     config: Config
@@ -28,6 +37,38 @@
     { value: 'balanced', label: 'Equilibrada', hint: 'El compromiso razonable.' },
     { value: 'small', label: 'Ligera', hint: 'Pequeña, con el texto algo sucio.' },
   ]
+
+  const CORNERS: { value: CameraCorner; label: string }[] = [
+    { value: 'topLeft', label: 'Arriba a la izquierda' },
+    { value: 'topRight', label: 'Arriba a la derecha' },
+    { value: 'bottomLeft', label: 'Abajo a la izquierda' },
+    { value: 'bottomRight', label: 'Abajo a la derecha' },
+  ]
+
+  const SHAPES: { value: CameraShape; label: string }[] = [
+    { value: 'rectangle', label: 'Rectángulo' },
+    { value: 'circle', label: 'Círculo' },
+  ]
+
+  /**
+   * Cámaras que ve el sistema (HU-09).
+   *
+   * Se piden una vez al abrir los ajustes. La lista vacía no es un error: un
+   * sobremesa sin webcam es un sobremesa normal, y entonces la casilla se
+   * deshabilita en vez de ofrecer algo que no existe.
+   */
+  let devices = $state<CameraDevice[]>([])
+
+  onMount(async () => {
+    devices = await cameras().catch(() => [])
+  })
+
+  /** Cambia un ajuste de la cámara sin tocar los demás. */
+  function overlay(patch: Partial<Config['video']['cameraOverlay']>) {
+    update({
+      video: { ...config.video, cameraOverlay: { ...config.video.cameraOverlay, ...patch } },
+    })
+  }
 
   /** Aplica un cambio parcial sin mutar el objeto que llegó por props. */
   function update(patch: Partial<Config>) {
@@ -173,6 +214,85 @@
       />
       <span>Incluir el puntero en el vídeo</span>
     </label>
+
+    <label class="check">
+      <input
+        type="checkbox"
+        disabled={devices.length === 0}
+        checked={config.video.camera}
+        onchange={(e) => update({ video: { ...config.video, camera: e.currentTarget.checked } })}
+      />
+      <span>Superponer la cámara web</span>
+    </label>
+
+    {#if devices.length === 0}
+      <p class="hint">No se ve ninguna cámara conectada.</p>
+    {:else if config.video.camera}
+      {#if devices.length > 1}
+        <div class="row">
+          <span class="name">Cámara</span>
+          <span class="control">
+            <select
+              value={config.video.cameraIndex}
+              onchange={(e) =>
+                update({ video: { ...config.video, cameraIndex: Number(e.currentTarget.value) } })}
+            >
+              {#each devices as device (device.index)}
+                <option value={device.index}>{device.label}</option>
+              {/each}
+            </select>
+          </span>
+        </div>
+      {/if}
+
+      <div class="row">
+        <span class="name">Esquina</span>
+        <span class="control">
+          <select
+            value={config.video.cameraOverlay.corner}
+            onchange={(e) => overlay({ corner: e.currentTarget.value as CameraCorner })}
+          >
+            {#each CORNERS as option (option.value)}
+              <option value={option.value}>{option.label}</option>
+            {/each}
+          </select>
+        </span>
+      </div>
+
+      <div class="row">
+        <span class="name">Silueta</span>
+        <span class="control">
+          <select
+            value={config.video.cameraOverlay.shape}
+            onchange={(e) => overlay({ shape: e.currentTarget.value as CameraShape })}
+          >
+            {#each SHAPES as option (option.value)}
+              <option value={option.value}>{option.label}</option>
+            {/each}
+          </select>
+        </span>
+      </div>
+
+      <div class="row">
+        <span class="name">Tamaño</span>
+        <span class="control">
+          <input
+            type="range"
+            min="8"
+            max="50"
+            step="1"
+            aria-label="Tamaño de la cámara"
+            value={config.video.cameraOverlay.scale}
+            onchange={(e) => overlay({ scale: Number(e.currentTarget.value) })}
+          />
+          <span class="data">{config.video.cameraOverlay.scale} % del ancho</span>
+        </span>
+      </div>
+      <p class="hint">
+        La cámara se coloca antes de empezar a grabar: la posición y el tamaño ya
+        no cambian durante la grabación.
+      </p>
+    {/if}
 
     <label class="check">
       <input

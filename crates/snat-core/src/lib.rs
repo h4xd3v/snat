@@ -22,4 +22,4 @@ pub use config::{CaptureConfig, Config, HotkeyConfig, ImageFormat, OutputConfig}
 pub use error::{CoreError, Result};
 pub use geometry::Rect;
 pub use preset::{CaptureKind, Destination, Preset};
-pub use video::{MAX_FPS, Quality, RecordingSettings};
+pub use video::{Corner, MAX_FPS, Overlay, Quality, RecordingSettings, SCALE_RANGE, Shape};

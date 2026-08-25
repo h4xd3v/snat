@@ -631,6 +631,17 @@ pub async fn build_slideshow(ids: Vec<i64>, seconds: f64, app: AppHandle) -> Res
     Ok(built)
 }
 
+/// Las cámaras que el sistema ve ahora mismo (HU-09).
+///
+/// La lista sale vacía si no hay ninguna, que es un caso corriente y no un
+/// fallo. La interfaz lo usa para poblar el desplegable de los ajustes.
+#[tauri::command]
+pub async fn cameras() -> Vec<snat_record::camera::Device> {
+    // Consultar Media Foundation tarda décimas y bloquear el hilo principal ahí
+    // dejaría la ventana parada al abrir los ajustes.
+    tauri::async_runtime::spawn_blocking(snat_record::camera::available).await.unwrap_or_default()
+}
+
 /// Deja el montaje donde el WebView pueda reproducirlo (HU-14).
 ///
 /// Devuelve la ruta de una copia en `%TEMP%\snat`, que es lo único que el

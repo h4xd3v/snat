@@ -160,7 +160,16 @@ HISTORIAS: list[Historia] = [
         "configurables.",
         "La cámara se compone sobre la grabación sin desincronizarse; se puede "
         "mover y cambiar de tamaño antes de empezar.",
-        "Pendiente", "—", "", "", "", "", "", "Necesita el crate nokhwa.",
+        "Completada", "Parcial",
+        "23 pruebas de la colocación y el dibujado + 5 de extremo a extremo "
+        "grabando la pantalla de verdad con una fuente superpuesta y mirando los "
+        "píxeles del MP4: el recuadro sale en la esquina pedida, mide 636 px "
+        "sobre los 644 pedidos, el círculo no llena su cuadrado y sin cámara no "
+        "aparece un solo píxel del color",
+        "2026-08-25", "2026-08-25", "2026-08-25", "(este commit)",
+        "Verificado todo salvo la entrega de fotogramas de una cámara real: en "
+        "este equipo la webcam está registrada pero no conectada. La enumeración "
+        "sí habla con Media Foundation. Ver ADR 0013.",
     ),
     Historia(
         "HU-10", "4 · Vídeo", "Audio de micrófono y del sistema",

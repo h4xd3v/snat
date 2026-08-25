@@ -204,6 +204,23 @@ impl Recording {
     /// [`RecordError::Capture`] si la sesión de captura no arranca y
     /// [`RecordError::Spawn`] si FFmpeg no se puede lanzar.
     pub fn start(settings: &RecordingSettings, monitor_index: Option<usize>) -> Result<Self> {
+        Self::start_with(settings, monitor_index, None)
+    }
+
+    /// Igual que [`Recording::start`] pero con una fuente de superposición dada.
+    ///
+    /// Existe para poder ejercitar la composición sin una webcam; ver
+    /// [`crate::camera::Feed`]. Con `feed` a `None` se abre la cámara que digan
+    /// los ajustes, que es lo que hace [`Recording::start`].
+    ///
+    /// # Errors
+    ///
+    /// Los mismos que [`Recording::start`].
+    pub fn start_with(
+        settings: &RecordingSettings,
+        monitor_index: Option<usize>,
+        feed: Option<Box<dyn crate::camera::Feed>>,
+    ) -> Result<Self> {
         settings.validate()?;
 
         let binary = crate::ffmpeg::resolve()?;
@@ -229,6 +246,18 @@ impl Recording {
         };
         let audio = crate::audio::Recording::start(sources, &output);
 
+        // La cámara, como el audio, no interrumpe la grabación si falla: que la
+        // tenga cogida una videollamada es lo más corriente del mundo, y lo que
+        // el usuario pidió sigue siendo grabar la pantalla.
+        // Si ya viene una fuente dada, no se abre ninguna cámara: no tendría a
+        // dónde ir y encendería la luz de la webcam por nada.
+        let camera = (settings.camera && feed.is_none()).then(|| {
+            crate::camera::Camera::start(settings.camera_index)
+                .inspect_err(|err| tracing::warn!(%err, "se graba sin cámara"))
+                .ok()
+        });
+        let camera = camera.flatten();
+
         let shared = Arc::new(Shared::new());
         let control = start_capture(monitor, settings, &shared)?;
 
@@ -250,12 +279,23 @@ impl Recording {
         let mut clock = Clock::new();
         clock.resume(Instant::now());
 
-        let writer = spawn_writer(Arc::clone(&shared), Arc::clone(&encoder), spec);
+        // El nombre, antes de entregarla al escritor.
+        let camara = camera.as_ref().map(|camera| camera.label().to_owned());
+        let feed =
+            feed.or_else(|| camera.map(|camera| Box::new(camera) as Box<dyn crate::camera::Feed>));
+
+        let writer = spawn_writer(
+            Arc::clone(&shared),
+            Arc::clone(&encoder),
+            spec,
+            feed.map(|feed| (feed, settings.camera_overlay)),
+        );
 
         tracing::info!(
             path = %output.display(),
             width, height, fps = spec.fps,
             pistas_de_audio = audio.started(),
+            camara,
             "grabación iniciada"
         );
 
@@ -507,6 +547,7 @@ fn spawn_writer(
     shared: Arc<Shared>,
     encoder: Arc<Mutex<Option<Child>>>,
     spec: StreamSpec,
+    camera: Option<(Box<dyn crate::camera::Feed>, crate::camera::Overlay)>,
 ) -> JoinHandle<Result<()>> {
     std::thread::spawn(move || {
         let expected = frame_bytes(&spec);
@@ -535,7 +576,7 @@ fn spawn_writer(
                 continue;
             }
 
-            let Some(frame) = shared.snapshot() else {
+            let Some(mut frame) = shared.snapshot() else {
                 std::thread::sleep(WRITER_TICK);
                 continue;
             };
@@ -550,6 +591,19 @@ fn spawn_writer(
                 );
                 written = due;
                 continue;
+            }
+
+            // La cámara se compone **aquí**, sobre el fotograma que va a salir,
+            // y no en la hebra de captura: así se dibuja una vez por fotograma
+            // escrito y no una por fotograma de pantalla, que a sesenta hercios
+            // serían el doble de dibujados para el mismo vídeo.
+            //
+            // Se coge el fotograma de cámara más reciente en vez de esperar a
+            // uno nuevo; ver [`crate::camera::device`].
+            if let Some((camera, overlay)) = camera.as_ref()
+                && let Some(face) = camera.latest()
+            {
+                crate::camera::compose::draw(&mut frame, (spec.width, spec.height), &face, overlay);
             }
 
             // Escribir los que se deban, repitiendo el último: así una pantalla

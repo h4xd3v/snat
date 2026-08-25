@@ -13,6 +13,7 @@ import {
   type AppError,
   type Capture,
   type CaptureKind,
+  type CameraDevice,
   type CaptureOutcome,
   type CompositionTemplate,
   type Config,
@@ -246,6 +247,15 @@ export function combineCaptures(ids: number[], options: CollageOptions): Promise
  */
 export function buildSlideshow(ids: number[], seconds: number): Promise<string> {
   return call<string>('build_slideshow', { ids, seconds })
+}
+
+/**
+ * Las cámaras que el sistema ve ahora mismo (HU-09).
+ *
+ * Sale vacía si no hay ninguna, que es un caso corriente y no un fallo.
+ */
+export function cameras(): Promise<CameraDevice[]> {
+  return call<CameraDevice[]>('cameras')
 }
 
 /**

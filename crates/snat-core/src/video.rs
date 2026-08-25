@@ -74,6 +74,71 @@ impl Quality {
     }
 }
 
+/// Límites del tamaño de la cámara, en porcentaje de la anchura del vídeo.
+///
+/// Por debajo no se distingue una cara; por encima la cámara deja de ser un
+/// añadido y tapa lo que se está enseñando.
+pub const SCALE_RANGE: (u8, u8) = (8, 50);
+
+/// Esquina del vídeo donde se pone la cámara.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Corner {
+    /// Arriba a la izquierda.
+    TopLeft,
+    /// Arriba a la derecha.
+    TopRight,
+    /// Abajo a la izquierda.
+    BottomLeft,
+    /// Abajo a la derecha. Es lo habitual en un vídeo explicativo: la esquina
+    /// que menos tapa, porque el contenido suele empezar arriba a la izquierda.
+    #[default]
+    BottomRight,
+}
+
+/// Silueta del recuadro de la cámara.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Shape {
+    /// Un rectángulo con la proporción de la cámara.
+    #[default]
+    Rectangle,
+    /// Un círculo. La imagen se recorta al cuadrado central antes de escalarla,
+    /// porque encajar un 16:9 en un círculo sin recortar lo dejaría aplastado.
+    Circle,
+}
+
+/// Cómo se compone la cámara sobre la grabación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct Overlay {
+    /// Esquina donde se ancla.
+    pub corner: Corner,
+    /// Anchura de la cámara, en porcentaje de la del vídeo.
+    ///
+    /// En porcentaje de la anchura y no en píxeles para que el ajuste valga
+    /// igual en un monitor 4K que en uno de portátil. Y entero y no decimal
+    /// porque es lo que enseña la interfaz, y un decimal en un archivo de
+    /// configuración acaba con ruido detrás de la coma que nadie pidió.
+    pub scale: u8,
+    /// Separación desde los bordes, también en porcentaje de la anchura.
+    pub margin: u8,
+    /// Silueta del recuadro.
+    pub shape: Shape,
+}
+
+impl Default for Overlay {
+    fn default() -> Self {
+        Self {
+            corner: Corner::default(),
+            // Un quinto de la anchura: se ve la cara sin comerse el contenido.
+            scale: 20,
+            margin: 2,
+            shape: Shape::default(),
+        }
+    }
+}
+
 /// Ajustes con los que arranca una grabación.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -84,6 +149,12 @@ pub struct RecordingSettings {
     pub quality: Quality,
     /// Incluir el puntero del ratón en el vídeo.
     pub include_cursor: bool,
+    /// Superponer la cámara web a la grabación (HU-09).
+    pub camera: bool,
+    /// Cuál de las cámaras, por su índice en la lista del sistema.
+    pub camera_index: u32,
+    /// Dónde va la cámara y qué tamaño tiene.
+    pub camera_overlay: Overlay,
     /// Grabar el micrófono predeterminado (HU-10).
     pub microphone: bool,
     /// Grabar lo que suena por los altavoces (HU-10).
@@ -105,6 +176,11 @@ impl Default for RecordingSettings {
             fps: 30,
             quality: Quality::default(),
             include_cursor: true,
+            // La cámara tampoco se enciende sola: encender una webcam sin que
+            // se haya pedido es de las cosas que más asustan de un programa.
+            camera: false,
+            camera_index: 0,
+            camera_overlay: Overlay::default(),
             // El sonido no se graba salvo que se pida: una grabación de pantalla
             // que capte sin avisar lo que se dice delante del portátil sería una
             // sorpresa desagradable.
@@ -258,5 +334,47 @@ mod tests {
     fn json_uses_camel_case() {
         let json = serde_json::to_string(&RecordingSettings::default()).unwrap();
         assert!(json.contains("\"includeCursor\""), "JSON inesperado: {json}");
+    }
+
+    #[test]
+    fn la_camara_no_se_enciende_sola() {
+        // Encender una webcam sin que se haya pedido es de las cosas que más
+        // asustan de un programa.
+        assert!(!RecordingSettings::default().camera);
+    }
+
+    #[test]
+    fn la_camara_va_abajo_a_la_derecha_por_omision() {
+        // Es la esquina que menos tapa: el contenido suele empezar arriba a la
+        // izquierda.
+        assert_eq!(RecordingSettings::default().camera_overlay.corner, Corner::BottomRight);
+    }
+
+    #[test]
+    fn el_tamano_de_fabrica_esta_dentro_del_rango() {
+        let scale = RecordingSettings::default().camera_overlay.scale;
+
+        assert!(scale >= SCALE_RANGE.0 && scale <= SCALE_RANGE.1, "salió {scale}");
+    }
+
+    #[test]
+    fn los_ajustes_de_la_camara_sobreviven_al_json() {
+        // Si no viajaran, el usuario colocaría la cámara y al reabrir Snat la
+        // encontraría otra vez en su sitio de fábrica.
+        let settings = RecordingSettings {
+            camera: true,
+            camera_overlay: Overlay {
+                corner: Corner::TopLeft,
+                scale: 30,
+                margin: 5,
+                shape: Shape::Circle,
+            },
+            ..Default::default()
+        };
+
+        let json = serde_json::to_string(&settings).expect("serializar");
+        let vuelta: RecordingSettings = serde_json::from_str(&json).expect("deserializar");
+
+        assert_eq!(vuelta, settings);
     }
 }

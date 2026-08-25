@@ -35,6 +35,8 @@
 //! [`gif`].
 
 pub mod audio;
+pub mod camera;
+pub mod com;
 pub mod encoder;
 pub mod error;
 pub mod ffmpeg;

@@ -93,6 +93,7 @@ fn main() {
             commands::send_to,
             commands::combine_captures,
             commands::build_slideshow,
+            commands::cameras,
             commands::stage_video,
             commands::start_narration,
             commands::stop_narration,

@@ -25,6 +25,7 @@ tracing.workspace = true
 # Audio de la grabación (HU-10): WASAPI, que es COM puro.
 windows.workspace = true
 windows-capture.workspace = true
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-native"] }
 
 [dev-dependencies]
 # `ffprobe` viene con el FFmpeg que descarga el sidecar; se usa para inspeccionar

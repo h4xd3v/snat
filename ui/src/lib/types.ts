@@ -162,10 +162,38 @@ export interface CompositionTemplate {
 export type VideoQuality = 'high' | 'balanced' | 'small'
 
 /** Ajustes de grabación. Refleja `snat_core::RecordingSettings`. */
+/** Esquina donde va la cámara. Refleja `snat_core::Corner`. */
+export type CameraCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
+
+/** Silueta del recuadro de la cámara. Refleja `snat_core::Shape`. */
+export type CameraShape = 'rectangle' | 'circle'
+
+/** Cómo se compone la cámara sobre la grabación. Refleja `snat_core::Overlay`. */
+export interface CameraOverlay {
+  corner: CameraCorner
+  /** Anchura de la cámara, en porcentaje de la del vídeo. */
+  scale: number
+  /** Separación desde los bordes, también en porcentaje. */
+  margin: number
+  shape: CameraShape
+}
+
+/** Una cámara que el sistema ve. Refleja `snat_record::camera::Device`. */
+export interface CameraDevice {
+  index: number
+  label: string
+}
+
 export interface VideoSettings {
   fps: number
   quality: VideoQuality
   includeCursor: boolean
+  /** Superponer la cámara web a la grabación (HU-09). */
+  camera: boolean
+  /** Cuál de las cámaras, por su índice en la lista del sistema. */
+  cameraIndex: number
+  /** Dónde va la cámara y qué tamaño tiene. */
+  cameraOverlay: CameraOverlay
   /** Grabar el micrófono predeterminado (HU-10). */
   microphone: boolean
   /** Grabar lo que suena por los altavoces (HU-10). */

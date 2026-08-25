@@ -25,6 +25,10 @@ fn settings(folder: &std::path::Path) -> RecordingSettings {
         fps: 10,
         quality: snat_record::Quality::Small,
         include_cursor: false,
+        // Sin cámara salvo que la prueba la pida; ver `camara.rs`.
+        camera: false,
+        camera_index: 0,
+        camera_overlay: snat_record::camera::Overlay::default(),
         // Sin sonido salvo que la prueba lo pida; ver `audio_video.rs`.
         microphone: false,
         system_audio: false,

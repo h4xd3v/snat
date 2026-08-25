@@ -68,6 +68,24 @@ pub enum RecordError {
     #[error(transparent)]
     Core(#[from] snat_core::CoreError),
 
+    /// No hay cámara, o no se puede abrir.
+    ///
+    /// Como con el audio, no es un fallo del programa: un sobremesa sin webcam
+    /// es un sobremesa normal, y que la tenga cogida una videollamada es lo más
+    /// corriente del mundo. La grabación sigue, sin cámara.
+    #[error("no se pudo usar la cámara: {reason}")]
+    NoCamera {
+        /// Lo que dijo el sistema.
+        reason: String,
+    },
+
+    /// La cámara se abrió pero no entrega imagen.
+    #[error("la cámara falló durante la grabación: {reason}")]
+    Camera {
+        /// Motivo.
+        reason: String,
+    },
+
     /// No hay dispositivo para la fuente de audio pedida.
     ///
     /// Se distingue del resto porque no es un fallo del programa: un equipo sin
