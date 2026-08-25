@@ -9,6 +9,7 @@ import {
   canUndo,
   commit,
   createAnnotation,
+  createStamp,
   extendDoc,
   cropDoc,
   defaultEffects,
@@ -36,6 +37,7 @@ import {
   startHistory,
   stepCount,
   stepNumber,
+  stampRadius,
   stepRadius,
   transformFromNode,
   visibleSize,
@@ -951,5 +953,54 @@ describe('transformar la imagen (HU-18)', () => {
 
     // 800×600 girado es 600×800, a la mitad 300×400, con 10 de margen 320×420.
     expect(visibleSize(doc, lienzo)).toEqual({ width: 320, height: 420 })
+  })
+})
+
+describe('sellos gráficos (HU-16)', () => {
+  const sello = () => createStamp(defaultStyle(), { x: 30, y: 40 }, 'warning', '1')
+
+  it('un sello nace donde se pulsa y con el icono elegido', () => {
+    expect(sello()).toMatchObject({ kind: 'stamp', at: { x: 30, y: 40 }, glyph: 'warning' })
+  })
+
+  it('un sello cuenta desde el primer clic', () => {
+    // Nace completo, como una marca de paso; no hay que arrastrarlo para que
+    // tenga tamaño.
+    expect(isSubstantial(sello())).toBe(true)
+  })
+
+  it('un sello no entra en la numeración de los pasos', () => {
+    // No forma parte de una secuencia: ni se autoincrementa ni renumera.
+    const paso = createAnnotation('step', defaultStyle(), { x: 0, y: 0 }, { x: 0, y: 0 }, '2')
+    const doc = { ...emptyDoc(), annotations: [sello(), paso] }
+
+    expect(stepCount(doc)).toBe(1)
+    expect(stepNumber(doc, '2')).toBe(1)
+    expect(stepNumber(doc, '1')).toBeNull()
+  })
+
+  it('un sello se mueve como cualquier anotación anclada en un punto', () => {
+    expect(applyTransform(sello(), { dx: 5, dy: -10, scaleX: 1, scaleY: 1 })).toMatchObject({
+      at: { x: 35, y: 30 },
+    })
+  })
+
+  it('un sello gira con la imagen', () => {
+    const doc = rotateDoc({ ...emptyDoc(), annotations: [sello()] }, { width: 800, height: 600 })
+
+    expect(doc.annotations[0]).toMatchObject({ at: { x: 560, y: 30 } })
+  })
+
+  it('un sello no es una ocultación', () => {
+    expect(isMask(sello())).toBe(false)
+    expect(isIrreversible(sello())).toBe(false)
+  })
+
+  it('el sello y la marca de paso crecen juntos', () => {
+    // Son dos marcas del mismo tamaño aparente; si una creciera sola, una guía
+    // con las dos quedaría desigual.
+    const grande = { ...defaultStyle(), fontSize: 48 }
+
+    expect(stampRadius(grande)).toBe(stepRadius(grande))
   })
 })

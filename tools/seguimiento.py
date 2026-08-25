@@ -245,11 +245,13 @@ HISTORIAS: list[Historia] = [
         "y sellos gráficos reutilizables.",
         "Cada clic pone la marca siguiente; borrar una renumera las demás; "
         "deshacer devuelve la numeración anterior.",
-        "Parcial", "Sí",
-        "15 pruebas de numeración y contraste + verificación con el ratón: "
-        "1,2,3,4 → borrar la 2 → 1,2,3",
-        "2026-08-22", "", "2026-08-22", "5504568",
-        "Hecha la numeración de pasos. Los sellos gráficos siguen pendientes.",
+        "Completada", "Sí",
+        "15 pruebas de numeración y contraste + 7 de los sellos + verificación "
+        "con el ratón (1,2,3,4 → borrar la 2 → 1,2,3) y colocando los cuatro "
+        "sellos, comprobados en el PNG exportado",
+        "2026-08-22", "2026-08-25", "2026-08-25", "",
+        "Los sellos se dibujan con trazos, así que valen a cualquier tamaño y "
+        "toman el color de la barra. No entran en la numeración de los pasos.",
     ),
     Historia(
         "HU-17", "2 · Editor", "Difuminar, pixelar y tapar",

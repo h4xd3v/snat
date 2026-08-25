@@ -54,6 +54,8 @@
    * contenido de la edición, y no tiene por qué viajar con deshacer.
    */
   let sketchIds = $state<string[]>([])
+  /** Qué sello se pone al pulsar con la herramienta de sellos (HU-16). */
+  let glyph = $state<model.StampGlyph>('tick')
   /** Factor de ajuste de la imagen a la ventana; 1 = tamaño real. */
   let scale = $state(1)
   /** Texto en curso de escritura, con su ancla en píxeles de la imagen. */
@@ -257,6 +259,13 @@
         typing = { at: point, value: '' }
         return
       }
+      if (tool === 'stamp') {
+        // Como una marca de paso: se pone de un clic, sin arrastrar.
+        const sello = model.createStamp(style, point, glyph, model.nextId(doc))
+        commit(model.add(doc, sello))
+        selectedId = sello.id
+        return
+      }
       if (tool === 'step') {
         // Un paso se coloca de un clic; arrastrarlo no le daría tamaño.
         const mark = model.createAnnotation('step', style, point, point, model.nextId(doc))
@@ -276,7 +285,13 @@
         return
       }
 
-      if (drawingFrom === null || tool === 'select' || tool === 'text' || tool === 'step')
+      if (
+        drawingFrom === null ||
+        tool === 'select' ||
+        tool === 'text' ||
+        tool === 'step' ||
+        tool === 'stamp'
+      )
         return
 
       const point = target.getRelativePointerPosition()
@@ -302,7 +317,13 @@
         return
       }
 
-      if (drawingFrom === null || tool === 'select' || tool === 'text' || tool === 'step')
+      if (
+        drawingFrom === null ||
+        tool === 'select' ||
+        tool === 'text' ||
+        tool === 'step' ||
+        tool === 'stamp'
+      )
         return
 
       const point = target.getRelativePointerPosition()
@@ -743,6 +764,7 @@
     p: 'pixelate',
     x: 'redact',
     h: 'highlight',
+    m: 'stamp',
   }
 </script>
 
@@ -779,6 +801,10 @@
     oncancelregion={cancelRegion}
     effects={doc.effects}
     oneffects={(next) => commit({ ...doc, effects: next })}
+    {glyph}
+    onglyph={(next) => {
+      glyph = next
+    }}
     {detail}
     ondetail={(next) => {
       detail = next

@@ -190,6 +190,17 @@ demás. Por eso borrar el paso 2 de cinco renumera los siguientes sin que nadie
 tenga que acordarse, y deshacer devuelve la numeración anterior. Guardarlo
 habría bastado un olvido para acabar con dos pasos «3».
 
+## Sellos
+
+La herramienta **Sello** (tecla `M`) pone un icono de un clic: **visto**, **aspa**,
+**aviso** o **estrella**. Es lo que en una captura se dibujaría a mano cada vez y
+nunca sale igual dos veces.
+
+Se dibujan con trazos y no con imágenes, así que valen a cualquier tamaño sin
+pixelarse y toman el color que tengas elegido en la barra. A diferencia de una
+marca de paso, **no llevan número**: no forman parte de una secuencia, así que ni
+se autoincrementan ni renumeran nada al borrarlos.
+
 ## Recortar
 
 **Recortar…** en el editor, o la tecla `C`. Arrastras la zona que quieres

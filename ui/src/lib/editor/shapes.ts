@@ -13,9 +13,12 @@ import Konva from 'konva'
 import {
   anchorOf,
   readableInk,
+  stampRadius,
   stepRadius,
   type Annotation,
   type Mask,
+  type Stamp,
+  type StampGlyph,
   type Step,
 } from './model'
 
@@ -54,6 +57,9 @@ export function toNode(
   }
   if (annotation.kind === 'step') {
     return stepNode(annotation, stepNumber ?? 1)
+  }
+  if (annotation.kind === 'stamp') {
+    return stampNode(annotation)
   }
   if (annotation.kind === 'redact') {
     const { box } = annotation
@@ -180,6 +186,133 @@ function stepNode(annotation: Step, number: number): Konva.Shape {
  * Bastante para que se vea el trazo y poca para que el texto de debajo siga
  * leyéndose, que es la única razón de existir de un resaltador.
  */
+/**
+ * Sello gráfico (HU-16).
+ *
+ * Se dibuja con trazos en vez de con una imagen: así vale a cualquier tamaño sin
+ * pixelarse, y el color sale del que el usuario tenga elegido en la barra.
+ *
+ * Todos los iconos se describen dentro de un cuadrado de lado 2 centrado en el
+ * origen, y se escalan por el radio. Así añadir uno es escribir su trazo y no
+ * volver a pensar dónde va.
+ */
+function stampNode(annotation: Stamp): Konva.Shape {
+  const radius = stampRadius(annotation.style)
+  const ink = annotation.style.color
+  // Un contorno del color contrario hace que el sello se lea igual sobre una
+  // pantalla clara que sobre una oscura.
+  const outline = readableInk(ink)
+
+  return new Konva.Shape({
+    id: annotation.id,
+    name: NODE_NAME,
+    x: annotation.at.x,
+    y: annotation.at.y,
+    fill: ink,
+    stroke: outline,
+    strokeWidth: Math.max(1, radius / 12),
+    sceneFunc: (context, shape) => {
+      context.save()
+      context.scale(radius, radius)
+      traceGlyph(context, annotation.glyph)
+      context.restore()
+      context.fillStrokeShape(shape)
+    },
+    hitFunc: (context, shape) => {
+      // El área sensible es el círculo que lo envuelve: perseguir la punta de un
+      // aspa con el ratón sería un castigo.
+      context.beginPath()
+      context.arc(0, 0, radius, 0, Math.PI * 2, false)
+      context.closePath()
+      context.fillStrokeShape(shape)
+    },
+  })
+}
+
+/**
+ * Traza el icono en un cuadrado de lado 2 centrado en el origen.
+ *
+ * El contexto llega ya escalado, así que aquí se piensa en proporciones y no en
+ * píxeles.
+ */
+function traceGlyph(context: Konva.Context, glyph: StampGlyph): void {
+  context.beginPath()
+
+  switch (glyph) {
+    case 'tick':
+      // Un visto: bajada corta y subida larga, con grosor.
+      context.moveTo(-0.85, 0.0)
+      context.lineTo(-0.3, 0.6)
+      context.lineTo(0.85, -0.65)
+      context.lineTo(0.6, -0.9)
+      context.lineTo(-0.3, 0.15)
+      context.lineTo(-0.6, -0.25)
+      context.closePath()
+      return
+
+    case 'cross': {
+      // Un aspa: dos brazos cruzados dibujados como un solo contorno.
+      const arm = 0.24
+      const tip = 0.85
+      const points: [number, number][] = [
+        [-tip + arm, -tip],
+        [0, -arm * 1.4],
+        [tip - arm, -tip],
+        [tip, -tip + arm],
+        [arm * 1.4, 0],
+        [tip, tip - arm],
+        [tip - arm, tip],
+        [0, arm * 1.4],
+        [-tip + arm, tip],
+        [-tip, tip - arm],
+        [-arm * 1.4, 0],
+        [-tip, -tip + arm],
+      ]
+      context.moveTo(points[0]![0], points[0]![1])
+      for (const [x, y] of points.slice(1)) context.lineTo(x, y)
+      context.closePath()
+      return
+    }
+
+    case 'warning':
+      // Un triángulo con el hueco de la admiración calado por dentro.
+      context.moveTo(0, -0.95)
+      context.lineTo(0.95, 0.8)
+      context.lineTo(-0.95, 0.8)
+      context.closePath()
+      // El segundo camino en sentido contrario deja el hueco sin pintar, por la
+      // regla de par e impar.
+      context.moveTo(-0.11, -0.45)
+      context.lineTo(-0.11, 0.2)
+      context.lineTo(0.11, 0.2)
+      context.lineTo(0.11, -0.45)
+      context.closePath()
+      context.moveTo(-0.11, 0.36)
+      context.lineTo(-0.11, 0.58)
+      context.lineTo(0.11, 0.58)
+      context.lineTo(0.11, 0.36)
+      context.closePath()
+      return
+
+    case 'star': {
+      // Cinco puntas: se alternan el radio exterior y el interior.
+      const points = 5
+      const inner = 0.42
+      for (let index = 0; index < points * 2; index++) {
+        const radius = index % 2 === 0 ? 0.95 : inner
+        // Se empieza arriba, que es como se dibuja una estrella a mano.
+        const angle = (Math.PI * index) / points - Math.PI / 2
+        const x = Math.cos(angle) * radius
+        const y = Math.sin(angle) * radius
+        if (index === 0) context.moveTo(x, y)
+        else context.lineTo(x, y)
+      }
+      context.closePath()
+      return
+    }
+  }
+}
+
 const HIGHLIGHT_OPACITY = 0.45
 
 function drawnNode(annotation: Annotation): Konva.Shape {
@@ -257,6 +390,7 @@ function drawnNode(annotation: Annotation): Konva.Shape {
     case 'pixelate':
     case 'redact':
     case 'step':
+    case 'stamp':
       // Los trata `toNode` antes de llegar aquí; el compilador necesita la rama.
       throw new Error('esta anotación no se dibuja como trazo')
 

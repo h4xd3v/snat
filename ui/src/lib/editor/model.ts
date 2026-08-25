@@ -40,6 +40,7 @@ export type Tool =
   | 'redact'
   | 'highlight'
   | 'step'
+  | 'stamp'
 
 /** Tipos de anotación que se pueden dibujar. Es {@link Tool} sin `select`. */
 export type AnnotationKind = Exclude<Tool, 'select'>
@@ -126,6 +127,26 @@ export interface Step extends Common {
   at: Point
 }
 
+/**
+ * Sello gráfico (HU-16).
+ *
+ * Un icono prehecho que se pone de un clic: un visto, un aspa, un aviso. Lo que
+ * en una captura se dibujaría a mano cada vez y nunca sale igual dos veces.
+ *
+ * A diferencia de una marca de paso, **no lleva número**: no forma parte de una
+ * secuencia, así que ni se autoincrementa ni se renumera al borrar otro.
+ */
+export interface Stamp extends Common {
+  kind: 'stamp'
+  /** Centro del sello, en píxeles de la imagen. */
+  at: Point
+  /** Cuál de los iconos. */
+  glyph: StampGlyph
+}
+
+/** Los sellos disponibles. */
+export type StampGlyph = 'tick' | 'cross' | 'warning' | 'star'
+
 /** Anotación de texto, anclada por su esquina superior izquierda. */
 export interface TextNote extends Common {
   kind: 'text'
@@ -134,7 +155,7 @@ export interface TextNote extends Common {
 }
 
 /** Cualquier anotación del documento. */
-export type Annotation = Segment | Shape | Mask | Step | TextNote
+export type Annotation = Segment | Shape | Mask | Step | Stamp | TextNote
 
 /**
  * Lo que se está editando.
@@ -345,6 +366,7 @@ export function rotateDoc(doc: Doc, size: { width: number; height: number }): Do
       case 'line':
         return { ...annotation, from: turn(annotation.from), to: turn(annotation.to) }
       case 'step':
+      case 'stamp':
       case 'text':
         return { ...annotation, at: turn(annotation.at) }
       default: {
@@ -397,6 +419,7 @@ function scaleAnchor(annotation: Annotation, factor: number): Annotation {
     case 'line':
       return { ...annotation, from: at(annotation.from), to: at(annotation.to) }
     case 'step':
+    case 'stamp':
     case 'text':
       return { ...annotation, at: at(annotation.at) }
     default:
@@ -497,6 +520,11 @@ export function createAnnotation(
       // Una marca de paso se pone de un clic: no tiene sentido arrastrarla para
       // darle tamaño, así que se ancla donde se pulsó.
       return { id, kind, style, at: from }
+    case 'stamp':
+      // Los sellos no se crean por aquí: necesitan saber cuál son. Ver
+      // [`createStamp`]. Se acepta el tipo para que el `switch` siga siendo
+      // exhaustivo y el compilador avise si algún día se olvida.
+      return createStamp(style, from, 'tick', id)
     case 'text':
       return { id, kind, style, at: from, text: '' }
   }
@@ -589,6 +617,32 @@ export function replaceSketch(
 }
 
 /**
+ * Crea un sello (HU-16).
+ *
+ * Tiene fábrica propia porque necesita un dato que las demás anotaciones no
+ * tienen —cuál de los iconos es— y meterlo en el estilo, que va de color y
+ * tamaño, sería esconderlo donde nadie lo busca.
+ */
+export function createStamp(
+  style: Style,
+  at: Point,
+  glyph: StampGlyph,
+  id: AnnotationId,
+): Stamp {
+  return { id, kind: 'stamp', style, at, glyph }
+}
+
+/**
+ * Radio de un sello, en píxeles de la imagen.
+ *
+ * Se deriva del cuerpo de la tipografía, igual que el de una marca de paso: son
+ * dos marcas del mismo tamaño aparente y tienen que crecer juntas.
+ */
+export function stampRadius(style: Style): number {
+  return stepRadius(style)
+}
+
+/**
  * `true` si la anotación tiene entidad suficiente para conservarse.
  *
  * Un clic sin arrastre crea una forma de cero píxeles que el usuario no ve y no
@@ -613,7 +667,8 @@ export function isSubstantial(annotation: Annotation): boolean {
     case 'redact':
       return annotation.box.width >= MINIMUM && annotation.box.height >= MINIMUM
     case 'step':
-      // Siempre cuenta: nace de un clic y ya está completa.
+    case 'stamp':
+      // Siempre cuentan: nacen de un clic y ya están completas.
       return true
     case 'text':
       return annotation.text.trim().length > 0
@@ -784,6 +839,7 @@ export function applyTransform(annotation: Annotation, transform: Transform): An
       }
     }
     case 'step':
+    case 'stamp':
     case 'text':
       return { ...annotation, at: { x: annotation.at.x + dx, y: annotation.at.y + dy } }
   }
@@ -826,6 +882,7 @@ export function anchorOf(annotation: Annotation): Point {
         y: annotation.box.y + annotation.box.height / 2,
       }
     case 'step':
+    case 'stamp':
     case 'text':
       return annotation.at
   }

@@ -2,7 +2,7 @@
   /** Barra del editor: herramienta, estilo, historial y salida. */
   import type { ExportTargets } from '../ipc'
   import type { SimplifyDetail } from '../types'
-  import type { Effects, RegionMode, Style, Tool } from './model'
+  import type { Effects, RegionMode, StampGlyph, Style, Tool } from './model'
 
   interface Props {
     tool: Tool
@@ -26,6 +26,9 @@
     onregion: (mode: RegionMode) => void
     onapplyregion: () => void
     oncancelregion: () => void
+    /** Sello que se pone con la herramienta de sellos (HU-16). */
+    glyph: StampGlyph
+    onglyph: (glyph: StampGlyph) => void
     /** Giros de un cuarto aplicados a la imagen (HU-18). */
     turns: number
     /** Factor de tamaño de la imagen (HU-18). */
@@ -65,6 +68,8 @@
     onregion,
     onapplyregion,
     oncancelregion,
+    glyph,
+    onglyph,
     turns,
     zoom,
     margin,
@@ -112,6 +117,12 @@
    * que garantiza que lo tapado no se puede recuperar. Ver `Mask` en el modelo.
    */
   const MASKS: { id: Tool; label: string; hint: string; glyph: string }[] = [
+    {
+      id: 'stamp',
+      label: 'Sello',
+      hint: 'Pone un icono de un clic (M): visto, aspa, aviso o estrella',
+      glyph: '✔',
+    },
     {
       id: 'highlight',
       label: 'Resaltador',
@@ -164,6 +175,16 @@
       steps: [['Rectas', 0], ['Redondeadas', 16], ['Muy redondeadas', 40]],
     },
   ]
+
+  /** Los sellos disponibles, con el dibujo que los representa en la barra. */
+  const STAMPS: { id: StampGlyph; label: string; glyph: string }[] = [
+    { id: 'tick', label: 'Visto', glyph: '✔' },
+    { id: 'cross', label: 'Aspa', glyph: '✘' },
+    { id: 'warning', label: 'Aviso', glyph: '⚠' },
+    { id: 'star', label: 'Estrella', glyph: '★' },
+  ]
+
+  const stamping = $derived(tool === 'stamp')
 
   /** Tamaños que se ofrecen, como porcentaje del original. */
   const ZOOMS = [0.25, 0.5, 1, 2]
@@ -249,6 +270,24 @@
       ></button>
     {/each}
   </div>
+
+  {#if stamping}
+    <div class="group" role="group" aria-label="Sello">
+      {#each STAMPS as item (item.id)}
+        <button
+          type="button"
+          class="tool"
+          class:active={glyph === item.id}
+          title={item.label}
+          aria-label={item.label}
+          aria-pressed={glyph === item.id}
+          onclick={() => onglyph(item.id)}
+        >
+          {item.glyph}
+        </button>
+      {/each}
+    </div>
+  {/if}
 
   {#if masking && tool !== 'redact'}
     <div class="group" role="group" aria-label="Intensidad">
