@@ -16,6 +16,12 @@ use crate::error::{AppError, Result};
 /// Antigüedad a partir de la cual una vista previa se considera basura.
 const MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);
 
+/// Extensiones que esta carpeta contiene y que, por tanto, le toca limpiar.
+///
+/// Se enumeran en vez de borrar todo lo que haya: `%TEMP%\snat` es una carpeta
+/// con nombre corriente y no conviene que Snat barra ahí lo que no ha puesto.
+const OURS: [&str; 2] = ["png", "mp4"];
+
 /// Directorio de vistas previas: `%TEMP%\snat`.
 ///
 /// Coincide con el ámbito `$TEMP/snat/**` declarado en `tauri.conf.json`; si uno
@@ -44,6 +50,39 @@ pub fn write(shot: &Screenshot) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Copia un vídeo a `%TEMP%\snat` para que el WebView pueda reproducirlo.
+///
+/// # Por qué hace falta copiarlo
+///
+/// El protocolo `asset:` solo alcanza lo declarado en `tauri.conf.json`, y ahí
+/// está esta carpeta y no la de vídeos del usuario, que además es configurable y
+/// no cabe en un patrón fijo. Ampliar el ámbito a una ruta que el usuario elige
+/// sería darle al WebView permiso de lectura sobre donde a él le parezca.
+///
+/// Un montaje de capturas pesa poco —el de la prueba, medio mega— así que la
+/// copia sale más barata que la alternativa, que sería mandar el vídeo por IPC.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Preview`] si la carpeta o la copia no se pueden crear.
+pub fn stage_video(video: &Path) -> Result<PathBuf> {
+    let dir = dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|source| AppError::Preview { path: dir.display().to_string(), source })?;
+
+    // El nombre lleva el del original y una marca de tiempo: así se reconoce de
+    // dónde salió, y narrar dos veces el mismo montaje no reutiliza una copia
+    // vieja que ya no se parece a lo que hay en disco.
+    let stem = video.file_stem().map_or_else(|| "montaje".into(), |stem| stem.to_string_lossy());
+    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S%.3f");
+    let staged = dir.join(format!("preview_{stem}_{stamp}.mp4"));
+
+    std::fs::copy(video, &staged)
+        .map_err(|source| AppError::Preview { path: staged.display().to_string(), source })?;
+
+    Ok(staged)
+}
+
 /// Borra las vistas previas antiguas.
 ///
 /// Se llama al arrancar. Los fallos individuales se ignoran: si un archivo está
@@ -69,7 +108,7 @@ fn purge_stale_in(dir: &Path, max_age: Duration) -> std::io::Result<()> {
         let Ok(entry) = entry else { continue };
         let path = entry.path();
 
-        if path.extension().is_none_or(|ext| ext != "png") {
+        if path.extension().is_none_or(|ext| !OURS.iter().any(|ours| ext == *ours)) {
             continue;
         }
         let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else { continue };
@@ -127,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn non_png_files_are_never_touched() {
+    fn files_that_are_not_ours_are_never_touched() {
         let tmp = tempfile::tempdir().unwrap();
         let other = tmp.path().join("importante.txt");
         File::create(&other).unwrap();
@@ -135,5 +174,18 @@ mod tests {
         purge_stale_in(tmp.path(), Duration::ZERO).unwrap();
 
         assert!(other.exists());
+    }
+
+    #[test]
+    fn los_videos_caducados_tambien_se_recogen() {
+        // Las copias para narrar (HU-14) van a la misma carpeta y pesan bastante
+        // más que un PNG; dejarlas ahí llenaría el disco poco a poco.
+        let tmp = tempfile::tempdir().unwrap();
+        let viejo = tmp.path().join("preview_guia_20260101_000000.mp4");
+        File::create(&viejo).unwrap();
+
+        purge_stale_in(tmp.path(), Duration::ZERO).unwrap();
+
+        assert!(!viejo.exists());
     }
 }

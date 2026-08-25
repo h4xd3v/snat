@@ -590,8 +590,8 @@ fn pdf_stem(config: &Config, pages: usize) -> String {
 /// El archivo va a la carpeta de las grabaciones, porque es un vídeo y es donde
 /// el usuario espera encontrarlo.
 ///
-/// `seconds` es lo que dura **cada** imagen. No graba narración: eso necesita
-/// micrófono, que es HU-10 y está sin hacer.
+/// `seconds` es lo que dura **cada** imagen. El montaje sale mudo; la narración
+/// se graba después sobre él, con [`start_narration`].
 ///
 /// # Errors
 ///
@@ -629,6 +629,75 @@ pub async fn build_slideshow(ids: Vec<i64>, seconds: f64, app: AppHandle) -> Res
     // a la interfaz a la pestaña de captura, cerrando la galería desde la que se
     // acaba de pedir esto.
     Ok(built)
+}
+
+/// Deja el montaje donde el WebView pueda reproducirlo (HU-14).
+///
+/// Devuelve la ruta de una copia en `%TEMP%\snat`, que es lo único que el
+/// protocolo `asset:` alcanza. Ver [`crate::preview::stage_video`].
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Preview`] si la copia falla.
+#[tauri::command]
+pub async fn stage_video(path: PathBuf) -> Result<PathBuf> {
+    tauri::async_runtime::spawn_blocking(move || crate::preview::stage_video(&path))
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
+/// Empieza a narrar sobre un montaje (HU-14).
+///
+/// Graba el micrófono mientras el usuario ve el vídeo. El montaje no se toca
+/// hasta que se llame a [`stop_narration`].
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Record`] si no hay micrófono, si lo tiene cogido otro
+/// programa o si ya se estaba narrando.
+#[tauri::command]
+pub async fn start_narration(path: PathBuf, app: AppHandle) -> Result<()> {
+    // Abrir el dispositivo tarda cerca de un segundo y bloquear el hilo
+    // principal ahí congelaría la ventana justo antes de empezar a hablar.
+    let narration =
+        tauri::async_runtime::spawn_blocking(move || snat_record::Narration::start(&path))
+            .await
+            .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    app.state::<AppState>().set_narration(narration)?;
+    Ok(())
+}
+
+/// Corta la narración y la deja dentro del montaje (HU-14).
+///
+/// Devuelve la ruta del vídeo, que es la misma de antes: el sonido se mete en el
+/// archivo que el usuario ya tenía.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Record`] si no se estaba narrando o si el multiplexado
+/// falla; en ese caso el montaje se queda como estaba.
+#[tauri::command]
+pub async fn stop_narration(app: AppHandle) -> Result<PathBuf> {
+    let narration = app.state::<AppState>().take_narration().ok_or(AppError::Record(
+        snat_record::RecordError::WrongState { action: "detener la narración" },
+    ))?;
+
+    // Multiplexar recorre el vídeo entero; en un montaje largo son segundos.
+    tauri::async_runtime::spawn_blocking(move || narration.finish())
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })?
+        .map_err(Into::into)
+}
+
+/// Corta la narración y la tira (HU-14).
+///
+/// Para cuando la toma no ha salido bien. El montaje no se toca.
+#[tauri::command]
+pub fn cancel_narration(app: AppHandle) {
+    if let Some(narration) = app.state::<AppState>().take_narration() {
+        narration.cancel();
+    }
 }
 
 /// Una plantilla tal como la ve la interfaz.

@@ -167,7 +167,9 @@ pub fn finish(video: &Path, tracks: Vec<PathBuf>) -> Result<PathBuf> {
         return Ok(video.to_path_buf());
     }
 
-    let merged = mux::merge(video, &tracks);
+    // Las dos empezaron a la vez: si una acabó antes es que algo se quedó
+    // corto, y arrastrarlo estiraría el archivo con relleno que no se grabó.
+    let merged = mux::merge(video, &tracks, mux::Fit::Shortest);
     discard(&tracks);
     merged
 }

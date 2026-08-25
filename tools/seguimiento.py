@@ -227,14 +227,17 @@ HISTORIAS: list[Historia] = [
         "Montar un vídeo a partir de varias capturas, con duración por imagen y "
         "narración de micrófono.",
         "Cada imagen dura lo indicado; la narración se graba sobre el montaje.",
-        "Parcial", "Sí",
-        "15 pruebas del montaje (cadencia, numerado, lienzo, encaje) + 2 de "
-        "extremo a extremo con FFmpeg: tres imágenes a 2 s dan 6,000 s exactos, "
-        "y tamaños distintos comparten lienzo + verificación en la aplicación",
-        "2026-08-25", "", "2026-08-25", "1a4f6e0",
-        "El montaje está hecho. Falta la narración: HU-10 ya deja el micrófono "
-        "grabado y mezclado, pero ponerlo sobre un montaje ya hecho es otro "
-        "paso.",
+        "Completada", "Sí",
+        "21 pruebas del montaje y del encaje del sonido + 5 de extremo a extremo "
+        "con FFmpeg: tres imágenes a 2 s dan 6,000 s exactos; narrando 3 s sobre "
+        "un montaje de 9 el vídeo sigue durando 9,00 y la voz 8,98; volver a "
+        "narrar deja una sola pista + verificación en la aplicación: cortando la "
+        "narración en el segundo 1,73 de un montaje de 6, el archivo mide 6,000 s "
+        "de imagen y 5,995 de voz",
+        "2026-08-25", "2026-08-25", "2026-08-25", "(este commit)",
+        "La voz se graba viendo el montaje dentro de la aplicación, para que caiga "
+        "donde toca. El vídeo manda sobre la duración: callarse antes no recorta "
+        "el montaje. Ver ADR 0012.",
     ),
     Historia(
         "HU-15", "2 · Editor", "Anotaciones: formas y texto",

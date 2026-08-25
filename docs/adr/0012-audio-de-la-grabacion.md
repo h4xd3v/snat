@@ -2,7 +2,7 @@
 
 - **Fecha:** 2026-08-25
 - **Estado:** aceptado
-- **Fase:** 4 (HU-10)
+- **Fase:** 4 (HU-10, HU-14)
 
 ## Contexto
 
@@ -109,6 +109,26 @@ provocan.
 proceso quiere un apartamento multihebra y lo mantiene en pie sin atarlo al ciclo
 de vida de ninguna hebra. Se pide una vez y no se deshace.
 
+## En una narración manda el vídeo, no el más corto
+
+HU-14 reutiliza estas mismas piezas —la captura WASAPI y el multiplexado— para
+grabar la voz sobre un montaje ya hecho. El encaje, en cambio, es el contrario.
+
+En una grabación de pantalla la imagen y el sonido empiezan a la vez: si uno se
+queda corto es que algo falló, y se recorta al más corto. En una narración el
+vídeo ya existe y **manda**. Quien narra puede callarse a mitad, y con un
+`-shortest` a secas el montaje se quedaría en los segundos que se habló: se
+perderían las últimas imágenes por haber dejado de hablar.
+
+Por eso [`mux::Fit`] tiene dos modos. En el de narración se añade `apad`, que
+alarga el sonido con silencio sin límite, y es `-shortest` quien pone el final
+por donde acaba el vídeo. Medido en la aplicación: cortando la narración en el
+segundo 1,73 de un montaje de seis, el archivo sigue durando 6,000 s.
+
+El multiplexado solo se queda con el flujo de imagen del original, así que
+narrar por segunda vez **sustituye** la toma anterior en vez de acumular pistas.
+Es lo que se espera: si no ha salido bien, se repite.
+
 ## Consecuencias
 
 - Grabar con sonido deja dos archivos temporales junto al vídeo mientras dura la
@@ -131,3 +151,6 @@ Con una grabación de un minuto, comprobada con `ffprobe`:
 | Micrófono y sistema (una pista) | 59,90 s | 59,88 s |
 | Pausando cinco segundos a mitad | 10,00 s | 9,98 s |
 | Sin marcar ninguna fuente | sí | no hay pista |
+
+Y sobre un montaje de seis segundos narrado solo durante los dos primeros:
+imagen 6,000 s, voz 5,995 s en una única pista.

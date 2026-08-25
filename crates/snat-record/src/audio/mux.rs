@@ -33,13 +33,32 @@ const AUDIO_BITRATE: &str = "160k";
 /// MP4; el micrófono puede venir a otra, de ahí que haya que igualarlas.
 const MIX_RATE: u32 = 48_000;
 
+/// Qué manda cuando el vídeo y el audio no duran lo mismo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Fit {
+    /// Se recorta al más corto.
+    ///
+    /// Es lo que quiere una grabación: las dos pistas empezaron a la vez y
+    /// deberían acabar a la vez. Si el codificador se quedó atrás, el archivo no
+    /// debe terminar con sonido sobre un fotograma congelado.
+    #[default]
+    Shortest,
+    /// El vídeo manda: el audio se alarga con silencio si se queda corto.
+    ///
+    /// Es lo que quiere una narración (HU-14). Quien narra puede callarse antes
+    /// de que acabe el montaje, y recortar ahí se llevaría por delante las
+    /// últimas imágenes: se dejaría de ver lo que se había montado por haber
+    /// dejado de hablar.
+    Video,
+}
+
 /// Argumentos para juntar un vídeo con sus pistas de audio.
 ///
 /// Con más de una pista se mezclan en una sola: son dos micrófonos del mismo
 /// momento —el de verdad y el del sistema—, no dos opciones entre las que
 /// elegir al reproducir.
 #[must_use]
-pub fn merge_args(video: &Path, tracks: &[PathBuf], output: &Path) -> Vec<String> {
+pub fn merge_args(video: &Path, tracks: &[PathBuf], fit: Fit, output: &Path) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     // Un solo camino para añadir: mezclar un cierre que captura `args` con
     // empujones directos no compila, y con dos formas de hacerlo el orden de los
@@ -57,7 +76,13 @@ pub fn merge_args(video: &Path, tracks: &[PathBuf], output: &Path) -> Vec<String
         args.push(track.display().to_string());
     }
 
-    if tracks.len() > 1 {
+    // Con una sola pista y sin nada que alargar no hace falta grafo de filtros:
+    // montar uno de una entrada es trabajo por nada.
+    let plain = tracks.len() == 1 && fit == Fit::Shortest;
+
+    if plain {
+        add(&["-map", "0:v", "-map", "1:a"], &mut args);
+    } else {
         // `normalize=0` es imprescindible: por omisión `amix` divide entre el
         // número de entradas, así que mezclar micrófono y sistema dejaría los
         // dos a la mitad de volumen y la narración se oiría lejana.
@@ -72,14 +97,24 @@ pub fn merge_args(video: &Path, tracks: &[PathBuf], output: &Path) -> Vec<String
         let inputs: String =
             (1..=tracks.len()).map(|index| format!("[pista{index}]")).collect::<Vec<_>>().join("");
 
+        // Con una sola pista no hay nada que mezclar, pero sí puede haber que
+        // alargarla; se enlaza directamente con el relleno.
+        let mixed = if tracks.len() > 1 {
+            format!("{inputs}amix=inputs={}:duration=longest:normalize=0", tracks.len())
+        } else {
+            format!("{inputs}anull")
+        };
+
+        // `apad` alarga con silencio sin límite; quien pone el final es
+        // `-shortest`, que corta por donde acabe el vídeo.
+        let padding = match fit {
+            Fit::Shortest => String::new(),
+            Fit::Video => ",apad".to_owned(),
+        };
+
         add(&["-filter_complex"], &mut args);
-        args.push(format!(
-            "{chain}{inputs}amix=inputs={}:duration=longest:normalize=0[mezcla]",
-            tracks.len()
-        ));
+        args.push(format!("{chain}{mixed}{padding}[mezcla]"));
         add(&["-map", "0:v", "-map", "[mezcla]"], &mut args);
-    } else {
-        add(&["-map", "0:v", "-map", "1:a"], &mut args);
     }
 
     add(&["-c:v", "copy", "-c:a", "aac", "-b:a", AUDIO_BITRATE], &mut args);
@@ -113,7 +148,7 @@ pub fn staged(video: &Path) -> PathBuf {
 ///
 /// Devuelve [`RecordError::Encoding`] si FFmpeg rechaza la mezcla y
 /// [`RecordError::Io`] si el renombrado final falla.
-pub fn merge(video: &Path, tracks: &[PathBuf]) -> Result<PathBuf> {
+pub fn merge(video: &Path, tracks: &[PathBuf], fit: Fit) -> Result<PathBuf> {
     if tracks.is_empty() {
         return Ok(video.to_path_buf());
     }
@@ -122,7 +157,7 @@ pub fn merge(video: &Path, tracks: &[PathBuf]) -> Result<PathBuf> {
     let staged = staged(video);
 
     let output = Command::new(&binary)
-        .args(merge_args(video, tracks, &staged))
+        .args(merge_args(video, tracks, fit, &staged))
         .output()
         .map_err(|source| RecordError::Spawn { path: binary.clone(), source })?;
 
@@ -138,7 +173,7 @@ pub fn merge(video: &Path, tracks: &[PathBuf]) -> Result<PathBuf> {
     // sonido, que es mejor que no tener nada.
     std::fs::rename(&staged, video).map_err(|source| RecordError::io(video, source))?;
 
-    tracing::info!(pistas = tracks.len(), ruta = %video.display(), "audio unido al vídeo");
+    tracing::info!(pistas = tracks.len(), ?fit, ruta = %video.display(), "audio unido al vídeo");
     Ok(video.to_path_buf())
 }
 
@@ -162,7 +197,8 @@ mod tests {
     fn el_video_se_copia_sin_recodificar() {
         // Recodificar costaría minutos y metería una segunda pérdida sobre la
         // primera.
-        let args = merge_args(&video(), &[pista("microfono")], Path::new("salida.mp4"));
+        let args =
+            merge_args(&video(), &[pista("microfono")], Fit::Shortest, Path::new("salida.mp4"));
 
         assert_eq!(value_after(&args, "-c:v").as_deref(), Some("copy"));
     }
@@ -170,7 +206,8 @@ mod tests {
     #[test]
     fn una_sola_pista_no_pasa_por_el_mezclador() {
         // Montar un `amix` de una entrada es trabajo por nada.
-        let args = merge_args(&video(), &[pista("microfono")], Path::new("salida.mp4"));
+        let args =
+            merge_args(&video(), &[pista("microfono")], Fit::Shortest, Path::new("salida.mp4"));
 
         assert!(!args.iter().any(|arg| arg == "-filter_complex"));
         assert!(args.windows(2).any(|par| par[0] == "-map" && par[1] == "1:a"));
@@ -178,8 +215,12 @@ mod tests {
 
     #[test]
     fn dos_pistas_se_mezclan_en_una() {
-        let args =
-            merge_args(&video(), &[pista("microfono"), pista("sistema")], Path::new("salida.mp4"));
+        let args = merge_args(
+            &video(),
+            &[pista("microfono"), pista("sistema")],
+            Fit::Shortest,
+            Path::new("salida.mp4"),
+        );
         let filtro = value_after(&args, "-filter_complex").expect("hay filtro");
 
         // Las dos entran, cada una por su pasada de remuestreo; ver
@@ -192,8 +233,12 @@ mod tests {
     fn la_mezcla_no_baja_el_volumen() {
         // Sin `normalize=0`, `amix` reparte el volumen entre las entradas y la
         // narración se oye a la mitad.
-        let args =
-            merge_args(&video(), &[pista("microfono"), pista("sistema")], Path::new("salida.mp4"));
+        let args = merge_args(
+            &video(),
+            &[pista("microfono"), pista("sistema")],
+            Fit::Shortest,
+            Path::new("salida.mp4"),
+        );
         let filtro = value_after(&args, "-filter_complex").expect("hay filtro");
 
         assert!(filtro.contains("normalize=0"), "{filtro}");
@@ -202,7 +247,8 @@ mod tests {
     #[test]
     fn el_resultado_se_recorta_al_mas_corto() {
         // Si no, el archivo acabaría con sonido sobre un fotograma congelado.
-        let args = merge_args(&video(), &[pista("microfono")], Path::new("salida.mp4"));
+        let args =
+            merge_args(&video(), &[pista("microfono")], Fit::Shortest, Path::new("salida.mp4"));
 
         assert!(args.iter().any(|arg| arg == "-shortest"));
     }
@@ -211,7 +257,8 @@ mod tests {
     fn el_video_entra_el_primero() {
         // El orden fija los índices que usan los `-map`: si el audio entrara
         // antes, `0:v` no existiría.
-        let args = merge_args(&video(), &[pista("microfono")], Path::new("salida.mp4"));
+        let args =
+            merge_args(&video(), &[pista("microfono")], Fit::Shortest, Path::new("salida.mp4"));
         let primera = args.iter().position(|arg| arg == "-i").expect("hay entrada");
 
         assert_eq!(args[primera + 1], video().display().to_string());
@@ -239,7 +286,7 @@ mod tests {
     #[test]
     fn sin_pistas_no_se_llama_a_ffmpeg() {
         // La ruta rápida: no hay nada que mezclar.
-        assert_eq!(merge(&video(), &[]).expect("sin pistas"), video());
+        assert_eq!(merge(&video(), &[], Fit::Shortest).expect("sin pistas"), video());
     }
 
     #[test]
@@ -247,11 +294,57 @@ mod tests {
         // Los dos dispositivos pueden ir a frecuencias distintas —en la máquina
         // de desarrollo van a 44,1 y a 48 kHz— y `amix` rechaza entradas que no
         // coinciden.
-        let args =
-            merge_args(&video(), &[pista("microfono"), pista("sistema")], Path::new("salida.mp4"));
+        let args = merge_args(
+            &video(),
+            &[pista("microfono"), pista("sistema")],
+            Fit::Shortest,
+            Path::new("salida.mp4"),
+        );
         let filtro = value_after(&args, "-filter_complex").expect("hay filtro");
 
         assert_eq!(filtro.matches("aresample=48000").count(), 2, "{filtro}");
         assert!(filtro.contains("[pista1][pista2]amix"), "{filtro}");
+    }
+
+    #[test]
+    fn una_narracion_corta_no_recorta_el_montaje() {
+        // Quien narra puede callarse antes de que acabe el montaje; sin `apad`
+        // el `-shortest` cortaría el vídeo por donde dejó de hablar.
+        let args = merge_args(&video(), &[pista("narracion")], Fit::Video, Path::new("salida.mp4"));
+        let filtro = value_after(&args, "-filter_complex").expect("hay filtro");
+
+        assert!(filtro.contains("apad"), "{filtro}");
+        assert!(args.iter().any(|arg| arg == "-shortest"), "el vídeo pone el final");
+    }
+
+    #[test]
+    fn una_grabacion_no_alarga_el_audio() {
+        // Aquí las dos pistas empezaron a la vez; rellenar sería inventar.
+        let args =
+            merge_args(&video(), &[pista("microfono")], Fit::Shortest, Path::new("salida.mp4"));
+
+        assert!(!args.iter().any(|arg| arg.contains("apad")), "{args:?}");
+    }
+
+    #[test]
+    fn el_relleno_no_pierde_la_pista() {
+        // Con una sola entrada no hay mezcla, pero la pista tiene que llegar
+        // igual a la salida.
+        let args = merge_args(&video(), &[pista("narracion")], Fit::Video, Path::new("salida.mp4"));
+        let filtro = value_after(&args, "-filter_complex").expect("hay filtro");
+
+        assert!(filtro.starts_with("[1:a]aresample=48000[pista1];"), "{filtro}");
+        assert!(filtro.ends_with("[mezcla]"), "{filtro}");
+        assert!(args.windows(2).any(|par| par[0] == "-map" && par[1] == "[mezcla]"));
+    }
+
+    #[test]
+    fn narrar_sustituye_lo_que_hubiera() {
+        // Solo se toma el vídeo de la entrada original, así que volver a narrar
+        // reemplaza la narración anterior en vez de acumular pistas.
+        let args = merge_args(&video(), &[pista("narracion")], Fit::Video, Path::new("salida.mp4"));
+
+        assert!(args.windows(2).any(|par| par[0] == "-map" && par[1] == "0:v"));
+        assert!(!args.windows(2).any(|par| par[0] == "-map" && par[1] == "0:a"));
     }
 }

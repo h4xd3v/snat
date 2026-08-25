@@ -12,6 +12,7 @@
     assetUrl,
     applyTemplate,
     buildSlideshow,
+    cancelNarration,
     compositionTemplates,
     combineCaptures,
     exportPdf,
@@ -24,6 +25,9 @@
     revealInExplorer,
     searchLibrary,
     setFavorite,
+    stageVideo,
+    startNarration,
+    stopNarration,
   } from './ipc'
   import {
     toAppError,
@@ -71,6 +75,18 @@
   /** Ruta del último vídeo montado, para poder ir a verlo. */
   let lastVideo = $state<string | null>(null)
   let building = $state(false)
+  /**
+   * Narración sobre el montaje (HU-14).
+   *
+   * `narrating` es lo que distingue «viendo el montaje» de «grabando la voz»:
+   * el vídeo se reproduce en los dos casos, pero solo en el segundo hay
+   * micrófono abierto.
+   */
+  let narrationSrc = $state<string | null>(null)
+  let narrating = $state(false)
+  let narrationBusy = $state(false)
+  let narrated = $state(false)
+  let player = $state<HTMLVideoElement | null>(null)
   /**
    * Plantillas de composición (HU-24).
    *
@@ -139,6 +155,69 @@
       await reload()
     } catch (failure) {
       onerror(toAppError(failure))
+    }
+  }
+
+  /**
+   * Abre el montaje para poder narrarlo (HU-14).
+   *
+   * Hace falta una copia en la carpeta temporal: el protocolo `asset:` no
+   * alcanza la carpeta de vídeos del usuario.
+   */
+  async function openNarration(video: string) {
+    narrationBusy = true
+    try {
+      narrationSrc = assetUrl(await stageVideo(video))
+      narrated = false
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      narrationBusy = false
+    }
+  }
+
+  /**
+   * Empieza a narrar, y arranca el vídeo desde el principio.
+   *
+   * El orden importa: primero se abre el micrófono y luego se da al play. El
+   * reloj de la narración empieza cuando se pide, así que abrir el dispositivo
+   * —que tarda cerca de un segundo— antes de que corra la imagen es lo que hace
+   * que la voz caiga donde toca.
+   */
+  async function beginNarration(video: string) {
+    narrationBusy = true
+    try {
+      await startNarration(video)
+      narrating = true
+      if (player) {
+        player.currentTime = 0
+        await player.play()
+      }
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      narrationBusy = false
+    }
+  }
+
+  /** Corta la narración: la guarda en el montaje o la tira. */
+  async function endNarration(keep: boolean) {
+    narrationBusy = true
+    player?.pause()
+    try {
+      if (keep) {
+        await stopNarration()
+        narrated = true
+        // La copia que se está viendo es de antes de narrar y ya no vale.
+        narrationSrc = null
+      } else {
+        await cancelNarration()
+      }
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      narrating = false
+      narrationBusy = false
     }
   }
 
@@ -321,13 +400,91 @@
   {#if lastVideo}
     {@const montado = lastVideo}
     <p class="exported">
-      Vídeo montado.
+      {narrated ? 'Vídeo montado y narrado.' : 'Vídeo montado.'}
       <button type="button" class="clear" onclick={() => act(() => openPath(montado))}>Abrir</button>
       <button type="button" class="clear" onclick={() => act(() => revealInExplorer(montado))}>
         Ver en la carpeta
       </button>
-      <button type="button" class="clear" onclick={() => (lastVideo = null)}>Descartar</button>
+      {#if !narrationSrc}
+        <button
+          type="button"
+          class="clear"
+          disabled={narrationBusy}
+          title="Graba tu voz sobre el montaje mientras lo ves"
+          onclick={() => openNarration(montado)}
+        >
+          {narrationBusy ? 'Preparando…' : narrated ? 'Volver a narrar' : 'Narrar'}
+        </button>
+      {/if}
+      {#if !narrating}
+        <button
+          type="button"
+          class="clear"
+          onclick={() => {
+            lastVideo = null
+            narrationSrc = null
+            narrated = false
+          }}
+        >
+          Descartar
+        </button>
+      {/if}
     </p>
+
+    {#if narrationSrc}
+      <section class="narration">
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video
+          bind:this={player}
+          src={narrationSrc}
+          controls={!narrating}
+          onended={() => narrating && endNarration(true)}
+        ></video>
+
+        <p class="hint">
+          {#if narrating}
+            Grabando tu voz. Al acabar el vídeo se guarda sola; si te callas
+            antes, el resto queda en silencio y el montaje no se recorta.
+          {:else}
+            Míralo una vez si quieres. Al darle a grabar, el vídeo empieza desde
+            el principio y se graba lo que digas.
+          {/if}
+        </p>
+
+        <div class="row">
+          {#if narrating}
+            <button
+              type="button"
+              class="chip"
+              disabled={narrationBusy}
+              onclick={() => endNarration(true)}
+            >
+              {narrationBusy ? 'Guardando…' : 'Detener y guardar'}
+            </button>
+            <button
+              type="button"
+              class="clear"
+              disabled={narrationBusy}
+              onclick={() => endNarration(false)}
+            >
+              Descartar la toma
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="chip"
+              disabled={narrationBusy}
+              onclick={() => beginNarration(montado)}
+            >
+              {narrationBusy ? 'Abriendo el micrófono…' : 'Grabar narración'}
+            </button>
+            <button type="button" class="clear" onclick={() => (narrationSrc = null)}>
+              Cerrar
+            </button>
+          {/if}
+        </div>
+      </section>
+    {/if}
   {/if}
 
   {#if lastPdf}
@@ -574,6 +731,37 @@
     border-radius: var(--radius);
     color: var(--text-secondary);
     font-size: var(--text-sm);
+  }
+
+  /* Panel de narración (HU-14). */
+  .narration {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    background: var(--surface-2);
+    border-radius: var(--radius);
+  }
+
+  .narration video {
+    /* El montaje puede ser de un escritorio 4K; se encaja sin desbordar y sin
+       estirarlo, que dejaría las capturas ilegibles. */
+    align-self: center;
+    max-width: 100%;
+    max-height: 46vh;
+    background: var(--surface-3, #000);
+    border-radius: var(--radius);
+  }
+
+  .narration .hint {
+    margin: 0;
+  }
+
+  .narration .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: center;
   }
 
   .grid {

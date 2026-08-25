@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use snat_capture::{CursorImage, Panorama, Screenshot, WindowInfo};
 use snat_core::Config;
 use snat_library::Library;
-use snat_record::Recording;
+use snat_record::{Narration, Recording};
 
 /// Escritorio congelado mientras el overlay de selección está abierto.
 ///
@@ -45,6 +45,12 @@ pub struct AppState {
     /// Solo puede haber una: dos sesiones de captura simultáneas se pelearían
     /// por la GPU y el usuario no sabría cuál está parando.
     recording: Mutex<Option<Recording>>,
+
+    /// Narración en curso sobre un montaje (HU-14).
+    ///
+    /// Va aparte de la grabación de pantalla porque son cosas distintas: se
+    /// puede estar narrando un montaje ya hecho sin estar grabando nada.
+    narration: Mutex<Option<Narration>>,
     /// Índice de capturas (HU-25), o `None` si no se pudo abrir.
     ///
     /// Es opcional a propósito: una biblioteca ilegible no debe impedir
@@ -76,6 +82,7 @@ impl AppState {
             countdown_cancelled: AtomicBool::new(false),
             panorama: Mutex::new(None),
             recording: Mutex::new(None),
+            narration: Mutex::new(None),
             library: Mutex::new(None),
         }
     }
@@ -125,6 +132,26 @@ impl AppState {
     pub fn with_recording<T>(&self, operation: impl FnOnce(&mut Recording) -> T) -> Option<T> {
         let mut slot = self.recording.lock().unwrap_or_else(PoisonError::into_inner);
         slot.as_mut().map(operation)
+    }
+
+    /// Guarda la narración recién arrancada.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`snat_record::RecordError::AlreadyRecording`] si ya había una;
+    /// la nueva se descarta y con ella se cierra su micrófono.
+    pub fn set_narration(&self, narration: Narration) -> snat_record::Result<()> {
+        let mut slot = self.narration.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.is_some() {
+            return Err(snat_record::RecordError::AlreadyRecording);
+        }
+        *slot = Some(narration);
+        Ok(())
+    }
+
+    /// Retira la narración en curso para cerrarla o descartarla.
+    pub fn take_narration(&self) -> Option<Narration> {
+        self.narration.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     /// `true` si hay una grabación en marcha o pausada.

@@ -248,6 +248,42 @@ export function buildSlideshow(ids: number[], seconds: number): Promise<string> 
   return call<string>('build_slideshow', { ids, seconds })
 }
 
+/**
+ * Deja el montaje donde el WebView pueda reproducirlo (HU-14).
+ *
+ * El protocolo `asset:` solo alcanza `%TEMP%\snat`, no la carpeta de vídeos del
+ * usuario, así que hace falta una copia ahí.
+ *
+ * @returns la ruta de la copia, lista para `convertFileSrc`.
+ */
+export function stageVideo(path: string): Promise<string> {
+  return call<string>('stage_video', { path })
+}
+
+/**
+ * Empieza a narrar sobre un montaje (HU-14).
+ *
+ * Graba el micrófono; el vídeo no se toca hasta detenerla.
+ */
+export function startNarration(path: string): Promise<void> {
+  return call<void>('start_narration', { path })
+}
+
+/**
+ * Corta la narración y la deja dentro del montaje (HU-14).
+ *
+ * @returns la ruta del vídeo, la misma de antes: el sonido va al archivo que ya
+ * existía.
+ */
+export function stopNarration(): Promise<string> {
+  return call<string>('stop_narration')
+}
+
+/** Corta la narración y la tira, sin tocar el montaje (HU-14). */
+export function cancelNarration(): Promise<void> {
+  return call<void>('cancel_narration')
+}
+
 // --- Plantillas de composición (HU-24) ---
 
 /** Las plantillas disponibles, con cuántas capturas acepta cada una. */
