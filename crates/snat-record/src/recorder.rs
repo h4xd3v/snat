@@ -53,6 +53,9 @@ const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(5);
 ///
 /// Más corto que cualquier cadencia admitida, para que el bucle pueda acertar
 /// el instante de cada fotograma en vez de arrastrar retraso.
+/// Segundos de retraso que se toleran antes de rendirse y descartar.
+const BACKLOG_LIMIT: u64 = 2;
+
 const WRITER_TICK: Duration = Duration::from_millis(4);
 
 /// Lo que comparten la hebra de captura y la de escritura.
@@ -155,6 +158,7 @@ pub struct Recording {
     writer: Option<JoinHandle<Result<()>>>,
     encoder: Arc<Mutex<Option<Child>>>,
     capture: Option<Box<dyn FnOnce() + Send>>,
+    audio: Option<crate::audio::Recording>,
 }
 
 /// Lo que queda de una grabación terminada.
@@ -214,6 +218,17 @@ impl Recording {
         }
         .map_err(RecordError::capture)?;
 
+        // El audio arranca **antes** que la espera del primer fotograma: abrir un
+        // micrófono tarda cerca de un segundo y esperar a tenerlo listo para
+        // empezar a capturar pantalla dejaría al usuario mirando un botón. Cada
+        // fuente ancla su propio reloj al momento en que se le pide, así que
+        // adelantarla no la desincroniza. Ver [`crate::audio::capture`].
+        let sources = crate::audio::Sources {
+            microphone: settings.microphone,
+            system: settings.system_audio,
+        };
+        let audio = crate::audio::Recording::start(sources, &output);
+
         let shared = Arc::new(Shared::new());
         let control = start_capture(monitor, settings, &shared)?;
 
@@ -240,6 +255,7 @@ impl Recording {
         tracing::info!(
             path = %output.display(),
             width, height, fps = spec.fps,
+            pistas_de_audio = audio.started(),
             "grabación iniciada"
         );
 
@@ -251,6 +267,7 @@ impl Recording {
             output,
             writer: Some(writer),
             encoder,
+            audio: Some(audio),
             capture: Some(Box::new(move || {
                 if let Err(err) = control.stop() {
                     tracing::debug!(?err, "la sesión de captura no cerró limpiamente");
@@ -295,6 +312,9 @@ impl Recording {
 
         self.shared.writing.store(false, Ordering::Release);
         self.clock.pause(Instant::now());
+        if let Some(audio) = self.audio.as_ref() {
+            audio.set_writing(false);
+        }
         self.state = State::Paused;
 
         tracing::info!(elapsed = ?self.elapsed(), "grabación pausada");
@@ -313,6 +333,9 @@ impl Recording {
 
         self.clock.resume(Instant::now());
         self.shared.writing.store(true, Ordering::Release);
+        if let Some(audio) = self.audio.as_ref() {
+            audio.set_writing(true);
+        }
         self.state = State::Recording;
 
         tracing::info!("grabación reanudada");
@@ -340,6 +363,10 @@ impl Recording {
             stop_capture();
         }
 
+        // Se para a la vez que la captura para que las dos duraciones se cierren
+        // en el mismo instante.
+        let tracks = self.audio.take().map(crate::audio::Recording::stop).unwrap_or_default();
+
         if let Some(writer) = self.writer.take()
             && let Err(err) = writer.join().map_err(|_| RecordError::WrongState {
                 action: "esperar a la hebra de escritura",
@@ -359,6 +386,15 @@ impl Recording {
                     details: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
                 });
             }
+        }
+
+        // El sonido se une cuando el vídeo ya está cerrado y tiene índice: hasta
+        // aquí el archivo no se puede leer entero, y multiplexar necesita
+        // leerlo. Si falla, queda la grabación muda, que es mejor que nada.
+        if !tracks.is_empty()
+            && let Err(err) = crate::audio::finish(&self.output, tracks)
+        {
+            tracing::warn!(%err, "no se pudo unir el audio; queda el vídeo sin sonido");
         }
 
         let bytes = std::fs::metadata(&self.output).map(|meta| meta.len()).unwrap_or(0);
@@ -518,7 +554,15 @@ fn spawn_writer(
 
             // Escribir los que se deban, repitiendo el último: así una pantalla
             // quieta ocupa su tiempo real en el vídeo.
-            let pending = (due - written).min(u64::from(spec.fps));
+            //
+            // El tope reparte la puesta al día en varias vueltas en vez de soltar
+            // un montón de golpe, pero la deuda **se conserva**: antes se ponía
+            // `written = due` y lo que no cabía en la vuelta se perdía, con lo
+            // que el vídeo salía más corto que la grabación. Medido: cuarenta
+            // segundos de reloj daban treinta de vídeo. Con audio (HU-10) eso
+            // además desincroniza, porque el sonido sí llega en tiempo real.
+            let debt = due - written;
+            let pending = debt.min(u64::from(spec.fps));
             for _ in 0..pending {
                 let mut guard = encoder.lock().unwrap_or_else(PoisonError::into_inner);
                 let Some(child) = guard.as_mut() else { return Ok(()) };
@@ -531,7 +575,18 @@ fn spawn_writer(
                     return Err(RecordError::BrokenPipe(err));
                 }
             }
-            written = due;
+            written += pending;
+
+            // Si el retraso crece más allá de esto, el equipo no da para
+            // codificar en tiempo real y arrastrar la deuda solo la haría mayor.
+            // Se suelta, y se dice: el vídeo saldrá más corto que la grabación.
+            if due - written > BACKLOG_LIMIT * u64::from(spec.fps) {
+                tracing::warn!(
+                    behind = due - written,
+                    "el codificador no sigue el ritmo; se descartan fotogramas"
+                );
+                written = due;
+            }
         }
     })
 }

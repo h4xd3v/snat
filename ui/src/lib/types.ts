@@ -166,6 +166,10 @@ export interface VideoSettings {
   fps: number
   quality: VideoQuality
   includeCursor: boolean
+  /** Grabar el micrófono predeterminado (HU-10). */
+  microphone: boolean
+  /** Grabar lo que suena por los altavoces (HU-10). */
+  systemAudio: boolean
   directory: string
   filenameTemplate: string
 }

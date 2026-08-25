@@ -167,8 +167,16 @@ HISTORIAS: list[Historia] = [
         "Grabar el micrófono y el sonido del sistema, y mezclarlos en el vídeo.",
         "Las dos fuentes se pueden activar por separado; el audio no se "
         "desincroniza en grabaciones largas.",
-        "Pendiente", "—", "", "", "", "", "",
-        "Riesgo conocido del plan: desfase A/V con WASAPI loopback.",
+        "Completada", "Sí",
+        "24 pruebas del WAV, la conversión de muestras, el relleno de silencio y "
+        "los argumentos de mezcla + 4 de extremo a extremo grabando de verdad y "
+        "midiendo con ffprobe: en un minuto de grabación el vídeo dura 59,90 s y "
+        "el audio 59,88; las dos fuentes juntas dan una sola pista mezclada; "
+        "pausar cinco segundos deja 10,00 s de vídeo y 9,98 de audio",
+        "2026-08-25", "2026-08-25", "2026-08-25", "(este commit)",
+        "El sonido del sistema va por el modo escucha de WASAPI, no por un "
+        "dispositivo: en este equipo no hay «Stereo Mix» y DirectShow no lo ve. "
+        "Ver ADR 0012.",
     ),
     Historia(
         "HU-11", "4 · Vídeo", "Exportar a GIF",
@@ -224,8 +232,9 @@ HISTORIAS: list[Historia] = [
         "extremo a extremo con FFmpeg: tres imágenes a 2 s dan 6,000 s exactos, "
         "y tamaños distintos comparten lienzo + verificación en la aplicación",
         "2026-08-25", "", "2026-08-25", "1a4f6e0",
-        "El montaje está hecho. Falta la narración, que necesita micrófono: "
-        "depende de HU-10.",
+        "El montaje está hecho. Falta la narración: HU-10 ya deja el micrófono "
+        "grabado y mezclado, pero ponerlo sobre un montaje ya hecho es otro "
+        "paso.",
     ),
     Historia(
         "HU-15", "2 · Editor", "Anotaciones: formas y texto",

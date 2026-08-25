@@ -23,12 +23,18 @@
 //! sus licencias afectarían al binario de Snat. Como proceso acompañante, lo
 //! único que cruza es un flujo de píxeles por una tubería. Ver [`ffmpeg`].
 //!
+//! # El sonido va por otro lado
+//!
+//! El micrófono y el audio del sistema (HU-10) **no** viajan por esta tubería:
+//! se graban aparte y se juntan con el vídeo al cerrar. Ver [`audio`].
+//!
 //! # Lo que todavía no hace
 //!
-//! Ni audio ni cámara ni recorte a una región: llegan en los bloques 4b y 4c de
-//! la fase. Esto graba un monitor entero, sin sonido. Lo grabado sí se puede
-//! convertir a GIF; ver [`gif`].
+//! Ni cámara ni recorte a una región: llegan en el bloque 4c de la fase. Esto
+//! graba un monitor entero. Lo grabado sí se puede convertir a GIF; ver
+//! [`gif`].
 
+pub mod audio;
 pub mod encoder;
 pub mod error;
 pub mod ffmpeg;
@@ -39,6 +45,7 @@ pub mod slideshow;
 pub mod trim;
 pub mod webm;
 
+pub use audio::{Origin as AudioOrigin, Sources as AudioSources};
 pub use encoder::StreamSpec;
 pub use error::{RecordError, Result};
 pub use gif::{GifOptions, convert as to_gif};

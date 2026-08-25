@@ -4148,6 +4148,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.19",
  "tracing",
+ "windows 0.62.2",
  "windows-capture",
 ]
 

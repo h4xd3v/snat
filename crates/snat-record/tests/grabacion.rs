@@ -25,6 +25,9 @@ fn settings(folder: &std::path::Path) -> RecordingSettings {
         fps: 10,
         quality: snat_record::Quality::Small,
         include_cursor: false,
+        // Sin sonido salvo que la prueba lo pida; ver `audio_video.rs`.
+        microphone: false,
+        system_audio: false,
         directory: folder.to_path_buf(),
         filename_template: "prueba".to_owned(),
     }

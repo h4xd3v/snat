@@ -68,6 +68,29 @@ pub enum RecordError {
     #[error(transparent)]
     Core(#[from] snat_core::CoreError),
 
+    /// No hay dispositivo para la fuente de audio pedida.
+    ///
+    /// Se distingue del resto porque no es un fallo del programa: un equipo sin
+    /// micrófono es un equipo normal. La grabación sigue, sin esa pista.
+    #[error("no hay dispositivo de audio para el {origin}")]
+    NoAudioDevice {
+        /// Fuente que se intentó abrir.
+        origin: &'static str,
+    },
+
+    /// El sistema de audio rechazó la captura.
+    #[error("no se pudo grabar el {origin}: {reason}")]
+    AudioDevice {
+        /// Fuente implicada.
+        origin: &'static str,
+        /// Lo que dijo Windows.
+        reason: String,
+    },
+
+    /// Fallo escribiendo el audio intermedio.
+    #[error("no se pudo escribir el audio de la grabación")]
+    Audio(#[source] std::io::Error),
+
     /// Fallo de escritura en disco.
     #[error("error de E/S en {path}")]
     Io {

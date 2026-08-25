@@ -59,6 +59,15 @@ windows = { version = "0.62.2", features = [
     "Graphics_Imaging",
     "Storage_Streams",
     "Globalization",
+    # Audio de la grabación (HU-10): WASAPI para el micrófono y para el modo
+    # escucha del punto de reproducción, que es lo único que capta el sonido del
+    # sistema sin un dispositivo virtual.
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    # `IMMDevice::Activate` recibe un PROPVARIANT, que vive aquí; sin esta
+    # feature el método ni siquiera existe.
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
 ] }
 
 # Los tipos de las operaciones asíncronas de WinRT viven en su propio crate y

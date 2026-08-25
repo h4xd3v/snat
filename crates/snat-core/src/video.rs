@@ -84,6 +84,13 @@ pub struct RecordingSettings {
     pub quality: Quality,
     /// Incluir el puntero del ratón en el vídeo.
     pub include_cursor: bool,
+    /// Grabar el micrófono predeterminado (HU-10).
+    pub microphone: bool,
+    /// Grabar lo que suena por los altavoces (HU-10).
+    ///
+    /// Se captura en modo escucha, sin necesidad de un «Stereo Mix» ni de un
+    /// cable virtual.
+    pub system_audio: bool,
     /// Carpeta donde se escribe el archivo.
     pub directory: PathBuf,
     /// Plantilla del nombre, sin extensión. Admite los mismos marcadores que las
@@ -98,6 +105,11 @@ impl Default for RecordingSettings {
             fps: 30,
             quality: Quality::default(),
             include_cursor: true,
+            // El sonido no se graba salvo que se pida: una grabación de pantalla
+            // que capte sin avisar lo que se dice delante del portátil sería una
+            // sorpresa desagradable.
+            microphone: false,
+            system_audio: false,
             directory: crate::paths::default_output_dir().unwrap_or_else(|_| PathBuf::from("Snat")),
             filename_template: "Snat_{yyyy}-{MM}-{dd}_{HH}-{mm}-{ss}".to_owned(),
         }

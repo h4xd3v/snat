@@ -173,6 +173,31 @@
       />
       <span>Incluir el puntero en el vídeo</span>
     </label>
+
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={config.video.microphone}
+        onchange={(e) =>
+          update({ video: { ...config.video, microphone: e.currentTarget.checked } })}
+      />
+      <span>Grabar el micrófono</span>
+    </label>
+
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={config.video.systemAudio}
+        onchange={(e) =>
+          update({ video: { ...config.video, systemAudio: e.currentTarget.checked } })}
+      />
+      <span>Grabar el sonido del sistema</span>
+    </label>
+    <p class="hint">
+      Las dos fuentes son independientes: se pueden grabar por separado o juntas.
+      El sonido del sistema es lo que suena por los altavoces, sin necesidad de
+      «Stereo Mix».
+    </p>
   </section>
 
   <section>
