@@ -93,6 +93,8 @@ fn main() {
             commands::send_to,
             commands::combine_captures,
             commands::build_slideshow,
+            commands::composition_templates,
+            commands::apply_template,
             commands::cancel_overlay,
             commands::cancel_countdown,
             commands::run_capture,

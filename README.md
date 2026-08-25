@@ -295,6 +295,24 @@ después se lea como una comparación y no como dos capturas que cayeron ahí.
 El resultado **es una captura más**: se entrega según tus ajustes, entra en la
 biblioteca y se puede anotar. No es un archivo aparte que haya que ir a buscar.
 
+## Plantillas
+
+Con capturas marcadas en la galería, **Aplicar plantilla** las monta en un diseño
+prehecho:
+
+- **Guía de pasos** — de dos a doce, una debajo de otra y **numeradas**.
+- **Comparación** — exactamente dos, lado a lado, para un antes y un después.
+- **Ficha con título** — una sola, con una banda de título encima.
+
+Cada plantilla dice cuántas capturas acepta y el botón se apaga si no le cuadran:
+una comparación con tres no es una comparación. El resultado entra como una
+captura más, así que se puede anotar y exportar.
+
+Los números y el título se dibujan con la tipografía **del sistema**, no con una
+empaquetada: Snat es una aplicación de Windows y Windows trae tipografías, así
+que no hay que meter medio megabyte en el instalador ni preguntarse de quién es
+la licencia.
+
 ## Vídeo desde varias capturas
 
 Con capturas marcadas en la galería, **Vídeo (N)** las monta en un MP4 pasándolas

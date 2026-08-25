@@ -143,6 +143,21 @@ export interface ShareDestination {
   needsFolder: boolean
 }
 
+/**
+ * Una plantilla de composición (HU-24). Refleja `commands::TemplateInfo`.
+ *
+ * La lista la manda el backend, con el mínimo y el máximo de capturas que
+ * acepta: la interfaz los usa para no ofrecer lo que no cabe.
+ */
+export interface CompositionTemplate {
+  id: string
+  label: string
+  hint: string
+  min: number
+  max: number
+  wantsTitle: boolean
+}
+
 /** Calidad de la grabación. Refleja `snat_core::Quality`. */
 export type VideoQuality = 'high' | 'balanced' | 'small'
 

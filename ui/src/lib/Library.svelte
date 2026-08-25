@@ -10,7 +10,9 @@
   import {
     addTag,
     assetUrl,
+    applyTemplate,
     buildSlideshow,
+    compositionTemplates,
     combineCaptures,
     exportPdf,
     forgetCapture,
@@ -23,7 +25,13 @@
     searchLibrary,
     setFavorite,
   } from './ipc'
-  import { toAppError, type AppError, type Capture, type TagCount } from './types'
+  import {
+    toAppError,
+    type AppError,
+    type Capture,
+    type CompositionTemplate,
+    type TagCount,
+  } from './types'
 
   interface Props {
     onerror: (error: AppError) => void
@@ -63,6 +71,27 @@
   /** Ruta del último vídeo montado, para poder ir a verlo. */
   let lastVideo = $state<string | null>(null)
   let building = $state(false)
+  /**
+   * Plantillas de composición (HU-24).
+   *
+   * La lista viene del backend con cuántas capturas acepta cada una, así que la
+   * interfaz no tiene que repetir esos números ni puede desincronizarse.
+   */
+  let templates = $state<CompositionTemplate[]>([])
+  let templateId = $state('steps')
+  let templateTitle = $state('')
+  let composing = $state(false)
+
+  const template = $derived(templates.find((each) => each.id === templateId) ?? null)
+  const templateFits = $derived(
+    template !== null && chosen.length >= template.min && chosen.length <= template.max,
+  )
+
+  $effect(() => {
+    void compositionTemplates()
+      .then((list) => (templates = list))
+      .catch(() => (templates = []))
+  })
 
   function toggleChosen(id: number) {
     chosen = chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id]
@@ -178,11 +207,11 @@
       <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
     {/if}
 
-    {#if chosen.length >= 2}
+    {#if chosen.length >= 1}
       <button
         type="button"
         class="chip"
-        disabled={combining}
+        disabled={combining || chosen.length < 2}
         title="Junta las capturas marcadas en una sola imagen, en el orden en que las marcaste"
         onclick={async () => {
           combining = true
@@ -203,7 +232,7 @@
       <button
         type="button"
         class="chip"
-        disabled={building}
+        disabled={building || chosen.length < 2}
         title="Monta un vídeo pasando las capturas marcadas, en el orden en que las marcaste"
         onclick={async () => {
           building = true
@@ -217,6 +246,48 @@
         }}
       >
         {building ? 'Montando…' : `Vídeo (${chosen.length})`}
+      </button>
+
+      <select
+        aria-label="Plantilla"
+        title={template?.hint ?? 'Cómo se colocan las capturas'}
+        bind:value={templateId}
+      >
+        {#each templates as each (each.id)}
+          <option value={each.id}>{each.label}</option>
+        {/each}
+      </select>
+
+      {#if template?.wantsTitle}
+        <input
+          class="title"
+          type="text"
+          placeholder="Título"
+          aria-label="Título de la ficha"
+          bind:value={templateTitle}
+        />
+      {/if}
+
+      <button
+        type="button"
+        class="chip"
+        disabled={composing || !templateFits}
+        title={templateFits
+          ? (template?.hint ?? '')
+          : `Esta plantilla acepta de ${template?.min ?? 0} a ${template?.max ?? 0} capturas`}
+        onclick={async () => {
+          composing = true
+          try {
+            await applyTemplate(chosen, templateId, templateTitle)
+            chosen = []
+          } catch (failure) {
+            onerror(toAppError(failure))
+          } finally {
+            composing = false
+          }
+        }}
+      >
+        {composing ? 'Montando…' : 'Aplicar plantilla'}
       </button>
 
       <label class="per-slide" title="Cuánto se queda cada imagen en pantalla">
@@ -539,6 +610,16 @@
     gap: var(--space-1);
     align-items: center;
     color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .title {
+    width: 18ch;
+    padding: 2px var(--space-2);
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--text-primary);
     font-size: var(--text-xs);
   }
 

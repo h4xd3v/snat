@@ -42,6 +42,9 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # La feature `wgc` es obligatoria: sin ella xcap cae a GDI/BitBlt, que devuelve
 # negro en ventanas aceleradas por hardware y en UWP.
 xcap = { version = "0.9.7", features = ["wgc"] }
+# Rasterizado de texto para las plantillas (HU-24). Pura en Rust y diminuta;
+# la tipografía no se empaqueta, se lee la del sistema.
+ab_glyph = "0.2"
 
 # API de Windows, solo para lo que xcap no cubre: leer el puntero del ratón y
 # componerlo sobre la captura (HU-01). La versión es la que Tauri ya arrastra,

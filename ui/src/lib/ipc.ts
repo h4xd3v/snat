@@ -14,6 +14,7 @@ import {
   type Capture,
   type CaptureKind,
   type CaptureOutcome,
+  type CompositionTemplate,
   type Config,
   type FinishedRecording,
   type LibraryQuery,
@@ -245,6 +246,27 @@ export function combineCaptures(ids: number[], options: CollageOptions): Promise
  */
 export function buildSlideshow(ids: number[], seconds: number): Promise<string> {
   return call<string>('build_slideshow', { ids, seconds })
+}
+
+// --- Plantillas de composición (HU-24) ---
+
+/** Las plantillas disponibles, con cuántas capturas acepta cada una. */
+export function compositionTemplates(): Promise<CompositionTemplate[]> {
+  return call<CompositionTemplate[]>('composition_templates')
+}
+
+/**
+ * Monta varias capturas con una plantilla.
+ *
+ * El resultado entra como una captura más. `title` solo lo usan las plantillas
+ * que lo piden.
+ */
+export function applyTemplate(
+  ids: number[],
+  template: string,
+  title: string,
+): Promise<CaptureOutcome> {
+  return call<CaptureOutcome>('apply_template', { ids, template, title })
 }
 
 // --- Quitar objetos (HU-20) ---

@@ -631,6 +631,93 @@ pub async fn build_slideshow(ids: Vec<i64>, seconds: f64, app: AppHandle) -> Res
     Ok(built)
 }
 
+/// Una plantilla tal como la ve la interfaz.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateInfo {
+    pub id: String,
+    pub label: String,
+    pub hint: String,
+    /// Mínimo de capturas que acepta.
+    pub min: usize,
+    /// Máximo de capturas que acepta.
+    pub max: usize,
+    /// `true` si usa el título.
+    pub wants_title: bool,
+}
+
+/// Las plantillas de composición disponibles (HU-24).
+///
+/// La interfaz dibuja la lista a partir de esto y usa el mínimo y el máximo para
+/// no ofrecer lo que no cabe.
+#[tauri::command]
+pub fn composition_templates() -> Vec<TemplateInfo> {
+    snat_capture::Template::all()
+        .iter()
+        .map(|template| {
+            let (min, max) = template.accepts();
+            TemplateInfo {
+                id: template.id().to_owned(),
+                label: template.label().to_owned(),
+                hint: template.hint().to_owned(),
+                min,
+                max,
+                wants_title: template.wants_title(),
+            }
+        })
+        .collect()
+}
+
+/// Monta varias capturas con una plantilla (HU-24).
+///
+/// El resultado entra por el mismo camino que una captura recién hecha, igual
+/// que al combinar: se entrega, se indexa y se puede anotar.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Capture`] si el número de capturas no le sirve a la
+/// plantilla o si alguna ya no se puede leer.
+#[tauri::command]
+pub async fn apply_template(
+    ids: Vec<i64>,
+    template: snat_capture::Template,
+    title: String,
+    app: AppHandle,
+) -> Result<CaptureOutcome> {
+    let mut sources = Vec::with_capacity(ids.len());
+    for id in ids {
+        sources.push(with_library(&app, |library| library.get(id))?);
+    }
+
+    let config = app.state::<AppState>().config();
+    let indexer = app.clone();
+
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let mut images = Vec::with_capacity(sources.len());
+        for capture in &sources {
+            images.push(
+                snat_capture::Screenshot::from_file(
+                    &capture.path,
+                    snat_capture::CaptureSource::Region,
+                )?
+                .into_image(),
+            );
+        }
+
+        let composed = snat_capture::apply_template(template, &images, &title)?;
+        let bounds = Rect::new(0, 0, composed.width(), composed.height());
+        let shot =
+            snat_capture::Screenshot::new(composed, bounds, snat_capture::CaptureSource::Combined);
+
+        flow::deliver_and_index(&indexer, &shot, &config, Delivery::from_config(&config))
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    Ok(outcome)
+}
+
 /// Nombre del vídeo montado, derivado de la plantilla de las grabaciones.
 ///
 /// Hay que quitarle la extensión que añade la plantilla —que es la de las

@@ -343,7 +343,14 @@ HISTORIAS: list[Historia] = [
         "título— donde se arrastran capturas.",
         "Cada plantilla acepta el número de capturas que declara; el resultado "
         "se exporta como una imagen.",
-        "Pendiente", "—", "", "", "", "", "", "",
+        "Completada", "Sí",
+        "13 pruebas de las plantillas y 8 del trazado de texto + verificación en "
+        "la aplicación: con tres capturas marcadas solo la guía de pasos está "
+        "disponible, y las tres montan bien (guía numerada, comparación y ficha "
+        "con su banda de título)",
+        "2026-08-25", "2026-08-25", "2026-08-25", "",
+        "Se apoya en el motor de composición de HU-21. El texto se dibuja con la "
+        "tipografía del sistema, sin empaquetar ninguna.",
     ),
     Historia(
         "HU-25", "3 · Biblioteca", "Biblioteca automática",

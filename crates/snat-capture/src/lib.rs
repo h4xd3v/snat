@@ -37,6 +37,8 @@ pub mod screenshot;
 pub mod scroll;
 pub mod simplify;
 pub mod stitch;
+pub mod templates;
+pub mod text;
 pub mod window;
 
 pub use capture::{
@@ -54,4 +56,5 @@ pub use screenshot::{CaptureSource, Screenshot};
 pub use scroll::{ScrollOptions, capture_scrolling};
 pub use simplify::{Block, Detail, Simplified, SimplifyOptions, simplify};
 pub use stitch::{Fingerprint, detect_scroll, stitch};
+pub use templates::{Template, apply as apply_template};
 pub use window::{WindowInfo, capture_window, list_windows, window_at};
