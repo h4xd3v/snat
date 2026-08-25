@@ -585,6 +585,68 @@ fn pdf_stem(config: &Config, pages: usize) -> String {
     format!("{}_{pages}p", stem.unwrap_or(&named))
 }
 
+/// Monta un vídeo a partir de varias capturas (HU-14).
+///
+/// El archivo va a la carpeta de las grabaciones, porque es un vídeo y es donde
+/// el usuario espera encontrarlo.
+///
+/// `seconds` es lo que dura **cada** imagen. No graba narración: eso necesita
+/// micrófono, que es HU-10 y está sin hacer.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Export`] con menos de dos capturas, [`AppError::Record`]
+/// si alguna imagen ya no está o si FFmpeg falla.
+#[tauri::command]
+pub async fn build_slideshow(ids: Vec<i64>, seconds: f64, app: AppHandle) -> Result<PathBuf> {
+    if ids.len() < 2 {
+        return Err(AppError::Export {
+            reason: "hacen falta al menos dos capturas para montar un vídeo".to_owned(),
+        });
+    }
+
+    let mut images = Vec::with_capacity(ids.len());
+    for id in ids {
+        images.push(with_library(&app, |library| library.get(id))?.path);
+    }
+
+    let config = app.state::<AppState>().config();
+    let destination = config.video.directory.join(format!("{}.mp4", slideshow_stem(&config)));
+    let options = snat_record::SlideshowOptions {
+        each: std::time::Duration::from_secs_f64(seconds.max(0.1)),
+        quality: config.video.quality,
+        ..Default::default()
+    };
+
+    // Codificar varias capturas grandes cuesta segundos.
+    let built = tauri::async_runtime::spawn_blocking(move || {
+        snat_record::build_slideshow(&images, &options, &destination)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    // Sin avisar de «captura hecha»: lo que sale es un vídeo, y ese evento manda
+    // a la interfaz a la pestaña de captura, cerrando la galería desde la que se
+    // acaba de pedir esto.
+    Ok(built)
+}
+
+/// Nombre del vídeo montado, derivado de la plantilla de las grabaciones.
+///
+/// Hay que quitarle la extensión que añade la plantilla —que es la de las
+/// imágenes— o el archivo acabaría llamándose `…png_guia.mp4`. Con el sufijo se
+/// distingue de una grabación de pantalla en la misma carpeta, que por la hora no
+/// se distinguiría.
+fn slideshow_stem(config: &Config) -> String {
+    let mut naming = config.output.clone();
+    naming.filename_template = config.video.filename_template.clone();
+
+    let named = naming.resolve_filename(chrono::Local::now(), Some("Guía"));
+    let stem = named.strip_suffix(&format!(".{}", config.output.format.extension()));
+
+    format!("{}_guia", stem.unwrap_or(&named))
+}
+
 // --- Captura panorámica manual (HU-05) ---
 
 /// Lo que la interfaz necesita saber de la panorámica en curso.

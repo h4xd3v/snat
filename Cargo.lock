@@ -4115,6 +4115,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "ffmpeg-sidecar",
+ "image",
  "serde",
  "serde_json",
  "snat-core",

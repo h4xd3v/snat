@@ -236,6 +236,17 @@ export function combineCaptures(ids: number[], options: CollageOptions): Promise
   return call<CaptureOutcome>('combine_captures', { ids, options })
 }
 
+/**
+ * Monta un vídeo a partir de varias capturas (HU-14).
+ *
+ * `seconds` es lo que dura cada imagen. El orden es el de `ids`.
+ *
+ * @returns la ruta del vídeo, en la carpeta de las grabaciones.
+ */
+export function buildSlideshow(ids: number[], seconds: number): Promise<string> {
+  return call<string>('build_slideshow', { ids, seconds })
+}
+
 // --- Quitar objetos (HU-20) ---
 
 /**

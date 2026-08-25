@@ -92,6 +92,7 @@ fn main() {
             commands::share_destinations,
             commands::send_to,
             commands::combine_captures,
+            commands::build_slideshow,
             commands::cancel_overlay,
             commands::cancel_countdown,
             commands::run_capture,

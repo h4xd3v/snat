@@ -13,6 +13,9 @@ snat-core.workspace = true
 
 chrono.workspace = true
 ffmpeg-sidecar.workspace = true
+# Solo para leer el tamaño de las capturas al montar una presentación (HU-14);
+# no decodifica los píxeles.
+image.workspace = true
 serde.workspace = true
 # Los trozos intermedios de un corte interior (HU-12) viven en una carpeta
 # temporal que se borra sola aunque FFmpeg falle a mitad.

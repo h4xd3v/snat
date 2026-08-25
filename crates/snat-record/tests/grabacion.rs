@@ -360,3 +360,58 @@ fn the_reported_length_is_the_one_the_file_has() {
 
     assert!((real - dicho).abs() < 0.5, "dice {dicho} s y el archivo tiene {real} s");
 }
+
+// --- Vídeo desde imágenes (HU-14) ---
+
+/// Escribe una imagen sólida del tamaño pedido.
+fn solid(folder: &std::path::Path, name: &str, size: (u32, u32)) -> std::path::PathBuf {
+    let path = folder.join(name);
+    image::RgbaImage::from_pixel(size.0, size.1, image::Rgba([40, 60, 90, 255]))
+        .save(&path)
+        .unwrap();
+    path
+}
+
+#[test]
+#[ignore = "monta un vídeo con FFmpeg"]
+fn every_image_lasts_what_was_asked() {
+    // Es el criterio de la historia. Con tres imágenes a dos segundos el vídeo
+    // dura seis; si la última no se repitiera, duraría cuatro y pico.
+    let folder = tempfile::tempdir().unwrap();
+    let imagenes = vec![
+        solid(folder.path(), "uno.png", (800, 600)),
+        solid(folder.path(), "dos.png", (800, 600)),
+        solid(folder.path(), "tres.png", (800, 600)),
+    ];
+
+    let salida = folder.path().join("guia.mp4");
+    let options =
+        snat_record::SlideshowOptions { each: Duration::from_secs(2), ..Default::default() };
+    snat_record::build_slideshow(&imagenes, &options, &salida).unwrap();
+
+    assert!(salida.is_file(), "no se escribió {}", salida.display());
+    assert_eq!(probe(&salida, "codec_name"), "h264");
+
+    let duracion: f64 = probe(&salida, "duration").parse().unwrap_or(0.0);
+    assert!((duracion - 6.0).abs() < 0.6, "el vídeo dura {duracion} s en vez de unos 6");
+}
+
+#[test]
+#[ignore = "monta un vídeo con FFmpeg"]
+fn images_of_different_sizes_share_one_canvas() {
+    // El lienzo tiene que caber a la más ancha y a la más alta, con los lados
+    // pares.
+    let folder = tempfile::tempdir().unwrap();
+    let imagenes = vec![
+        solid(folder.path(), "ancha.png", (1200, 400)),
+        solid(folder.path(), "alta.png", (500, 900)),
+    ];
+
+    let salida = folder.path().join("mezcla.mp4");
+    let options =
+        snat_record::SlideshowOptions { each: Duration::from_secs(1), ..Default::default() };
+    snat_record::build_slideshow(&imagenes, &options, &salida).unwrap();
+
+    assert_eq!(probe(&salida, "width"), "1200");
+    assert_eq!(probe(&salida, "height"), "900");
+}

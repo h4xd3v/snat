@@ -219,7 +219,13 @@ HISTORIAS: list[Historia] = [
         "Montar un vídeo a partir de varias capturas, con duración por imagen y "
         "narración de micrófono.",
         "Cada imagen dura lo indicado; la narración se graba sobre el montaje.",
-        "Pendiente", "—", "", "", "", "", "", "",
+        "Parcial", "Sí",
+        "15 pruebas del montaje (cadencia, numerado, lienzo, encaje) + 2 de "
+        "extremo a extremo con FFmpeg: tres imágenes a 2 s dan 6,000 s exactos, "
+        "y tamaños distintos comparten lienzo + verificación en la aplicación",
+        "2026-08-25", "", "2026-08-25", "",
+        "El montaje está hecho. Falta la narración, que necesita micrófono: "
+        "depende de HU-10.",
     ),
     Historia(
         "HU-15", "2 · Editor", "Anotaciones: formas y texto",

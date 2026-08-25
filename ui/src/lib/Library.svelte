@@ -10,6 +10,7 @@
   import {
     addTag,
     assetUrl,
+    buildSlideshow,
     combineCaptures,
     exportPdf,
     forgetCapture,
@@ -57,6 +58,11 @@
    */
   let chosen = $state<number[]>([])
   let combining = $state(false)
+  /** Segundos por imagen al montar un vídeo (HU-14). */
+  let perSlide = $state(3)
+  /** Ruta del último vídeo montado, para poder ir a verlo. */
+  let lastVideo = $state<string | null>(null)
+  let building = $state(false)
 
   function toggleChosen(id: number) {
     chosen = chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id]
@@ -193,6 +199,30 @@
       >
         {combining ? 'Combinando…' : `Combinar (${chosen.length})`}
       </button>
+
+      <button
+        type="button"
+        class="chip"
+        disabled={building}
+        title="Monta un vídeo pasando las capturas marcadas, en el orden en que las marcaste"
+        onclick={async () => {
+          building = true
+          try {
+            lastVideo = await buildSlideshow(chosen, perSlide)
+          } catch (failure) {
+            onerror(toAppError(failure))
+          } finally {
+            building = false
+          }
+        }}
+      >
+        {building ? 'Montando…' : `Vídeo (${chosen.length})`}
+      </button>
+
+      <label class="per-slide" title="Cuánto se queda cada imagen en pantalla">
+        <input type="number" min="0.5" max="30" step="0.5" bind:value={perSlide} />
+        <span>s por imagen</span>
+      </label>
     {/if}
 
     {#if captures.length > 0}
@@ -216,6 +246,18 @@
       </button>
     {/if}
   </div>
+
+  {#if lastVideo}
+    {@const montado = lastVideo}
+    <p class="exported">
+      Vídeo montado.
+      <button type="button" class="clear" onclick={() => act(() => openPath(montado))}>Abrir</button>
+      <button type="button" class="clear" onclick={() => act(() => revealInExplorer(montado))}>
+        Ver en la carpeta
+      </button>
+      <button type="button" class="clear" onclick={() => (lastVideo = null)}>Descartar</button>
+    </p>
+  {/if}
 
   {#if lastPdf}
     {@const written = lastPdf}
@@ -490,6 +532,24 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     overflow: hidden;
+  }
+
+  .per-slide {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .per-slide input {
+    width: 5ch;
+    padding: 2px var(--space-1);
+    background: var(--surface-1);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    color: var(--text-primary);
+    font-size: var(--text-xs);
   }
 
   .pick {

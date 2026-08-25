@@ -295,6 +295,21 @@ después se lea como una comparación y no como dos capturas que cayeron ahí.
 El resultado **es una captura más**: se entrega según tus ajustes, entra en la
 biblioteca y se puede anotar. No es un archivo aparte que haya que ir a buscar.
 
+## Vídeo desde varias capturas
+
+Con capturas marcadas en la galería, **Vídeo (N)** las monta en un MP4 pasándolas
+una a una, en el orden en que las marcaste. Al lado eliges **cuántos segundos
+dura cada imagen**.
+
+Las capturas casi nunca miden lo mismo, así que el vídeo toma el tamaño de la
+más grande y cada imagen se encaja dentro **sin deformarse**: lo que sobra se
+rellena de negro. Escalar sin respetar la proporción convertiría una captura en
+una caricatura.
+
+Cada imagen dura exactamente lo pedido: tres imágenes a dos segundos dan un vídeo
+de 6,000 s. No graba narración —eso necesita micrófono, que es HU-10 y está sin
+hacer—.
+
 ## Acabado y resaltador
 
 La barra del editor tiene un grupo **Acabado** que se aplica a la imagen entera:
