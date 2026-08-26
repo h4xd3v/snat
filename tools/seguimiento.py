@@ -447,6 +447,24 @@ HISTORIAS: list[Historia] = [
     ),
 ]
 
+# --- Trazabilidad de pruebas ---
+#
+# El informe lo genera `tools/trazabilidad.py` a partir de una ejecucion real.
+# No se inventa aqui a proposito: una hoja que diga «pasan» sin que nadie las
+# haya corrido es peor que una hoja vacia.
+TRAZABILIDAD = Path(__file__).resolve().parent.parent / "docs" / "trazabilidad-pruebas.json"
+
+
+def _informe() -> dict:
+    """Lee el informe de la ultima ejecucion, o devuelve uno vacio."""
+    if not TRAZABILIDAD.is_file():
+        return {"fecha": "sin ejecutar", "historias": {}, "pruebas": []}
+
+    import json
+
+    return json.loads(TRAZABILIDAD.read_text(encoding="utf-8"))
+
+
 COLUMNAS = [
     ("HU", 9),
     ("Fase", 17),
@@ -456,6 +474,11 @@ COLUMNAS = [
     ("Estado", 13),
     ("Pruebas", 10),
     ("Detalle de las pruebas", 46),
+    ("Pruebas que pasan", 17),
+    ("Pruebas que fallan", 17),
+    ("Sin ejecutar", 13),
+    ("Veredicto", 14),
+    ("Ejecutado el", 13),
     ("Fecha inicio", 13),
     ("Fecha cierre", 13),
     ("Últ. actualización", 17),
@@ -479,32 +502,61 @@ def _cabecera(hoja) -> None:
     hoja.row_dimensions[1].height = 32
 
 
-def _fila(hoja, numero: int, historia: Historia) -> None:
-    """Vuelca una historia en su fila."""
-    valores = (
-        historia.codigo, historia.fase, historia.titulo, historia.descripcion,
-        historia.criterios, historia.estado, historia.pruebas,
-        historia.detalle_pruebas, historia.inicio, historia.cierre,
-        historia.actualizado, historia.commit, historia.notas,
-    )
+def _fila(hoja, numero: int, historia: Historia, informe: dict) -> None:
+    """Escribe una historia, con el resultado de su ultima ejecucion de pruebas."""
+    medido = informe.get("historias", {}).get(historia.codigo, {})
+
+    valores = [
+        historia.codigo,
+        historia.fase,
+        historia.titulo,
+        historia.descripcion,
+        historia.criterios,
+        historia.estado,
+        historia.pruebas,
+        historia.detalle_pruebas,
+        medido.get("pasan", 0),
+        medido.get("fallan", 0),
+        medido.get("ignoradas", 0),
+        medido.get("veredicto", "Sin ejecutar"),
+        informe.get("fecha", "sin ejecutar") if medido else "",
+        historia.inicio,
+        historia.cierre,
+        historia.actualizado,
+        historia.commit,
+        historia.notas,
+    ]
 
     for indice, valor in enumerate(valores, start=1):
         celda = hoja.cell(row=numero, column=indice, value=valor)
-        celda.alignment = Alignment(vertical="top", wrap_text=indice in (3, 4, 5, 8, 13))
+        celda.alignment = Alignment(vertical="top", wrap_text=True)
         celda.border = BORDE
 
-    # El estado es lo que se mira de un vistazo, así que va en color.
-    estado = hoja.cell(row=numero, column=6)
-    estado.font = Font(bold=True, color={"Completada": VERDE_OK,
-                                         "Parcial": AMBAR,
-                                         "Pendiente": GRIS}.get(historia.estado, NAVY))
-    estado.alignment = Alignment(vertical="top", horizontal="center")
+    _pinta_estado(hoja.cell(row=numero, column=6), historia.estado)
+    _pinta_veredicto(hoja.cell(row=numero, column=12), medido.get("veredicto", "Sin ejecutar"))
 
-    hoja.cell(row=numero, column=1).font = Font(bold=True)
-    for columna in (7, 9, 10, 11, 12):
-        hoja.cell(row=numero, column=columna).alignment = Alignment(
-            vertical="top", horizontal="center"
-        )
+    if medido.get("fallan"):
+        hoja.cell(row=numero, column=10).font = Font(bold=True, color=ROJO)
+
+
+def _pinta_estado(celda, estado: str) -> None:
+    """Colorea el estado con el codigo de la marca."""
+    if estado == "Completada":
+        celda.font = Font(bold=True, color=VERDE_OK)
+    elif estado == "Parcial":
+        celda.font = Font(bold=True, color=AMBAR)
+    else:
+        celda.font = Font(color=GRIS)
+
+
+def _pinta_veredicto(celda, veredicto: str) -> None:
+    """Un fallo tiene que verse desde lejos."""
+    if veredicto == "Pasan":
+        celda.font = Font(bold=True, color=VERDE_OK)
+    elif veredicto == "Fallan":
+        celda.font = Font(bold=True, color=ROJO)
+    else:
+        celda.font = Font(color=GRIS)
 
 
 def _validaciones(hoja, ultima: int) -> None:
@@ -526,7 +578,7 @@ def _validaciones(hoja, ultima: int) -> None:
     pruebas.add(f"G2:G{hasta}")
 
 
-def _resumen(libro, ultima: int) -> None:
+def _resumen(libro, ultima: int, informe: dict) -> None:
     """Hoja de recuento, con fórmulas para que siga viva al añadir filas."""
     hoja = libro.create_sheet("Resumen")
     hoja.column_dimensions["A"].width = 26
@@ -559,11 +611,81 @@ def _resumen(libro, ultima: int) -> None:
     hoja.cell(row=fila, column=2, value='=COUNTIF(Historias!$G$2:$G$200,"Sí")')
 
     fila += 2
+    hoja.cell(row=fila, column=1, value="Última ejecución de pruebas").font = Font(
+        bold=True, color=ROJO
+    )
+    fila += 1
+    hoja.cell(row=fila, column=1, value="Fecha")
+    hoja.cell(row=fila, column=2, value=informe.get("fecha", "sin ejecutar"))
+    for etiqueta, clave in (("Pasan", "pasan"), ("Fallan", "fallan"), ("Sin ejecutar", "ignoradas")):
+        fila += 1
+        hoja.cell(row=fila, column=1, value=etiqueta)
+        celda = hoja.cell(row=fila, column=2, value=informe.get(clave, 0))
+        if clave == "fallan" and informe.get(clave, 0):
+            celda.font = Font(bold=True, color=ROJO)
+    fila += 1
+    hoja.cell(row=fila, column=1, value="Total").font = Font(bold=True)
+    hoja.cell(row=fila, column=2, value=informe.get("total", 0)).font = Font(bold=True)
+
+    fila += 2
     hoja.cell(row=fila, column=1, value="Definición de hecho").font = Font(bold=True, color=ROJO)
     fila += 1
     nota = hoja.cell(row=fila, column=1, value=DOD)
     nota.alignment = Alignment(wrap_text=True, vertical="top")
     hoja.merge_cells(start_row=fila, start_column=1, end_row=fila + 2, end_column=3)
+
+
+def _trazabilidad(libro, informe: dict) -> None:
+    """Una fila por prueba, con la historia a la que responde.
+
+    # Por que una prueba por fila y no un resumen
+
+    El resumen ya esta en la hoja de historias. Lo que hace falta aqui es poder
+    contestar «que comprueba exactamente la HU-10», y para eso hay que ver los
+    nombres: son frases que dicen que se espera. Con el filtro de la cabecera se
+    llega a las de una historia, o a las que fallan, en dos clics.
+    """
+    hoja = libro.create_sheet("Trazabilidad de pruebas")
+
+    columnas = [("HU", 9), ("Origen", 26), ("Modulo o grupo", 26), ("Prueba", 74), ("Resultado", 13)]
+    for indice, (titulo, ancho) in enumerate(columnas, start=1):
+        celda = hoja.cell(row=1, column=indice, value=titulo)
+        celda.font = Font(bold=True, color=HUESO, size=11)
+        celda.fill = PatternFill("solid", fgColor=NAVY)
+        celda.alignment = Alignment(vertical="center", horizontal="left")
+        celda.border = BORDE
+        hoja.column_dimensions[get_column_letter(indice)].width = ancho
+
+    hoja.row_dimensions[1].height = 26
+
+    for numero, prueba in enumerate(informe.get("pruebas", []), start=2):
+        valores = [
+            prueba["hu"],
+            prueba["origen"],
+            prueba["modulo"],
+            prueba["nombre"],
+            prueba["resultado"],
+        ]
+        for indice, valor in enumerate(valores, start=1):
+            celda = hoja.cell(row=numero, column=indice, value=valor)
+            celda.alignment = Alignment(vertical="top", wrap_text=(indice == 4))
+            celda.border = BORDE
+
+        _pinta_resultado(hoja.cell(row=numero, column=5), prueba["resultado"])
+
+    ultima = len(informe.get("pruebas", [])) + 1
+    hoja.auto_filter.ref = f"A1:E{max(ultima, 2)}"
+    hoja.freeze_panes = "A2"
+
+
+def _pinta_resultado(celda, resultado: str) -> None:
+    """Verde, rojo o gris; lo que falla tiene que saltar a la vista."""
+    if resultado == "Pasa":
+        celda.font = Font(color=VERDE_OK)
+    elif resultado == "Falla":
+        celda.font = Font(bold=True, color=ROJO)
+    else:
+        celda.font = Font(color=GRIS)
 
 
 def _instrucciones(libro) -> None:
@@ -595,13 +717,46 @@ def _instrucciones(libro) -> None:
         ("  Completada · cumple sus criterios y la definición de hecho.", False),
         ("  Parcial    · parte de la historia funciona; el resto sigue abierto.", False),
         ("  Pendiente  · sin empezar.", False),
+        ("", False),
+        ("De dónde salen las columnas de resultado", True),
+        ("", False),
+        ("Las columnas Pruebas que pasan / fallan / Sin ejecutar, el Veredicto y", False),
+        ("la hoja Trazabilidad de pruebas NO se escriben a mano: salen de una", False),
+        ("ejecución de verdad. Se regeneran con:", False),
+        ("", False),
+        ("      sh tools/valida-todo.sh", False),
+        ("", False),
+        ("que corre todas las pruebas —incluidas las ignoradas, que son las que", False),
+        ("graban la pantalla y abren el micrófono—, escribe la evidencia en", False),
+        ("docs/trazabilidad-pruebas.json y vuelve a construir este libro.", False),
+        ("", False),
+        ("Tarda unos minutos: hay pruebas que graban un minuto de vídeo real.", False),
+        ("", False),
+        ("Si el Veredicto de una historia dice Sin ejecutar, no es que no tenga", False),
+        ("pruebas: es que nadie ha corrido el guión desde la última vez que se", False),
+        ("regeneró la hoja.", False),
+        ("", False),
+        ("Qué prueba pertenece a qué historia lo decide tools/trazabilidad.py,", False),
+        ("por módulo y, donde un módulo sirve a dos historias, por el nombre de", False),
+        ("la prueba. Añadir una historia es añadir una línea a ese archivo.", False),
+        ("", False),
+        ("Si Snat se cierra solo", True),
+        ("", False),
+        ("El registro del día está en:", False),
+        ("      %APPDATA%\\snat\\registro\\snat-AAAA-MM-DD.log", False),
+        ("", False),
+        ("Ahí queda anotado en qué hebra y en qué línea falló. Ver también", False),
+        ("docs/incidencias/0001-cierre-inesperado.md.", False),
     ]
 
     for numero, (texto, negrita) in enumerate(lineas, start=1):
         celda = hoja.cell(row=numero, column=1, value=texto)
         if negrita:
-            celda.font = Font(bold=True, color=NAVY if numero > 1 else ROJO,
-                              size=14 if numero == 1 else 11)
+            celda.font = Font(
+                bold=True,
+                color=ROJO if numero == 1 else NAVY,
+                size=14 if numero == 1 else 11,
+            )
 
 
 def construir(destino: Path) -> None:
@@ -610,16 +765,19 @@ def construir(destino: Path) -> None:
     hoja = libro.active
     hoja.title = "Historias"
 
+    informe = _informe()
+
     _cabecera(hoja)
     for numero, historia in enumerate(HISTORIAS, start=2):
-        _fila(hoja, numero, historia)
+        _fila(hoja, numero, historia, informe)
 
     ultima = len(HISTORIAS) + 1
     hoja.auto_filter.ref = f"A1:{get_column_letter(len(COLUMNAS))}{ultima}"
     hoja.freeze_panes = "C2"
     _validaciones(hoja, ultima)
 
-    _resumen(libro, ultima)
+    _resumen(libro, ultima, informe)
+    _trazabilidad(libro, informe)
     _instrucciones(libro)
 
     destino.parent.mkdir(parents=True, exist_ok=True)

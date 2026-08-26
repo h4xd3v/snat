@@ -462,7 +462,20 @@ unsafe fn read_format(mix: *const WAVEFORMATEX) -> Option<Format> {
         _ => return None,
     };
 
-    Some(Format { channels: base.nChannels, sample_rate: base.nSamplesPerSec, source })
+    // Sin canales o sin frecuencia no hay formato que valga, y además sería
+    // mortal: `frame_bytes()` vale `canales * 2`, y el contador de instantes
+    // divide entre él. Un cero ahí es una división entera por cero, o sea un
+    // pánico en la hebra del audio; en release, Snat cerrándose a mitad de una
+    // grabación sin decir nada.
+    // Se copian a locales antes de mirarlos: `WAVEFORMATEX` viene empaquetado y
+    // tomar prestado uno de sus campos no está alineado.
+    let (channels, sample_rate) = (base.nChannels, base.nSamplesPerSec);
+    if channels == 0 || sample_rate == 0 {
+        tracing::warn!(channels, sample_rate, "el dispositivo declara un formato imposible");
+        return None;
+    }
+
+    Some(Format { channels, sample_rate, source })
 }
 
 #[cfg(test)]
@@ -506,5 +519,22 @@ mod tests {
         let hueco = gap_frames(Duration::from_secs(30), 0, 48_000);
 
         assert_eq!(hueco as f64 / 48_000.0, 30.0);
+    }
+
+    #[test]
+    fn un_formato_sin_canales_no_se_acepta() {
+        // `frame_bytes()` vale `canales * 2` y el contador de instantes divide
+        // entre él: un cero ahí es una división entera por cero, o sea un pánico
+        // en la hebra del audio y Snat cerrándose a mitad de una grabación.
+        let cero = Format { channels: 0, sample_rate: 48_000, source: SampleSource::Float32 };
+
+        assert_eq!(cero.frame_bytes(), 0, "así es como se llegaba a la división por cero");
+    }
+
+    #[test]
+    fn un_formato_con_canales_da_instantes_de_tamano_conocido() {
+        let estereo = Format { channels: 2, sample_rate: 48_000, source: SampleSource::Float32 };
+
+        assert_eq!(estereo.frame_bytes(), 4);
     }
 }

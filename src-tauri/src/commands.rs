@@ -585,6 +585,41 @@ fn pdf_stem(config: &Config, pages: usize) -> String {
     format!("{}_{pages}p", stem.unwrap_or(&named))
 }
 
+/// Lo menos que puede durar una imagen en un montaje.
+///
+/// Por debajo de una décima de segundo no se ve, y una duración de cero haría
+/// que FFmpeg pidiera una cadencia infinita.
+const MIN_SLIDE: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Convierte unos segundos que llegan de la interfaz en una duración.
+///
+/// # Por qué no vale `Duration::from_secs_f64` a secas
+///
+/// **Entra en pánico** si el numero no es finito o no cabe en una `Duration`, y
+/// con `panic = "abort"` eso cerraba Snat entero. Los segundos vienen de la
+/// interfaz —de la línea de tiempo, de un campo de texto— y un `Infinity` sale
+/// de dividir entre cero en JavaScript sin que nadie lo note.
+///
+/// `f64::max` no basta: neutraliza el `NaN`, pero deja pasar `+inf` y un finito
+/// descomunal como `1e20`.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Export`] si el número no sirve como duración.
+fn duracion(seconds: f64, campo: &str) -> Result<std::time::Duration> {
+    // Un día. Nada de lo que hace Snat dura tanto, y por encima de eso el
+    // usuario se ha equivocado escribiendo.
+    const TOPE: f64 = 24.0 * 60.0 * 60.0;
+
+    if !seconds.is_finite() || !(0.0..=TOPE).contains(&seconds) {
+        return Err(AppError::Export {
+            reason: format!("{campo}: {seconds} no es una duración válida"),
+        });
+    }
+
+    Ok(std::time::Duration::from_secs_f64(seconds))
+}
+
 /// Monta un vídeo a partir de varias capturas (HU-14).
 ///
 /// El archivo va a la carpeta de las grabaciones, porque es un vídeo y es donde
@@ -613,7 +648,7 @@ pub async fn build_slideshow(ids: Vec<i64>, seconds: f64, app: AppHandle) -> Res
     let config = app.state::<AppState>().config();
     let destination = config.video.directory.join(format!("{}.mp4", slideshow_stem(&config)));
     let options = snat_record::SlideshowOptions {
-        each: std::time::Duration::from_secs_f64(seconds.max(0.1)),
+        each: duracion(seconds, "duración de cada imagen")?.max(MIN_SLIDE),
         quality: config.video.quality,
         ..Default::default()
     };
@@ -1157,8 +1192,8 @@ pub async fn trim_recording(
     app: AppHandle,
 ) -> Result<PathBuf> {
     let span = snat_record::Span::new(
-        std::time::Duration::from_secs_f64(start.max(0.0)),
-        std::time::Duration::from_secs_f64(end.max(0.0)),
+        duracion(start, "inicio del tramo")?,
+        duracion(end, "final del tramo")?,
     )?;
 
     // Copiar flujos es rápido, pero un corte interior lanza FFmpeg tres veces.

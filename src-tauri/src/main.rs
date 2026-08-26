@@ -8,6 +8,7 @@
 
 mod actions;
 mod commands;
+mod diagnostico;
 mod draw;
 mod error;
 mod events;
@@ -151,10 +152,23 @@ fn main() {
         });
 }
 
-/// Configura las trazas. `RUST_LOG` manda; si no está, se usa `info` para Snat.
+/// Configura las trazas y el rastro de los cierres inesperados.
+///
+/// `RUST_LOG` manda sobre el filtro; si no está, se usa `info` para Snat.
+///
+/// # Por qué también a un archivo
+///
+/// Snat se compila como aplicación de ventana, así que no tiene consola: abierto
+/// con doble clic, todo lo que se escribía por `stdout` se perdía. Y con
+/// `panic = "abort"` un cierre no dejaba ni una pista de qué estaba haciendo.
+/// Ver [`diagnostico`].
 fn init_tracing() {
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("snat=info,snat_capture=info,snat_core=info"));
 
     tracing_subscriber::fmt().with_env_filter(filter).with_target(true).init();
+
+    diagnostico::install_panic_hook();
+    diagnostico::purge_old();
+    diagnostico::note_start();
 }

@@ -122,7 +122,21 @@ opt-level = 2
 [profile.release]
 codegen-units = 1
 lto = true
-panic = "abort"
+# Un pánico no debe llevarse la aplicación entera.
+#
+# Con `panic = "abort"` —como estaba— un fallo en cualquier hebra secundaria
+# mataba el proceso de golpe: la ventana desaparecía sin mensaje. Y no es lo que
+# el código espera: cada `spawn_blocking` de `commands.rs` envuelve su resultado
+# en un `AppError::Task`, que con `abort` no llegaba a ejecutarse nunca.
+#
+# Desenrollando, ese manejo de errores hace su trabajo: una tarea que falla se
+# convierte en un aviso, y la grabación o la captura que iba a medias se cierra
+# sola en vez de perderse. Cuesta unos kilobytes de binario.
+#
+# Los pánicos no pueden escaparse hacia el código de Windows: las funciones
+# `extern "C"` abortan al desenrollar por su cuenta, así que los callbacks de
+# captura se comportan igual que antes.
+panic = "unwind"
 strip = true
 
 [workspace.lints.rust]

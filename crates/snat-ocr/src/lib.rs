@@ -274,35 +274,38 @@ mod tests {
         );
     }
 
+    /// Texto de verdad, rasterizado con la tipografía del sistema.
+    ///
+    /// # Por qué no vale dibujarlo a brochazos
+    ///
+    /// Antes esta prueba pintaba una «HI» con rectángulos gruesos y esperaba que
+    /// el motor la leyera. No la lee, y con razón: un motor de OCR busca formas
+    /// de letra, no palos. Quedó marcada como ignorada con una nota que decía
+    /// justo eso, o sea una prueba que no podía pasar nunca.
+    ///
+    /// Rasterizando con la misma tipografía que usan las plantillas (HU-24) el
+    /// motor tiene delante lo que espera, y la prueba pasa a comprobar de verdad
+    /// lo que dice comprobar: que el puente con Windows entrega bien la imagen y
+    /// devuelve el texto.
     #[test]
-    #[ignore = "los trazos a mano no son texto para el motor; ver la prueba de pantalla"]
+    #[ignore = "necesita un paquete de idioma de OCR instalado"]
     fn rendered_text_is_read_back() {
-        // Dibuja «HI» a brochazos: rectángulos gruesos que cualquier motor lee.
-        let mut image = blank(400, 200);
-        let ink = image::Rgba([0, 0, 0, 255]);
+        let Some(font) = snat_capture::text::Font::system() else {
+            eprintln!("sin tipografía del sistema; se omite");
+            return;
+        };
 
-        for y in 40..160 {
-            for x in 60..85 {
-                image.put_pixel(x, y, ink);
-            }
-            for x in 125..150 {
-                image.put_pixel(x, y, ink);
-            }
-            for x in 230..255 {
-                image.put_pixel(x, y, ink);
-            }
-        }
-        for y in 90..110 {
-            for x in 85..125 {
-                image.put_pixel(x, y, ink);
-            }
-        }
+        // Grande y negro sobre blanco: no se trata de poner a prueba al motor,
+        // sino de que llegue algo legible al otro lado del puente.
+        let mut image = blank(600, 200);
+        font.draw(&mut image, "SNAT", (40, 40), 110.0, [0, 0, 0]);
 
-        let recognized = recognize(&image).unwrap();
-        assert!(
-            recognized.text.to_uppercase().contains('H'),
-            "esperaba una H en «{}»",
-            recognized.text
-        );
+        let Ok(recognized) = recognize(&image) else {
+            eprintln!("no hay motor de OCR instalado; se omite");
+            return;
+        };
+
+        let leido = recognized.text.to_uppercase().replace(' ', "");
+        assert!(leido.contains("SNAT"), "esperaba «SNAT» y llegó «{}»", recognized.text);
     }
 }

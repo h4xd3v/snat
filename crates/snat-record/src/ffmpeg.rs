@@ -90,7 +90,15 @@ pub fn duration_of(path: &std::path::Path) -> Option<std::time::Duration> {
         .ok()?;
 
     let seconds: f64 = String::from_utf8_lossy(&output.stdout).trim().parse().ok()?;
-    (seconds.is_finite() && seconds > 0.0).then(|| std::time::Duration::from_secs_f64(seconds))
+
+    // El tope no es decorativo: `from_secs_f64` entra en pánico con un número
+    // que no cabe en una `Duration`, y esto se alimenta de lo que imprima
+    // ffprobe. Una salida rara de un archivo a medio escribir bastaba para
+    // cerrar Snat. Un día de vídeo es más de lo que graba nadie.
+    const TOPE: f64 = 24.0 * 60.0 * 60.0;
+
+    (seconds.is_finite() && (0.0..=TOPE).contains(&seconds) && seconds > 0.0)
+        .then(|| std::time::Duration::from_secs_f64(seconds))
 }
 
 #[cfg(test)]

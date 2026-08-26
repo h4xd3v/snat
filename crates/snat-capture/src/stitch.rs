@@ -92,10 +92,31 @@ impl Fingerprint {
     /// la zona que se desplaza; ver [`detect_viewport`].
     #[must_use]
     pub fn of_columns(image: &RgbaImage, left: u32, width: u32) -> Self {
+        let stride = image.width() as usize * 4;
+
+        // Una imagen sin anchura no se resume: se devuelve vacía.
+        //
+        // No es un caso rebuscado. El recorte a la zona que se desplaza usa un
+        // encuadre medido en el **primer** fotograma; si el usuario estrecha la
+        // ventana a mitad de una panorámica, `crop_imm` recorta en silencio y
+        // puede dejarla en cero de ancho. Con `chunks_exact(0)` eso era un
+        // pánico, y en release un pánico cerraba Snat entero sin decir nada.
+        //
+        // Vacía es además la respuesta correcta: una huella sin filas no casa
+        // con ninguna otra, así que el fotograma se descarta y la panoramica
+        // sigue con el siguiente.
+        if stride == 0 || image.height() == 0 {
+            tracing::debug!(
+                width = image.width(),
+                height = image.height(),
+                "imagen sin superficie; no se resume"
+            );
+            return Self { hashes: Vec::new(), informative: Vec::new() };
+        }
+
         let right = left.saturating_add(width).min(image.width());
         let left = left.min(right);
 
-        let stride = image.width() as usize * 4;
         let band = (left as usize * 4)..(right as usize * 4);
 
         let mut hashes = Vec::with_capacity(image.height() as usize);
@@ -651,5 +672,36 @@ mod tests {
         let frames = [viewport(&page, 0, 100), viewport(&page, 40, 100)];
 
         assert_eq!(stitch(&frames).unwrap().bounds(), Rect::new(0, 0, 40, 140));
+    }
+
+    #[test]
+    fn una_imagen_sin_anchura_no_cierra_el_programa() {
+        // Pasaba de verdad: el recorte a la zona que se desplaza usa el encuadre
+        // del primer fotograma, y estrechar la ventana a mitad de una
+        // panorámica dejaba un recorte de cero de ancho. `chunks_exact(0)` es un
+        // pánico, y en release un pánico cerraba Snat sin decir nada.
+        let vacia = RgbaImage::new(0, 40);
+
+        let huella = Fingerprint::of(&vacia);
+
+        assert_eq!(huella.height(), 0, "una imagen sin anchura no tiene filas que resumir");
+    }
+
+    #[test]
+    fn una_imagen_sin_altura_tampoco() {
+        let vacia = RgbaImage::new(40, 0);
+
+        assert_eq!(Fingerprint::of(&vacia).height(), 0);
+    }
+
+    #[test]
+    fn una_huella_vacia_no_casa_con_nada() {
+        // Es lo que hace que el fotograma se descarte y la panorámica siga con
+        // el siguiente, en vez de coserlo mal.
+        let vacia = Fingerprint::of(&RgbaImage::new(0, 40));
+        let normal = Fingerprint::of(&RgbaImage::from_pixel(20, 20, image::Rgba([1, 2, 3, 255])));
+
+        assert!(detect_scroll(&vacia, &normal).is_none());
+        assert!(detect_scroll(&normal, &vacia).is_none());
     }
 }
