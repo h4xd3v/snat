@@ -44,7 +44,7 @@ pub mod window;
 pub use capture::{
     capture_all_monitors, capture_monitor, capture_primary, capture_region, crop_to,
 };
-pub use clipboard::copy_image;
+pub use clipboard::{copy_image, copy_text};
 pub use collage::{Align, CollageOptions, Layout, combine, place};
 pub use cursor::{CursorImage, capture_cursor};
 pub use error::{CaptureError, Result};

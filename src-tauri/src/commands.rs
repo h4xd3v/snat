@@ -631,6 +631,45 @@ pub async fn build_slideshow(ids: Vec<i64>, seconds: f64, app: AppHandle) -> Res
     Ok(built)
 }
 
+/// A qué servidor iría una captura si se subiera (HU-28).
+///
+/// Devuelve `None` si no hay servicio configurado, que es como viene de fábrica.
+/// La interfaz lo usa para dos cosas: decidir si ofrece el botón, y **decir a
+/// dónde va** antes de mandar nada. Es la única función de Snat que saca las
+/// capturas del equipo, así que conviene que no sorprenda a nadie.
+#[tauri::command]
+pub fn upload_target(app: AppHandle) -> Option<String> {
+    app.state::<AppState>().config().upload.host()
+}
+
+/// Sube una captura y devuelve su enlace (HU-28).
+///
+/// El enlace se copia además al portapapeles, que es para lo que se pide.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Upload`] si no hay servicio configurado, si el servidor
+/// rechaza la subida o si su respuesta no lleva el enlace donde dicen los
+/// ajustes. Devuelve [`AppError::Library`] si la captura ya no está.
+#[tauri::command]
+pub async fn upload_capture(id: i64, app: AppHandle) -> Result<String> {
+    let capture = with_library(&app, |library| library.get(id))?;
+    let config = app.state::<AppState>().config().upload;
+
+    // La petición puede tardar; bloquear el hilo principal dejaría la ventana
+    // parada mientras sube.
+    let link =
+        tauri::async_runtime::spawn_blocking(move || crate::upload::send(&config, &capture.path))
+            .await
+            .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    // Copiar el enlace es el objeto de la historia: lo que se quiere es pegarlo
+    // en algún sitio, no leerlo.
+    snat_capture::copy_text(&link)?;
+
+    Ok(link)
+}
+
 /// Las cámaras que el sistema ve ahora mismo (HU-09).
 ///
 /// La lista sale vacía si no hay ninguna, que es un caso corriente y no un
@@ -1200,9 +1239,9 @@ pub struct DestinationInfo {
 /// La interfaz dibuja un botón por entrada en vez de llevar su propia lista: así
 /// añadir un destino en el catálogo lo hace aparecer sin tocar nada más.
 #[tauri::command]
-pub fn share_destinations() -> Vec<DestinationInfo> {
-    crate::share::CATALOG
-        .iter()
+pub fn share_destinations(app: AppHandle) -> Vec<DestinationInfo> {
+    crate::share::offered(&app)
+        .into_iter()
         .map(|destination| DestinationInfo {
             id: destination.id.to_owned(),
             label: destination.label.to_owned(),

@@ -33,6 +33,7 @@ tauri-plugin-global-shortcut = "2.3.2"
 tauri-plugin-opener = "2.5.4"
 
 tokio = { workspace = true, features = ["time"] }
+ureq = "3.4.0"
 
 [dev-dependencies]
 # Solo para construir capturas sintéticas en los tests.

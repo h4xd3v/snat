@@ -16,10 +16,12 @@ pub mod error;
 pub mod geometry;
 pub mod paths;
 pub mod preset;
+pub mod upload;
 pub mod video;
 
 pub use config::{CaptureConfig, Config, HotkeyConfig, ImageFormat, OutputConfig};
 pub use error::{CoreError, Result};
 pub use geometry::Rect;
 pub use preset::{CaptureKind, Destination, Preset};
+pub use upload::{Header, UploadConfig};
 pub use video::{Corner, MAX_FPS, Overlay, Quality, RecordingSettings, SCALE_RANGE, Shape};

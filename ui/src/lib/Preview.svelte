@@ -1,8 +1,8 @@
 <script lang="ts">
   /** Vista previa de la última captura, con sus datos y el acceso al archivo. */
-  import { open } from '@tauri-apps/plugin-dialog'
+  import { confirm, open } from '@tauri-apps/plugin-dialog'
 
-  import { assetUrl, revealInExplorer, sendTo, shareDestinations } from './ipc'
+  import { assetUrl, revealInExplorer, sendTo, shareDestinations, uploadTarget } from './ipc'
   import {
     toAppError,
     type AppError,
@@ -59,7 +59,36 @@
       .catch(() => (destinations = []))
   })
 
+  /**
+   * Confirma antes de mandar la captura fuera del equipo (HU-28).
+   *
+   * El enlace es el único destino que no se queda en casa, así que se dice a
+   * qué servidor va y se espera un sí. Los demás copian, guardan o abren algo
+   * aquí mismo y no necesitan preguntar nada.
+   *
+   * Devuelve `false` si el usuario se echa atrás, o si entre que se dibujó el
+   * botón y se pulsó alguien quito el servicio de los ajustes.
+   */
+  async function allowedToLeave(destination: ShareDestination) {
+    if (destination.id !== 'link') return true
+
+    const host = await uploadTarget()
+    if (host === null) {
+      onerror(
+        toAppError('No hay ningún servicio de subida configurado. Se pone en Ajustes.'),
+      )
+      return false
+    }
+
+    return confirm(
+      `La captura se va a subir a ${host} y saldrá de este equipo. Al terminar, el enlace queda copiado.`,
+      { title: 'Subir la captura', kind: 'warning', okLabel: 'Subir' },
+    )
+  }
+
   async function share(destination: ShareDestination) {
+    if (!(await allowedToLeave(destination))) return
+
     sending = destination.id
     sent = null
     try {

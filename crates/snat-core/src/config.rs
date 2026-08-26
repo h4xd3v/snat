@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, Result};
 use crate::paths;
 use crate::preset::Preset;
+use crate::upload::UploadConfig;
 use crate::video::RecordingSettings;
 
 /// Versión del esquema de configuración.
@@ -211,6 +212,11 @@ pub struct Config {
     pub video: RecordingSettings,
     /// Presets del usuario (HU-07).
     pub presets: Vec<Preset>,
+    /// Servicio al que subir para obtener un enlace (HU-28).
+    ///
+    /// Viene sin configurar: es la única función que saca las capturas del
+    /// equipo, y el servicio lo elige el usuario. Ver [`UploadConfig`].
+    pub upload: UploadConfig,
     /// Arrancar Snat minimizado en la bandeja del sistema.
     pub start_minimized: bool,
     /// Iniciar Snat con Windows.

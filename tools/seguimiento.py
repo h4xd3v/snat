@@ -418,8 +418,10 @@ HISTORIAS: list[Historia] = [
         "portapapeles.",
         "El servicio es configurable; la URL llega al portapapeles; se avisa "
         "antes de subir nada.",
-        "Pendiente", "—", "", "", "", "", "",
-        "Implica enviar datos del usuario fuera: requiere decisión explícita.",
+        "Completada", "Sí",
+        "25 pruebas del formulario, la extracción del enlace y el filtro de destinos, ocho de ellas contra un servidor HTTP de verdad levantado en la propia prueba + verificación en la aplicación con un servicio de mentira en local: sin configurar no aparece el botón, configurado aparece, el archivo llega íntegro (230 774 bytes, mismo hash) con el campo y el tipo pedidos, y el enlace acaba en el portapapeles",
+        "2026-08-26", "2026-08-26", "2026-08-26", "(este commit)",
+        "No viene ningún servicio configurado y la función no existe hasta que el usuario ponga uno: es la única que saca las capturas del equipo. Genérica en vez de una lista de servicios. Ver ADR 0014.",
     ),
     Historia(
         "HU-29", "6 · Lanzamiento", "Exportaciones completas",

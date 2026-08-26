@@ -12,15 +12,24 @@
 //! más; quitar uno es borrarla. La interfaz se dibuja a partir de la tabla, así
 //! que aparece y desaparece sola.
 //!
-//! # Solo destinos locales
+//! # Casi todos son locales
 //!
-//! Todos funcionan sin cuenta ni credenciales, que es la otra mitad del
-//! criterio. Los destinos con API —Slack, Drive— y la subida de HU-28 sacan
-//! datos del usuario fuera de su equipo, y eso no se decide desde aquí.
+//! Todos menos uno funcionan sin cuenta ni credenciales, que es la otra mitad
+//! del criterio de HU-27. La excepción es el enlace (HU-28), que **saca la
+//! captura del equipo** y por eso:
+//!
+//! - No aparece en la lista mientras no haya un servicio configurado. Ver
+//!   [`offered`].
+//! - La interfaz dice a qué servidor va antes de mandarlo.
+//!
+//! Los destinos con API de terceros —Slack, Drive— siguen fuera: cada uno trae
+//! su propio flujo de autorización, y eso es más que una entrada en una tabla.
 
 use std::path::{Path, PathBuf};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+
+use crate::state::AppState;
 
 use crate::error::{AppError, Result};
 
@@ -50,6 +59,8 @@ pub struct Destination {
 }
 
 /// Los destinos disponibles, en el orden en que se ofrecen.
+///
+/// No todos valen siempre; ver [`offered`].
 pub static CATALOG: &[Destination] = &[
     Destination {
         id: "clipboard",
@@ -86,6 +97,13 @@ pub static CATALOG: &[Destination] = &[
         needs_folder: false,
         send: to_mail,
     },
+    Destination {
+        id: "link",
+        label: "Enlace",
+        hint: "Sube la captura al servicio que hayas configurado y copia el enlace",
+        needs_folder: false,
+        send: to_link,
+    },
 ];
 
 /// Busca un destino por su identificador.
@@ -115,6 +133,39 @@ pub fn send(id: &str, errand: &Errand) -> Result<String> {
 }
 
 // --- Los destinos ---
+
+/// Los destinos que tienen sentido ofrecer ahora mismo.
+///
+/// El enlace (HU-28) solo aparece si hay un servicio configurado. Es la
+/// salvaguarda que hace que una captura no pueda salir del equipo por un clic
+/// distraído: si no hay a dónde subirla, el botón no existe.
+#[must_use]
+pub fn offered(app: &AppHandle) -> Vec<&'static Destination> {
+    let configured = app.state::<AppState>().config().upload.is_configured();
+
+    CATALOG.iter().filter(|destination| is_offered(destination, configured)).collect()
+}
+
+/// Si un destino se ofrece, dado si hay servicio de subida configurado.
+///
+/// La decisión va aparte para poder comprobarla: es lo que impide que una
+/// captura salga del equipo por un clic distraído, y eso merece una prueba que
+/// no dependa de levantar media aplicación.
+#[must_use]
+fn is_offered(destination: &Destination, upload_configured: bool) -> bool {
+    destination.id != "link" || upload_configured
+}
+
+fn to_link(errand: &Errand) -> Result<String> {
+    let config = errand.app.state::<AppState>().config().upload;
+    let link = crate::upload::send(&config, errand.image)?;
+
+    // Copiarlo es el objeto de la historia: lo que se quiere de un enlace es
+    // pegarlo en algún sitio, no leerlo en un aviso.
+    snat_capture::copy_text(&link)?;
+
+    Ok(format!("Enlace copiado: {link}"))
+}
 
 fn to_clipboard(errand: &Errand) -> Result<String> {
     let shot =
@@ -324,5 +375,32 @@ mod tests {
     #[test]
     fn what_is_safe_is_left_readable() {
         assert_eq!(encode("Captura-de_pantalla.2026~"), "Captura-de_pantalla.2026~");
+    }
+
+    #[test]
+    fn sin_servicio_configurado_no_se_ofrece_el_enlace() {
+        // Es la salvaguarda de HU-28: si no hay a dónde subir, el botón no
+        // existe y no se puede pulsar por descuido.
+        let enlace = CATALOG.iter().find(|d| d.id == "link").expect("está en el catálogo");
+
+        assert!(!is_offered(enlace, false));
+        assert!(is_offered(enlace, true));
+    }
+
+    #[test]
+    fn los_destinos_locales_se_ofrecen_siempre() {
+        // No sacan nada del equipo, así que no dependen de ninguna configuración.
+        for destination in CATALOG.iter().filter(|d| d.id != "link") {
+            assert!(is_offered(destination, false), "{} debería ofrecerse", destination.id);
+        }
+    }
+
+    #[test]
+    fn el_enlace_no_pide_carpeta() {
+        // Si la pidiera, la interfaz abriría un diálogo de carpetas antes de
+        // subir, que no tiene ningún sentido.
+        let enlace = CATALOG.iter().find(|d| d.id == "link").expect("está en el catálogo");
+
+        assert!(!enlace.needs_folder);
     }
 }

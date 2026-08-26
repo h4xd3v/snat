@@ -250,6 +250,26 @@ export function buildSlideshow(ids: number[], seconds: number): Promise<string> 
 }
 
 /**
+ * A qué servidor iría una captura si se subiera (HU-28).
+ *
+ * `null` si no hay servicio configurado, que es como viene de fábrica. Sirve
+ * para dos cosas: decidir si se ofrece subir, y decir a dónde va antes de
+ * mandar nada.
+ */
+export function uploadTarget(): Promise<string | null> {
+  return call<string | null>('upload_target')
+}
+
+/**
+ * Sube una captura y devuelve su enlace (HU-28).
+ *
+ * El enlace se copia además al portapapeles, que es para lo que se pide.
+ */
+export function uploadCapture(id: number): Promise<string> {
+  return call<string>('upload_capture', { id })
+}
+
+/**
  * Las cámaras que el sistema ve ahora mismo (HU-09).
  *
  * Sale vacía si no hay ninguna, que es un caso corriente y no un fallo.

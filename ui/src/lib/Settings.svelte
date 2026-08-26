@@ -11,6 +11,7 @@
     CameraShape,
     Config,
     ImageFormat,
+    UploadHeader,
     VideoQuality,
   } from './types'
 
@@ -68,6 +69,19 @@
     update({
       video: { ...config.video, cameraOverlay: { ...config.video.cameraOverlay, ...patch } },
     })
+  }
+
+  /** Cambia un ajuste de la subida sin tocar los demás (HU-28). */
+  function upload(patch: Partial<Config['upload']>) {
+    update({ upload: { ...config.upload, ...patch } })
+  }
+
+  /** Cambia una cabecera de la lista, o la quita si queda vacía del todo. */
+  function setHeader(index: number, patch: Partial<UploadHeader>) {
+    const headers = config.upload.headers.map((header, at) =>
+      at === index ? { ...header, ...patch } : header,
+    )
+    upload({ headers })
   }
 
   /** Aplica un cambio parcial sin mutar el objeto que llegó por props. */
@@ -321,6 +335,114 @@
   </section>
 
   <section>
+    <h2 class="eyebrow">Enlace para compartir</h2>
+
+    <p class="hint">
+      Esta es la única función que <strong>saca tus capturas de este equipo</strong>.
+      Viene apagada: hasta que escribas una dirección aquí, Snat no sube nada a
+      ninguna parte. Sirve cualquier servicio que acepte un formulario con el
+      archivo y conteste con el enlace: un S3 propio, una instancia self-hosted o
+      un servicio de imágenes.
+    </p>
+
+    <div class="row">
+      <span class="name">Dirección</span>
+      <span class="control">
+        <input
+          class="wide"
+          type="url"
+          placeholder="https://ejemplo.com/subir"
+          aria-label="Dirección del servicio de subida"
+          value={config.upload.endpoint}
+          onchange={(e) => upload({ endpoint: e.currentTarget.value.trim() })}
+        />
+      </span>
+    </div>
+
+    {#if config.upload.endpoint.trim() !== ''}
+      <div class="row">
+        <span class="name">Campo del archivo</span>
+        <span class="control">
+          <input
+            type="text"
+            placeholder="file"
+            aria-label="Nombre del campo del formulario"
+            value={config.upload.field}
+            onchange={(e) => upload({ field: e.currentTarget.value.trim() })}
+          />
+        </span>
+      </div>
+      <p class="hint">Cómo llama tu servicio al archivo: <code>file</code>, <code>image</code>…</p>
+
+      <div class="row">
+        <span class="name">Enlace en la respuesta</span>
+        <span class="control">
+          <input
+            type="text"
+            placeholder="data.link"
+            aria-label="Dónde está el enlace en la respuesta"
+            value={config.upload.linkPath}
+            onchange={(e) => upload({ linkPath: e.currentTarget.value.trim() })}
+          />
+        </span>
+      </div>
+      <p class="hint">
+        La ruta hasta el enlace dentro del JSON, con puntos:
+        <code>data.link</code>, <code>files.0.url</code>. Déjalo en blanco si tu
+        servicio devuelve el enlace a secas.
+      </p>
+
+      <div class="row">
+        <span class="name">Cabeceras</span>
+        <span class="control">
+          <button
+            type="button"
+            class="ghost"
+            onclick={() =>
+              upload({ headers: [...config.upload.headers, { name: '', value: '' }] })}
+          >
+            Añadir
+          </button>
+        </span>
+      </div>
+
+      {#each config.upload.headers as header, index (index)}
+        <div class="row header">
+          <span class="control">
+            <input
+              type="text"
+              placeholder="Authorization"
+              aria-label="Nombre de la cabecera"
+              value={header.name}
+              onchange={(e) => setHeader(index, { name: e.currentTarget.value })}
+            />
+            <input
+              type="password"
+              placeholder="valor"
+              aria-label="Valor de la cabecera"
+              value={header.value}
+              onchange={(e) => setHeader(index, { value: e.currentTarget.value })}
+            />
+            <button
+              type="button"
+              class="ghost"
+              aria-label="Quitar la cabecera"
+              onclick={() =>
+                upload({ headers: config.upload.headers.filter((_, at) => at !== index) })}
+            >
+              Quitar
+            </button>
+          </span>
+        </div>
+      {/each}
+      <p class="hint">
+        Aquí va la autenticación que pida tu servicio. Se guarda en tu equipo y
+        no se escribe en el registro de Snat.
+      </p>
+    {/if}
+  </section>
+
+  <section>
     <h2 class="eyebrow">Guardar en</h2>
 
     <div class="row">
@@ -458,6 +580,17 @@
     gap: var(--space-3);
     align-items: center;
     min-width: 0;
+  }
+
+  /* La dirección del servicio es larga; se lleva el ancho que haya (HU-28). */
+  .wide {
+    flex: 1;
+    min-width: 20ch;
+  }
+
+  /* Una cabecera no necesita etiqueta: sus dos campos ya se explican. */
+  .row.header {
+    grid-template-columns: 1fr;
   }
 
   .value {

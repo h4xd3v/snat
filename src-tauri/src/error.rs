@@ -20,6 +20,17 @@ pub enum AppError {
     #[error(transparent)]
     Tauri(#[from] tauri::Error),
 
+    /// La subida para obtener un enlace no salió (HU-28).
+    ///
+    /// Lleva el motivo entero —incluido un trozo de lo que contestara el
+    /// servidor— porque es un fallo que casi siempre se arregla cambiando algo
+    /// de la configuración, y sin saber qué contestó no hay por dónde empezar.
+    #[error("no se pudo subir: {reason}")]
+    Upload {
+        /// Qué salió mal.
+        reason: String,
+    },
+
     /// Fallo de escritura de la vista previa.
     #[error("no se pudo escribir la vista previa en {path}")]
     Preview {
@@ -123,6 +134,7 @@ impl AppError {
             Self::Capture(_) => "capture",
             Self::Core(_) => "config",
             Self::Tauri(_) => "ui",
+            Self::Upload { .. } => "upload",
             Self::Preview { .. } => "preview",
             Self::Opener { .. } => "opener",
             Self::Task { .. } => "task",

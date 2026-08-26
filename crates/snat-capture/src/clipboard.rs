@@ -39,6 +39,29 @@ pub fn copy_image(shot: &Screenshot) -> Result<()> {
     Ok(())
 }
 
+/// Copia un texto al portapapeles del sistema.
+///
+/// Lo usa el enlace de HU-28: lo que se quiere de un enlace es pegarlo en algún
+/// sitio, no leerlo en un aviso.
+///
+/// # Errors
+///
+/// Devuelve [`CaptureError::Clipboard`] si el portapapeles está bloqueado por
+/// otra aplicación.
+pub fn copy_text(text: &str) -> Result<()> {
+    let mut clipboard =
+        Clipboard::new().map_err(|err| CaptureError::Clipboard { reason: err.to_string() })?;
+
+    clipboard
+        .set_text(text.to_owned())
+        .map_err(|err| CaptureError::Clipboard { reason: err.to_string() })?;
+
+    // El texto no se anota: puede ser un enlace privado a una captura del
+    // usuario, y el registro se comparte al informar de un fallo.
+    tracing::info!(caracteres = text.chars().count(), "texto copiado al portapapeles");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use image::RgbaImage;

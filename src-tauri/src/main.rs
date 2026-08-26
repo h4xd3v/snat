@@ -20,6 +20,7 @@ mod preview;
 mod share;
 mod state;
 mod tray;
+mod upload;
 
 use tauri::Manager as _;
 use tracing_subscriber::EnvFilter;
@@ -94,6 +95,8 @@ fn main() {
             commands::combine_captures,
             commands::build_slideshow,
             commands::cameras,
+            commands::upload_target,
+            commands::upload_capture,
             commands::stage_video,
             commands::start_narration,
             commands::stop_narration,

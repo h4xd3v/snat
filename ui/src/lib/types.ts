@@ -91,6 +91,8 @@ export interface Config {
     window: string
   }
   video: VideoSettings
+  /** Servicio al que subir para obtener un enlace (HU-28). */
+  upload: UploadConfig
   presets: Preset[]
   startMinimized: boolean
   runAtStartup: boolean
@@ -162,6 +164,24 @@ export interface CompositionTemplate {
 export type VideoQuality = 'high' | 'balanced' | 'small'
 
 /** Ajustes de grabación. Refleja `snat_core::RecordingSettings`. */
+/** Una cabecera HTTP que el usuario añade a la subida. Refleja `snat_core::Header`. */
+export interface UploadHeader {
+  name: string
+  value: string
+}
+
+/** Servicio al que subir para obtener un enlace. Refleja `snat_core::UploadConfig`. */
+export interface UploadConfig {
+  /** Dirección a la que se manda la imagen. Vacía = sin configurar. */
+  endpoint: string
+  /** Nombre del campo del formulario que lleva el archivo. */
+  field: string
+  /** Cabeceras extra, para la autenticación. */
+  headers: UploadHeader[]
+  /** Dónde está el enlace en la respuesta: `data.link`, `files.0.url`… */
+  linkPath: string
+}
+
 /** Esquina donde va la cámara. Refleja `snat_core::Corner`. */
 export type CameraCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
 
