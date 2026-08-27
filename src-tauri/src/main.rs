@@ -15,6 +15,7 @@ mod events;
 mod export;
 mod flow;
 mod hotkeys;
+mod import;
 mod library;
 mod overlay;
 mod preview;
@@ -135,6 +136,8 @@ fn main() {
             commands::add_tag,
             commands::remove_tag,
             commands::forget_capture,
+            commands::import_images,
+            commands::scan_capture_folder,
             commands::export_pdf,
             commands::recognize_text,
             commands::ocr_available,

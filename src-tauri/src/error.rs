@@ -107,6 +107,20 @@ pub enum AppError {
         reason: String,
     },
 
+    /// Un archivo o carpeta del disco no se pudo leer.
+    ///
+    /// Sale al importar imágenes: la carpeta puede no tener permisos, o el
+    /// archivo haberse movido entre que se listó y se abrió. Lleva la ruta
+    /// porque cuando se traen veinte imágenes de golpe, saber cuál falló es la
+    /// mitad de la respuesta.
+    #[error("no se pudo leer {path}: {reason}")]
+    Io {
+        /// Qué se intentaba leer.
+        path: String,
+        /// Lo que dijo el sistema.
+        reason: String,
+    },
+
     /// Se pidió algo que no encaja con el momento en que se pidió.
     ///
     /// Por ejemplo, seguir una panorámica que no se abrió. Suele ser un fallo de
@@ -142,6 +156,7 @@ impl AppError {
             Self::NoPendingCapture => "expired",
             Self::UnknownDestination { .. } => "destination",
             Self::Export { .. } => "export",
+            Self::Io { .. } => "io",
             Self::Library(_) => "library",
             Self::NoLibrary => "no-library",
             Self::Ocr(_) => "ocr",

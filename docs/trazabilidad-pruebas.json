@@ -1,12 +1,12 @@
 {
   "fecha": "2026-08-27",
-  "total": 866,
-  "pasan": 866,
-  "fallan": 0,
+  "total": 885,
+  "pasan": 884,
+  "fallan": 1,
   "ignoradas": 0,
   "uso": {
-    "total": 9,
-    "pasan": 9,
+    "total": 11,
+    "pasan": 10,
     "historias": [
       "HU-01",
       "HU-02",
@@ -114,10 +114,10 @@
       "uso": 0
     },
     "HU-15": {
-      "pasan": 57,
-      "fallan": 0,
+      "pasan": 56,
+      "fallan": 1,
       "ignoradas": 0,
-      "veredicto": "Pasan",
+      "veredicto": "Fallan",
       "uso": 5
     },
     "HU-16": {
@@ -184,11 +184,11 @@
       "uso": 0
     },
     "HU-25": {
-      "pasan": 45,
+      "pasan": 56,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
-      "uso": 1
+      "uso": 3
     },
     "HU-26": {
       "pasan": 20,
@@ -226,7 +226,7 @@
       "uso": 0
     },
     "—": {
-      "pasan": 91,
+      "pasan": 99,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -3354,7 +3354,7 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: texto sobre la captura",
       "nombre": "se puede escribir una nota",
-      "resultado": "Pasa"
+      "resultado": "Falla"
     },
     {
       "hu": "HU-15",
@@ -4655,6 +4655,13 @@
       "hu": "HU-25",
       "origen": "Rust · library",
       "modulo": "library",
+      "nombre": "indexar_de_nuevo_levanta_el_veto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · library",
+      "modulo": "library",
       "nombre": "opening_a_library_creates_its_folder",
       "resultado": "Pasa"
     },
@@ -4683,6 +4690,27 @@
       "hu": "HU-25",
       "origen": "Rust · library",
       "modulo": "library",
+      "nombre": "retirar_dos_veces_la_misma_ruta_no_falla",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · library",
+      "modulo": "library",
+      "nombre": "retirar_una_ruta_la_deja_marcada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · library",
+      "modulo": "library",
+      "nombre": "retirar_una_ruta_no_la_saca_del_indice_por_su_cuenta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · library",
+      "modulo": "library",
       "nombre": "searching_ignores_case",
       "resultado": "Pasa"
     },
@@ -4705,6 +4733,20 @@
       "origen": "Rust · library",
       "modulo": "library",
       "nombre": "the_gallery_lists_the_newest_first",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · library",
+      "modulo": "library",
+      "nombre": "una_ruta_indexada_se_reconoce",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · library",
+      "modulo": "library",
+      "nombre": "una_ruta_nueva_no_esta_retirada",
       "resultado": "Pasa"
     },
     {
@@ -4837,6 +4879,13 @@
       "hu": "HU-25",
       "origen": "Rust · snat_library",
       "modulo": "schema",
+      "nombre": "schema::tests::migrar_desde_la_version_1_crea_la_tabla_de_retiradas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
       "nombre": "schema::tests::preparing_a_new_database_reaches_the_current_version",
       "resultado": "Pasa"
     },
@@ -4863,9 +4912,37 @@
     },
     {
       "hu": "HU-25",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::una_biblioteca_con_datos_sobrevive_a_la_migracion",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::una_ruta_retirada_es_unica",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Uso · aplicación construida",
+      "modulo": "HU-25: la biblioteca muestra las capturas",
+      "nombre": "la biblioteca ofrece importar imágenes",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
       "origen": "Uso · aplicación construida",
       "modulo": "HU-25: la biblioteca muestra las capturas",
       "nombre": "la galería enseña las miniaturas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Uso · aplicación construida",
+      "modulo": "HU-25: la biblioteca muestra las capturas",
+      "nombre": "una imagen ajena dejada en la carpeta llega a la biblioteca y se puede anotar",
       "resultado": "Pasa"
     },
     {
@@ -5762,6 +5839,62 @@
       "origen": "Rust · snat",
       "modulo": "error",
       "nombre": "error::tests::serialized_error_message_is_human_readable",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::dos_rutas_homonimas_dan_huellas_distintas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::la_extension_no_distingue_mayusculas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::la_huella_de_una_ruta_es_estable",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::las_extensiones_de_imagen_se_reconocen",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::lo_que_no_es_imagen_se_queda_fuera",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::los_gif_que_genera_snat_no_se_intentan",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::solo_se_ofrecen_formatos_que_se_pueden_decodificar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::una_imagen_importada_se_llama_importada",
       "resultado": "Pasa"
     },
     {

@@ -18,12 +18,14 @@
     combineCaptures,
     exportPdf,
     forgetCapture,
+    importImages,
     listTags,
     ocrAvailable,
     openPath,
     recognizeText,
     removeTag,
     revealInExplorer,
+    scanCaptureFolder,
     searchLibrary,
     setFavorite,
     stageVideo,
@@ -36,8 +38,11 @@
     type Capture,
     type CaptureOutcome,
     type CompositionTemplate,
+    type ImportSummary,
     type TagCount,
   } from './types'
+  import { open as pickFiles } from '@tauri-apps/plugin-dialog'
+  import { getCurrentWebview } from '@tauri-apps/api/webview'
 
   interface Props {
     onerror: (error: AppError) => void
@@ -133,6 +138,118 @@
 
   const open = $derived(captures.find((capture) => capture.id === openId) ?? null)
   const filtered = $derived(search.trim() !== '' || activeTag !== null || favoritesOnly)
+
+  // --- Traer imágenes que Snat no capturó (HU-25) ---
+
+  let importing = $state(false)
+  /** Qué pasó en la última importación; se enseña bajo la barra y se puede cerrar. */
+  let importNote = $state<string | null>(null)
+  /** Hay archivos encima de la ventana ahora mismo. */
+  let dropping = $state(false)
+
+  /** Frase para el usuario a partir del resumen que devuelve el backend. */
+  function describe(summary: ImportSummary): string | null {
+    const partes: string[] = []
+    if (summary.imported > 0) {
+      partes.push(`${summary.imported} ${summary.imported === 1 ? 'imagen añadida' : 'imágenes añadidas'}`)
+    }
+    const primera = summary.failed[0]
+    if (primera !== undefined) {
+      // Con el motivo de la primera: repetir veinte veces «formato no
+      // reconocido» no ayuda, y saber cuál falló y por qué sí.
+      const resto = summary.failed.length - 1
+      partes.push(
+        `${summary.failed.length} sin poder leer (${primera.name}: ${primera.reason}` +
+          `${resto > 0 ? `, y ${resto} más` : ''})`,
+      )
+    }
+    if (partes.length === 0) return null
+    return partes.join(' · ')
+  }
+
+  /** Trae las imágenes indicadas y refresca la galería. */
+  async function bring(paths: string[]) {
+    if (paths.length === 0) return
+
+    importing = true
+    try {
+      const summary = await importImages(paths)
+      importNote = describe(summary)
+      await reload()
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      importing = false
+    }
+  }
+
+  /** Abre el selector de archivos y trae lo que se elija. */
+  async function chooseFiles() {
+    const chosenPaths = await pickFiles({
+      multiple: true,
+      title: 'Elige las imágenes que quieres añadir a la biblioteca',
+      // Las mismas que acepta el backend, ni una más: ver `import::EXTENSIONS`.
+      // Ofrecer aquí un formato que luego no se puede decodificar es dejar que
+      // el usuario elija un archivo para que le salga un error que no entiende.
+      filters: [{ name: 'Imágenes', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'webp'] }],
+    })
+    if (chosenPaths === null) return
+
+    await bring(Array.isArray(chosenPaths) ? chosenPaths : [chosenPaths])
+  }
+
+  /**
+   * Recorre la carpeta de capturas al abrir la galería.
+   *
+   * Es lo que hace que copiar una imagen ahí baste para verla: la biblioteca es
+   * un índice y no una vista de la carpeta, así que sin este paso el archivo
+   * queda invisible por mucho que se llame como los demás.
+   *
+   * Sin dependencias reactivas a propósito: corre una vez al montar. Un escaneo
+   * por cada búsqueda sería releer la carpeta cada vez que se teclea una letra.
+   */
+  $effect(() => {
+    void scanCaptureFolder()
+      .then(async (summary) => {
+        if (summary.imported === 0) return
+
+        // Solo lo que entró. Los fallos del escaneo se quedan en el registro a
+        // propósito: el usuario no señaló esos archivos, y como un archivo que
+        // no se puede decodificar nunca llega a indexarse, cada apertura de la
+        // galería volvería a quejarse de lo mismo para siempre.
+        //
+        // En la importación explícita sí se dicen: ahí los eligió él.
+        importNote = `${summary.imported} ${summary.imported === 1 ? 'imagen añadida' : 'imágenes añadidas'} desde la carpeta de capturas`
+        await reload()
+      })
+      // Que el escaneo falle no puede dejar la galería inservible: lo que ya
+      // estaba indexado se sigue viendo.
+      .catch((failure) => console.warn('no se pudo escanear la carpeta', failure))
+  })
+
+  /**
+   * Soltar archivos sobre la ventana los trae a la biblioteca.
+   *
+   * Va por los eventos de Tauri y no por los de HTML: con `dragDropEnabled` la
+   * webview no entrega los del navegador, y además solo estos traen la ruta
+   * real en disco, que es lo que el backend necesita.
+   */
+  $effect(() => {
+    const listening = getCurrentWebview().onDragDropEvent((event) => {
+      if (event.payload.type === 'over') {
+        dropping = true
+      } else if (event.payload.type === 'drop') {
+        dropping = false
+        void bring(event.payload.paths)
+      } else {
+        dropping = false
+      }
+    })
+
+    return () => {
+      void listening.then((stop) => stop())
+    }
+  })
 
   $effect(() => {
     // Estas tres lecturas son las que disparan una búsqueda nueva.
@@ -262,7 +379,13 @@
   }
 </script>
 
-<div class="library">
+<div class="library" class:dropping>
+  {#if dropping}
+    <!-- Sin esta señal, arrastrar sobre la ventana no da ninguna pista de que
+         soltar vaya a hacer algo, y el gesto se queda sin descubrir. -->
+    <p class="drop-hint" role="status">Suelta las imágenes para añadirlas a la biblioteca</p>
+  {/if}
+
   <div class="filters">
     <input
       type="search"
@@ -280,6 +403,16 @@
       onclick={() => (favoritesOnly = !favoritesOnly)}
     >
       ★ Favoritas
+    </button>
+
+    <button
+      type="button"
+      class="chip"
+      disabled={importing}
+      title="Añade imágenes que Snat no capturó, para poder anotarlas. También puedes soltarlas sobre la ventana."
+      onclick={chooseFiles}
+    >
+      {importing ? 'Añadiendo…' : 'Importar imágenes…'}
     </button>
 
     {#each tags as [name, count] (name)}
@@ -409,6 +542,14 @@
     {/if}
   </div>
 
+  {#if importNote}
+    {@const nota = importNote}
+    <p class="exported" role="status">
+      {nota}
+      <button type="button" class="clear" onclick={() => (importNote = null)}>Entendido</button>
+    </p>
+  {/if}
+
   {#if lastVideo}
     {@const montado = lastVideo}
     <p class="exported">
@@ -525,6 +666,11 @@
         <p class="hint">
           Cada captura que se guarde en disco aparecerá aquí. Las que solo van al
           portapapeles no dejan archivo que catalogar.
+        </p>
+        <p class="hint">
+          También puedes traer imágenes que Snat no capturó: suéltalas sobre la
+          ventana, cópialas en la carpeta de capturas o usa «Importar imágenes…».
+          Una vez aquí se pueden anotar como cualquier otra.
         </p>
       {/if}
     </div>
@@ -692,6 +838,29 @@
     gap: var(--space-4);
     flex: 1;
     min-height: 0;
+    /* Para anclar el aviso de soltar, que va por encima de la rejilla. */
+    position: relative;
+  }
+
+  .library.dropping {
+    outline: 2px dashed var(--action);
+    outline-offset: var(--space-2);
+    border-radius: var(--radius);
+  }
+
+  .drop-hint {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    z-index: 5;
+    margin: 0;
+    padding: var(--space-3);
+    text-align: center;
+    font-weight: 600;
+    color: var(--snat-red-text);
+    background: var(--surface-2);
+    border: 1px solid var(--action);
+    border-radius: var(--radius);
   }
 
   .filters {

@@ -50,7 +50,10 @@ const INFORME = process.argv[3] ?? null
 // --- Conexión con la ventana ---
 
 async function conecta(puerto) {
-  const objetivos = await (await fetch(`http://127.0.0.1:${puerto}/json/list`)).json()
+  // `localhost` y no `127.0.0.1`: el depurador de WebView2 unas veces escucha en
+  // IPv4 y otras solo en `[::1]`, y con la dirección fija a secas la conexión
+  // sale rechazada y parece que la aplicación no está abierta.
+  const objetivos = await (await fetch(`http://localhost:${puerto}/json/list`)).json()
   const pagina = objetivos.find(
     (t) => t.type === 'page' && (t.url.includes('localhost:1420') || t.url.includes('tauri.localhost')),
   )
@@ -323,6 +326,40 @@ const posicion = `(() => {
 })()`
 
 /**
+ * Un PNG rojo de 2x2, en base64.
+ *
+ * Sirve para dejar una imagen de verdad en la carpeta de capturas sin depender
+ * de que haya alguna a mano. Diminuto a propósito: lo que se comprueba es que
+ * entre en la biblioteca, no cómo se ve.
+ */
+const PNG_ROJO_2X2 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7g' +
+  'P9i18U1AAAAABJRU5ErkJggg=='
+
+/**
+ * Dónde guarda Snat sus capturas, según su propia configuración.
+ *
+ * Se lee del archivo de ajustes y no se supone `<Imágenes>\Snat`: la carpeta es
+ * configurable, y una prueba que escriba donde no toca no comprobaría nada y
+ * encima ensuciaría un sitio ajeno.
+ *
+ * Va contra el archivo en vez de contra la pantalla de Ajustes porque el archivo
+ * es la fuente —lo escribe `snat_core::paths::config_file`— y no depende de cómo
+ * esté maquetada esa pantalla hoy.
+ */
+async function carpetaDeCapturas() {
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+
+  const ruta = join(process.env.APPDATA ?? '', 'snat', 'config.json')
+  try {
+    return JSON.parse(readFileSync(ruta, 'utf8'))?.output?.directory ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
  * Deja la aplicación en su pantalla inicial.
  *
  * Sin esto, una prueba que termine dentro del editor deja a la siguiente sin las
@@ -366,6 +403,118 @@ prueba(
     if (total === 0) throw new Error('ninguna tarjeta tiene miniatura')
     if (conPixeles === 0) {
       throw new Error(`las ${total} miniaturas están en el DOM pero ninguna se ha cargado`)
+    }
+  },
+)
+
+prueba(
+  'una imagen ajena dejada en la carpeta llega a la biblioteca y se puede anotar',
+  'HU-25: la biblioteca muestra las capturas',
+  async (app) => {
+    // El defecto que cierra: la biblioteca era un índice de lo que Snat había
+    // capturado y nadie miraba la carpeta, así que copiar una imagen ahí no
+    // hacía nada. Y como el editor solo se abre desde una ficha de la galería,
+    // esas imágenes tampoco se podían anotar.
+    //
+    // El nombre no tenía nada que ver, aunque lo pareciera: un archivo llamado
+    // exactamente como los de Snat quedaba igual de invisible.
+    const { writeFileSync, mkdirSync, rmSync } = await import('node:fs')
+    const { join } = await import('node:path')
+
+    const carpeta = await carpetaDeCapturas()
+    if (!carpeta) throw new Error('no se pudo leer la carpeta de capturas de la configuración')
+    mkdirSync(carpeta, { recursive: true })
+
+    // Un nombre que no sigue la nomenclatura de Snat, a propósito.
+    const nombre = `prueba-ajena-${Date.now()}.png`
+    const destino = join(carpeta, nombre)
+    writeFileSync(destino, Buffer.from(PNG_ROJO_2X2, 'base64'))
+
+    try {
+      // Salir de la Biblioteca antes de entrar, y no solo entrar.
+      //
+      // El escaneo va en el montaje del componente, y pulsar la pestaña que ya
+      // está activa no lo remonta. Sin este paso la prueba pasaba o fallaba
+      // según en qué pestaña la hubiera dejado el caso anterior, que es
+      // exactamente el tipo de prueba que no sirve para nada.
+      await app.evalua(ve('Capturar'))
+      await app.evalua(espera("document.querySelector('.filters') === null", 10))
+
+      if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+      await app.evalua(espera("document.querySelector('.filters input') !== null", 15))
+
+      // Buscarla por su nombre. La ficha no lo enseña —solo la fecha y el
+      // origen—, pero el buscador cruza la ruta, así que este es el camino
+      // exacto hasta *esta* imagen y no una parecida de una pasada anterior.
+      const escrito = await app.evalua(`(() => {
+        const campo = document.querySelector('.filters input')
+        if (!campo) return false
+        const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+        set.call(campo, ${JSON.stringify(nombre)})
+        campo.dispatchEvent(new Event('input', { bubbles: true }))
+        return true
+      })()`)
+      if (!escrito) throw new Error('no se encontró el campo de búsqueda de la biblioteca')
+
+      const aparecio = await app.evalua(
+        espera("document.querySelectorAll('.grid > li').length === 1", 25),
+      )
+      if (!aparecio) {
+        const cuantas = await app.evalua("document.querySelectorAll('.grid > li').length")
+        throw new Error(
+          `la imagen dejada en la carpeta no llegó a la galería: buscándola salen ${cuantas} fichas`,
+        )
+      }
+
+      // Y tiene que poder anotarse, que es para lo que hacía falta.
+      await app.evalua("document.querySelector('.grid button.shot').click()")
+
+      if (!(await app.evalua(espera("document.querySelector('.detail') !== null"))))
+        throw new Error('no se abrió el panel de detalle de la imagen importada')
+
+      const origen = await app.evalua(
+        "document.querySelector('.detail h3')?.textContent?.trim() ?? ''",
+      )
+      if (origen !== 'Importada') {
+        throw new Error(`el origen debería ser «Importada» y es «${origen}»`)
+      }
+
+      const acciones = await app.evalua(
+        "JSON.stringify([...document.querySelectorAll('.detail .actions button')].map((b) => b.textContent.trim()))",
+      )
+      if (!JSON.parse(acciones).some((t) => t.startsWith('Anotar'))) {
+        throw new Error(`la imagen importada no se puede anotar; solo hay: ${acciones}`)
+      }
+    } finally {
+      // La carpeta es la del usuario: no se deja basura de las pruebas.
+      rmSync(destino, { force: true })
+
+      // Y la galería como estaba. Salir de la pestaña la desmonta, que borra de
+      // una vez el filtro escrito y el detalle abierto.
+      //
+      // Hace falta: este caso deja una ficha desplegada, y el siguiente pulsa la
+      // primera ficha para abrir su detalle. Si es la misma, ese clic la cierra
+      // en vez de abrirla, y el caso siguiente falla por culpa de este.
+      await app.evalua(ve('Capturar'))
+      await app.evalua(espera("document.querySelector('.filters') === null", 10))
+    }
+  },
+)
+
+prueba(
+  'la biblioteca ofrece importar imágenes',
+  'HU-25: la biblioteca muestra las capturas',
+  async (app) => {
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+
+    const hay = await app.evalua(
+      "[...document.querySelectorAll('.filters button')].some((b) => b.textContent.trim().startsWith('Importar'))",
+    )
+    if (!hay) {
+      const botones = await app.evalua(
+        "JSON.stringify([...document.querySelectorAll('.filters button')].map((b) => b.textContent.trim()))",
+      )
+      throw new Error(`no hay botón de importar; en la barra solo hay: ${botones}`)
     }
   },
 )

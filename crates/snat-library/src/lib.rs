@@ -122,6 +122,16 @@ impl Library {
             ],
         )?;
 
+        // Indexar levanta el veto de [`Self::dismiss`]: si la ruta vuelve a
+        // entrar es porque alguien la trajo a propósito —una captura nueva sobre
+        // el mismo archivo, o una importación explícita— y eso manda sobre un
+        // «no la quiero» anterior. Sin esto, retirar una imagen una vez la
+        // dejaría inimportable para siempre sin decir por qué.
+        self.connection.execute(
+            "DELETE FROM dismissed WHERE path = ?1",
+            params![path_to_text(&capture.path)],
+        )?;
+
         let id = self.connection.query_row(
             "SELECT id FROM captures WHERE path = ?1",
             params![path_to_text(&capture.path)],
@@ -130,6 +140,63 @@ impl Library {
 
         tracing::debug!(id, path = %capture.path.display(), "captura indexada");
         Ok(id)
+    }
+
+    /// `true` si esa ruta ya está en el índice.
+    ///
+    /// La usa el escaneo de la carpeta para no volver a decodificar imágenes que
+    /// ya conoce: leer un PNG grande cuesta, y la pregunta se responde con una
+    /// consulta sobre una columna `UNIQUE`.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn knows(&self, path: &Path) -> Result<bool> {
+        let found: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT id FROM captures WHERE path = ?1",
+                params![path_to_text(path)],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        Ok(found.is_some())
+    }
+
+    /// Anota que el usuario retiró esa ruta de la galería.
+    ///
+    /// Solo tiene sentido cuando el archivo **se queda en disco**: si se borró,
+    /// el escaneo no lo va a encontrar y no hay nada que recordar.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la inserción falla.
+    pub fn dismiss(&self, path: &Path) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO dismissed (path) VALUES (?1) ON CONFLICT (path) DO NOTHING",
+            params![path_to_text(path)],
+        )?;
+
+        Ok(())
+    }
+
+    /// `true` si el usuario retiró esa ruta y el escaneo debe respetarlo.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn is_dismissed(&self, path: &Path) -> Result<bool> {
+        let found: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT path FROM dismissed WHERE path = ?1",
+                params![path_to_text(path)],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        Ok(found.is_some())
     }
 
     /// Devuelve una captura por su identificador.

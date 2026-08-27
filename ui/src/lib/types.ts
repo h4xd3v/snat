@@ -276,6 +276,24 @@ export interface LibraryQuery {
 /** Una etiqueta con cuántas capturas la llevan. */
 export type TagCount = [name: string, count: number]
 
+/** Una imagen que no se pudo importar, y por qué. Refleja `import::FailedImport`. */
+export interface FailedImport {
+  /** Nombre del archivo, que es lo que el usuario reconoce. */
+  name: string
+  /** Motivo en una línea. */
+  reason: string
+}
+
+/** Qué pasó al traer imágenes a la biblioteca. Refleja `import::ImportSummary`. */
+export interface ImportSummary {
+  /** Cuántas quedaron indexadas. */
+  imported: number
+  /** Cuántas se dejaron estar: ya conocidas, o retiradas por el usuario. */
+  skipped: number
+  /** Las que no se pudieron leer. */
+  failed: FailedImport[]
+}
+
 /** Lo que el overlay recibe al abrirse. Refleja `overlay::OverlayContext`. */
 export interface OverlayContext {
   mode: 'region' | 'window'

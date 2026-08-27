@@ -49,7 +49,9 @@ echo "=== Uso de la aplicación ==="
 # dejó pasar los defectos que el usuario acabó encontrando a mano.
 uso="$evidencia/uso.json"
 rm -f "$uso"
-if curl -s --max-time 2 "http://127.0.0.1:${SNAT_PUERTO:-9223}/json/list" > /dev/null 2>&1; then
+# `localhost` y no `127.0.0.1`: el depurador de WebView2 a veces solo escucha en
+# `[::1]`, y con la dirección fija el guion daría por cerrada una ventana abierta.
+if curl -s --max-time 2 "http://localhost:${SNAT_PUERTO:-9223}/json/list" > /dev/null 2>&1; then
   node tools/pruebas-de-uso.mjs "${SNAT_PUERTO:-9223}" "$uso" \
     > "$evidencia/uso.log" 2>&1 || echo "  (hubo fallos; siguen en el informe)"
 else

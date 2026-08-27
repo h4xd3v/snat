@@ -18,6 +18,7 @@ import {
   type CompositionTemplate,
   type Config,
   type FinishedRecording,
+  type ImportSummary,
   type LibraryQuery,
   type MonitorInfo,
   type PanoramaStatus,
@@ -507,6 +508,25 @@ export function removeTag(id: number, tag: string): Promise<void> {
  */
 export function forgetCapture(id: number, deleteFile: boolean): Promise<void> {
   return call<void>('forget_capture', { id, deleteFile })
+}
+
+/**
+ * Trae a la biblioteca imágenes que Snat no capturó (HU-25).
+ *
+ * Es lo que permite anotarlas: el editor se abre desde una ficha de la galería,
+ * así que sin indexar la imagen no hay forma de llegar a él.
+ */
+export function importImages(paths: string[]): Promise<ImportSummary> {
+  return call<ImportSummary>('import_images', { paths })
+}
+
+/**
+ * Indexa las imágenes de la carpeta de capturas que aún no estén en la galería.
+ *
+ * Deja fuera las que ya conoce y las que el usuario quitó de la galería a mano.
+ */
+export function scanCaptureFolder(): Promise<ImportSummary> {
+  return call<ImportSummary>('scan_capture_folder', {})
 }
 
 /** Abre el Explorador con el archivo seleccionado. */

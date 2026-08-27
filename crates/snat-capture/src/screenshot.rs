@@ -38,6 +38,12 @@ pub enum CaptureSource {
     Scrolling,
     /// Varias capturas puestas juntas en un mismo lienzo (HU-21).
     Combined,
+    /// Una imagen que Snat no capturó: la trajo el usuario desde el disco.
+    ///
+    /// Va aparte de las demás porque no lo es: no hay monitor, ni ventana, ni
+    /// región. Reutilizar `Region` o `Edited` para colarla haría que la galería
+    /// dijera de dónde salió una imagen que no salió de ahí.
+    Imported,
 }
 
 impl CaptureSource {
@@ -52,6 +58,7 @@ impl CaptureSource {
             Self::Edited => "Edición",
             Self::Scrolling => "Página",
             Self::Combined => "Combinada",
+            Self::Imported => "Importada",
         }
     }
 }

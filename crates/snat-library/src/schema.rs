@@ -47,6 +47,20 @@ const STEPS: &[&str] = &[
 
     CREATE INDEX capture_tags_by_tag ON capture_tags (tag_id);
     ",
+    // v2 — rutas retiradas a mano, para que el escaneo no las devuelva.
+    //
+    // Quitar una captura de la galería sin borrar el archivo la saca del índice
+    // y deja la imagen en su carpeta. Sin esta tabla, el siguiente escaneo la
+    // encontraría y la volvería a meter: el usuario la quita, reaparece, y no
+    // hay forma de que se quede fuera.
+    //
+    // Guarda solo la ruta. No hace falta más: la pregunta que responde es «¿el
+    // usuario ya dijo que esta no la quiere?».
+    "
+    CREATE TABLE dismissed (
+        path TEXT PRIMARY KEY
+    );
+    ",
 ];
 
 /// Versión del esquema que entiende este binario.
@@ -162,6 +176,77 @@ mod tests {
 
         let err = prepare(&connection).unwrap_err();
         assert!(matches!(err, crate::LibraryError::Corrupt { .. }));
+    }
+
+    /// Deja la conexión en la versión 1, con los pasos posteriores sin aplicar.
+    ///
+    /// Simula la biblioteca que ya tiene un usuario que viene de una versión
+    /// anterior de Snat.
+    fn en_la_version_1() -> Connection {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+        connection
+            .execute_batch(&format!("BEGIN; {} PRAGMA user_version = 1; COMMIT;", STEPS[0]))
+            .unwrap();
+        connection
+    }
+
+    #[test]
+    fn una_biblioteca_con_datos_sobrevive_a_la_migracion() {
+        // La comprobación que de verdad importa al añadir un paso: quien ya
+        // tenía capturas indexadas no puede perderlas al actualizar. Sin esto,
+        // un paso mal escrito se descubriría en la máquina del usuario.
+        let connection = en_la_version_1();
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
+                 VALUES ('C:\\Capturas\\vieja.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
+                [],
+            )
+            .unwrap();
+        connection.execute("INSERT INTO tags (name) VALUES ('trabajo')", []).unwrap();
+        connection
+            .execute("INSERT INTO capture_tags (capture_id, tag_id) VALUES (1, 1)", [])
+            .unwrap();
+
+        prepare(&connection).unwrap();
+
+        assert_eq!(user_version(&connection), VERSION, "no llegó a la versión actual");
+
+        let capturas: i64 =
+            connection.query_row("SELECT COUNT(*) FROM captures", [], |r| r.get(0)).unwrap();
+        let etiquetas: i64 =
+            connection.query_row("SELECT COUNT(*) FROM capture_tags", [], |r| r.get(0)).unwrap();
+        let ruta: String =
+            connection.query_row("SELECT path FROM captures", [], |r| r.get(0)).unwrap();
+
+        assert_eq!(capturas, 1, "la captura se perdió al migrar");
+        assert_eq!(etiquetas, 1, "la etiqueta se perdió al migrar");
+        assert_eq!(ruta, r"C:\Capturas\vieja.png");
+    }
+
+    #[test]
+    fn migrar_desde_la_version_1_crea_la_tabla_de_retiradas() {
+        let connection = en_la_version_1();
+        assert!(
+            connection.execute("SELECT path FROM dismissed", []).is_err(),
+            "la v1 no debería tener la tabla todavía"
+        );
+
+        prepare(&connection).unwrap();
+
+        connection
+            .execute("INSERT INTO dismissed (path) VALUES ('C:\\x.png')", [])
+            .expect("la tabla debería existir tras migrar");
+    }
+
+    #[test]
+    fn una_ruta_retirada_es_unica() {
+        let connection = migrated();
+        let insert = "INSERT INTO dismissed (path) VALUES ('C:\\x.png')";
+
+        connection.execute(insert, []).unwrap();
+        assert!(connection.execute(insert, []).is_err(), "la ruta retirada debe ser única");
     }
 
     #[test]

@@ -12,6 +12,7 @@ use crate::actions::Action;
 use crate::error::{AppError, Result};
 use crate::events;
 use crate::flow::{self, CaptureOutcome, Delivery, Target};
+use crate::import::ImportSummary;
 use crate::state::AppState;
 use crate::{actions, export, hotkeys, overlay};
 
@@ -412,11 +413,57 @@ pub fn forget_capture(id: i64, delete_file: bool, app: AppHandle) -> Result<()> 
     with_library(&app, |library| library.forget(id))?;
     crate::library::forget_thumbnail(capture.thumbnail.as_deref());
 
-    if delete_file && let Err(err) = std::fs::remove_file(&capture.path) {
-        tracing::warn!(?err, path = %capture.path.display(), "no se pudo borrar la captura");
+    if delete_file {
+        if let Err(err) = std::fs::remove_file(&capture.path) {
+            tracing::warn!(?err, path = %capture.path.display(), "no se pudo borrar la captura");
+        }
+    } else {
+        // El archivo se queda en disco, así que el escaneo de la carpeta lo
+        // volvería a encontrar. Anotar que el usuario lo quitó es lo que impide
+        // que reaparezca en la galería una y otra vez sin que pueda evitarlo.
+        with_library(&app, |library| library.dismiss(&capture.path))?;
     }
 
     Ok(())
+}
+
+/// Trae a la biblioteca las imágenes indicadas (HU-25).
+///
+/// Es lo que hay detrás del botón «Importar imágenes…» y de soltar archivos
+/// sobre la ventana. Sirve para anotar imágenes que Snat no capturó: sin una
+/// ficha en la biblioteca no hay identificador, y sin identificador el editor
+/// no se puede abrir.
+///
+/// Las que fallen no cortan al resto; vuelven en el resumen con su motivo.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoLibrary`] si la biblioteca no está disponible.
+#[tauri::command]
+pub async fn import_images(paths: Vec<PathBuf>, app: AppHandle) -> Result<ImportSummary> {
+    // Decodificar varias imágenes grandes bloquearía la interfaz mientras dura.
+    tauri::async_runtime::spawn_blocking(move || crate::import::import_paths(&app, &paths))
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
+/// Indexa las imágenes de la carpeta de capturas que aún no estén en la galería.
+///
+/// Lo llama la galería al abrirse, para que copiar una imagen en la carpeta de
+/// salida baste para verla ahí. Deja fuera lo que ya conoce y lo que el usuario
+/// retiró: ver [`crate::import::scan`].
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoLibrary`] sin biblioteca y [`AppError::Io`] si la
+/// carpeta no se puede leer.
+#[tauri::command]
+pub async fn scan_capture_folder(app: AppHandle) -> Result<ImportSummary> {
+    let folder = app.state::<AppState>().config().output.directory;
+
+    tauri::async_runtime::spawn_blocking(move || crate::import::scan(&app, &folder))
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })?
 }
 
 /// Extrae el texto de una captura y lo guarda en su ficha (HU-23).

@@ -442,3 +442,77 @@ fn opening_a_library_creates_its_folder() {
 
     assert!(path.is_file());
 }
+
+// --- Rutas conocidas y retiradas ---
+//
+// Es lo que necesitan la importación y el escaneo de la carpeta: saber qué
+// imágenes ya están dentro, y cuáles el usuario sacó a propósito.
+
+#[test]
+fn una_ruta_indexada_se_reconoce() {
+    let (library, _) = stocked();
+
+    assert!(library.knows(&PathBuf::from(r"C:\Capturas\una.png")).unwrap());
+    assert!(!library.knows(&PathBuf::from(r"C:\Capturas\jamas.png")).unwrap());
+}
+
+#[test]
+fn una_ruta_nueva_no_esta_retirada() {
+    let library = Library::open_in_memory().unwrap();
+
+    assert!(!library.is_dismissed(&PathBuf::from(r"C:\Capturas\una.png")).unwrap());
+}
+
+#[test]
+fn retirar_una_ruta_la_deja_marcada() {
+    let library = Library::open_in_memory().unwrap();
+    let ruta = PathBuf::from(r"C:\Capturas\una.png");
+
+    library.dismiss(&ruta).unwrap();
+
+    assert!(library.is_dismissed(&ruta).unwrap());
+}
+
+#[test]
+fn retirar_dos_veces_la_misma_ruta_no_falla() {
+    // Puede pasar: el usuario quita una imagen, el escaneo la trae de vuelta
+    // por lo que sea, y la vuelve a quitar. La segunda vez no debe romper nada.
+    let library = Library::open_in_memory().unwrap();
+    let ruta = PathBuf::from(r"C:\Capturas\una.png");
+
+    library.dismiss(&ruta).unwrap();
+    library.dismiss(&ruta).unwrap();
+
+    assert!(library.is_dismissed(&ruta).unwrap());
+}
+
+#[test]
+fn indexar_de_nuevo_levanta_el_veto() {
+    // Retirar una imagen no puede dejarla inimportable para siempre. Si alguien
+    // la trae otra vez a propósito, esa decisión manda sobre la anterior; si no,
+    // el usuario intentaría importarla, no pasaría nada, y no habría forma de
+    // adivinar por qué.
+    let library = Library::open_in_memory().unwrap();
+    let ficha = capture("una", 9);
+
+    library.record(&ficha).unwrap();
+    library.dismiss(&ficha.path).unwrap();
+    assert!(library.is_dismissed(&ficha.path).unwrap());
+
+    library.record(&ficha).unwrap();
+
+    assert!(!library.is_dismissed(&ficha.path).unwrap(), "el veto debería haberse levantado");
+}
+
+#[test]
+fn retirar_una_ruta_no_la_saca_del_indice_por_su_cuenta() {
+    // `dismiss` solo anota la intención; sacarla del índice es cosa de
+    // `forget`. Confundir las dos haría que anotar una preferencia borrara.
+    let (library, ids) = stocked();
+    let ruta = PathBuf::from(r"C:\Capturas\una.png");
+
+    library.dismiss(&ruta).unwrap();
+
+    assert_eq!(library.count().unwrap(), 3);
+    assert!(library.get(ids[0]).is_ok());
+}
