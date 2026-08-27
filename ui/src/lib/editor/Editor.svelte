@@ -88,6 +88,13 @@
   let shapeLayer: Konva.Layer | null = null
   let uiLayer: Konva.Layer | null = null
   let transformer: Konva.Transformer | null = null
+  /**
+   * Los nodos pintados, por identificador de anotación.
+   *
+   * Lo llena [`render`] y lo consulta [`syncSelection`]. No es estado reactivo a
+   * propósito: cambia como consecuencia de pintar, no al revés.
+   */
+  const painted = new Map<string, Konva.Node>()
   let picture: HTMLImageElement | null = null
 
   let drawingFrom: model.Point | null = null
@@ -390,14 +397,39 @@
 
   // --- Pintado ---
 
+  // Reconstruir la escena y marcar la selección son dos cosas distintas, y
+  // separarlas no es una limpieza: es lo que hace que se puedan mover las
+  // figuras.
+  //
+  // Con un solo efecto, pulsar una figura marcaba la selección, eso volvía a
+  // disparar el efecto, y `render()` empieza destruyendo todo lo pintado. O sea
+  // que el nodo que el usuario tenía bajo el ratón desaparecía en mitad del
+  // `mousedown`, y Konva se quedaba sin nada que arrastrar. La figura no se
+  // movía. Reproducido: arrastrarla la dejaba exactamente donde estaba.
+  //
+  // Ahora la escena solo se rehace cuando cambia lo que hay que dibujar.
   $effect(() => {
-    // Estas lecturas son las que hacen que el efecto vuelva a correr.
     void doc
-    void selectedId
-    void tool
     void picking
     void regionDraft
     render()
+  })
+
+  // Y la selección se marca sobre los nodos que ya están, sin tocarlos.
+  //
+  // Lee `doc` a propósito, para volver a marcarla después de cada
+  // reconstrucción: los efectos corren en el orden en que se declaran, así que
+  // este va detrás del de arriba y encuentra los nodos ya creados.
+  //
+  // Lo que **no** puede hacer el de arriba es llamar aquí. Se probó, y volvía a
+  // fallar: `syncSelection` lee `selected`, que se deriva de `selectedId`, con
+  // lo que la selección volvía a ser una dependencia de la reconstrucción y
+  // pulsar una figura seguía destruyéndola bajo el ratón.
+  $effect(() => {
+    void doc
+    void selectedId
+    void tool
+    syncSelection()
   })
 
   function render() {
@@ -430,17 +462,16 @@
       fit()
     }
 
-    // Se guarda el nodo de la anotación seleccionada según se crea.
+    // Los nodos se guardan por identificador según se crean.
     //
-    // Antes se buscaba después con `shapeLayer.findOne('#' + CSS.escape(id))`, y
-    // eso **no encontraba nunca nada**: los identificadores son numéricos —«1»,
-    // «2», «3»— y `CSS.escape('3')` devuelve `\33 `, que es un escape de CSS.
-    // El buscador de Konva no entiende escapes: compara la cadena tal cual. Con
-    // lo que el transformador no se enganchaba a nada y seleccionar, mover y
-    // redimensionar no funcionaban para ninguna anotación.
+    // Antes se buscaban después con `shapeLayer.findOne('#' + CSS.escape(id))`,
+    // y eso **no encontraba nunca nada**: los identificadores son numéricos
+    // —«1», «2», «3»— y `CSS.escape('3')` devuelve `\33 `, que es un escape de
+    // CSS. El buscador de Konva no entiende escapes: compara la cadena tal cual.
     //
-    // Guardando la referencia no hay selector que pueda equivocarse.
-    let selectedNode: Konva.Node | null = null
+    // Guardando la referencia no hay selector que pueda equivocarse, y además
+    // [`syncSelection`] puede marcar la selección sin volver a buscar nada.
+    painted.clear()
 
     for (const annotation of doc.annotations) {
       const node = toNode(
@@ -448,8 +479,20 @@
         picture ?? undefined,
         model.stepNumber(doc, annotation.id) ?? undefined,
       )
-      node.draggable(tool === 'select')
-      if (annotation.id === selectedId) selectedNode = node
+      painted.set(annotation.id, node)
+
+      // El puntero avisa de que eso se puede coger.
+      //
+      // Sin esto no hay forma de saber que una figura ya dibujada se puede
+      // mover: se ve igual en modo selección que dibujando. Se consulta
+      // `draggable()` en el momento y no la herramienta, porque quien la
+      // mantiene al día es [`syncSelection`].
+      node.on('mouseenter', () => {
+        if (node.draggable() && stage !== null) stage.container().style.cursor = 'move'
+      })
+      node.on('mouseleave', () => {
+        if (stage !== null) stage.container().style.cursor = ''
+      })
 
       node.on('dragend transformend', () => absorb(annotation, node))
 
@@ -465,13 +508,30 @@
 
     drawRegionOverlay()
 
-    if (selectedNode !== null && selected !== null && isResizable(selected)) {
-      transformer.nodes([selectedNode])
+    shapeLayer.batchDraw()
+  }
+
+  /**
+   * Marca qué está seleccionado y qué se puede arrastrar.
+   *
+   * No toca los nodos: solo les cambia dos banderas y le dice al transformador a
+   * cuál agarrarse. Por eso se puede llamar en mitad de un `mousedown` sin que
+   * se pierda el arrastre que está empezando.
+   */
+  function syncSelection() {
+    if (transformer === null) return
+
+    for (const node of painted.values()) {
+      node.draggable(tool === 'select')
+    }
+
+    const node = selectedId === null ? undefined : painted.get(selectedId)
+    if (node !== undefined && selected !== null && isResizable(selected)) {
+      transformer.nodes([node])
     } else {
       transformer.nodes([])
     }
 
-    shapeLayer.batchDraw()
     uiLayer?.batchDraw()
   }
 

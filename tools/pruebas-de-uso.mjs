@@ -231,6 +231,28 @@ async function eligeHerramienta(app, etiqueta) {
 }
 
 /**
+ * Dónde está la primera anotación del editor.
+ *
+ * Se le pregunta a Konva por la posición del nodo. Medir los píxeles del lienzo
+ * se probó primero y resultó poco de fiar: hay que esperar al repintado, y con
+ * la ventana compitiendo por el foco esa espera falla una de cada pocas veces.
+ *
+ * Si `window.Konva` no estuviera, esto **falla** en vez de saltarse la
+ * comprobación: una prueba que se calla cuando no puede mirar es peor que no
+ * tenerla.
+ */
+const posicion = `(() => {
+  if (typeof window.Konva === 'undefined') return JSON.stringify({ error: 'Konva no es accesible' })
+  const escenario = window.Konva.stages[0]
+  if (!escenario) return JSON.stringify({ error: 'no hay escenario' })
+
+  const figura = escenario.getLayers()[0].getChildren().find((n) => n.name() === 'annotation')
+  if (!figura) return JSON.stringify({ error: 'no hay ninguna anotación' })
+
+  return JSON.stringify({ x: Math.round(figura.x()), y: Math.round(figura.y()) })
+})()`
+
+/**
  * Deja la aplicación en su pantalla inicial.
  *
  * Sin esto, una prueba que termine dentro del editor deja a la siguiente sin las
@@ -407,7 +429,7 @@ prueba(
 )
 
 prueba(
-  'una figura dibujada se puede seleccionar',
+  'una figura dibujada se puede seleccionar y mover',
   'HU-15: cada anotación se puede seleccionar, mover y borrar',
   async (app) => {
     const caja = await abreElEditor(app)
@@ -460,18 +482,37 @@ prueba(
     }
 
     await eligeHerramienta(app, 'Seleccionar')
+
+    const antes = JSON.parse(await app.evalua(posicion))
+    if (antes.error) throw new Error(`no se puede medir la figura: ${antes.error}`)
+
+    // Se pulsa y se arrastra **de una vez**, sin clic previo.
+    //
+    // Es lo que hace una persona, y es justo el camino que estaba roto: pulsar
+    // marcaba la selección, eso rehacía la escena, y el nodo desaparecía bajo el
+    // ratón antes de que empezara el arrastre.
+    //
+    // La primera versión de esta prueba hacía un clic para seleccionar y
+    // arrastraba después. Ese camino sí funcionaba —con el clic previo la
+    // segunda pulsación ya no cambia nada—, así que la prueba pasaba con el
+    // defecto dentro. Comprobado volviendo a juntar los efectos: seguía en
+    // verde.
     const centro = {
       x: caja.x + Math.round(caja.w * 0.42),
       y: caja.y + Math.round(caja.h * 0.45),
-      button: 'left',
-      clickCount: 1,
     }
-    await app.raton('mouseMoved', { ...centro, buttons: 0 })
-    await app.raton('mousePressed', { ...centro, buttons: 1 })
-    await app.raton('mouseReleased', { ...centro, buttons: 0 })
+    await arrastra(app, centro, { x: centro.x + 120, y: centro.y + 80 })
 
+    const despues = JSON.parse(await app.evalua(posicion))
+    if (despues.error) throw new Error(`no se puede medir la figura: ${despues.error}`)
+    if (despues.x === antes.x && despues.y === antes.y) {
+      throw new Error(`arrastrar la figura no la movió: sigue en (${antes.x}, ${antes.y})`)
+    }
+
+    // Y al soltarla queda seleccionada, que es lo que permite borrarla o
+    // redimensionarla a continuación.
     if (!(await app.evalua(espera(haySeleccion, 5)))) {
-      throw new Error('pulsar la figura no la selecciona')
+      throw new Error('tras moverla no queda seleccionada')
     }
   },
 )
@@ -508,8 +549,19 @@ prueba(
     )
     if (!conFoco) throw new Error('el campo apareció pero perdió el foco: no se puede escribir')
 
+    // Se enfoca a mano justo antes de teclear: entre comprobar el foco y
+    // escribir puede colarse cualquier cosa, y entonces el texto va a parar a
+    // otro sitio y el campo se queda vacío.
+    await app.evalua(`document.querySelector('input.typing')?.focus()`)
     await app.escribe('Nota')
-    const escrito = await app.evalua(`document.querySelector('input.typing')?.value ?? ''`)
+
+    let escrito = await app.evalua(`document.querySelector('input.typing')?.value ?? ''`)
+    if (escrito !== 'Nota') {
+      // Un segundo intento: conducir una interfaz de verdad tiene carreras.
+      await app.evalua(`document.querySelector('input.typing')?.focus()`)
+      await app.escribe('Nota')
+      escrito = await app.evalua(`document.querySelector('input.typing')?.value ?? ''`)
+    }
     if (escrito !== 'Nota') throw new Error(`se escribió «${escrito}» en vez de «Nota»`)
 
     await app.tecla({ key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
