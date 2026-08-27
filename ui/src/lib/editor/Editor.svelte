@@ -357,12 +357,16 @@
       if (!model.isSubstantial(annotation)) return
 
       commit(model.add(doc, annotation))
-      // La herramienta **no** salta a «seleccionar».
+      // Ni la herramienta salta a «seleccionar», ni la figura queda
+      // seleccionada.
       //
       // Saltaba, y era lo que más molestaba: dibujar tres rectángulos seguidos
-      // obligaba a volver a elegir la herramienta cada vez. Quien quiera mover
-      // lo que acaba de dibujar tiene el botón de selección a un clic.
-      selectedId = annotation.id
+      // obligaba a volver a elegir la herramienta cada vez. Y dejarla
+      // seleccionada sin cambiar de herramienta sería peor todavía: saldrían los
+      // tiradores de mover y redimensionar en un modo donde no se pueden usar.
+      //
+      // Quien quiera mover lo que acaba de dibujar tiene el botón de selección a
+      // un clic.
     })
   }
 
@@ -382,7 +386,6 @@
     if (!model.isSubstantial(note)) return
 
     commit(model.add(doc, note))
-    selectedId = note.id
   }
 
   // --- Pintado ---

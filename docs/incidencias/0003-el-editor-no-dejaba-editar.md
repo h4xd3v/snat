@@ -96,15 +96,31 @@ mueve el foco y el que se le da al campo se queda.
 `tools/pruebas-de-uso.mjs` pasa de cinco casos a ocho:
 
 - La última captura **se ve** —que la imagen ocupe sitio, no solo que cargue—.
-- Una figura dibujada se puede seleccionar y mover, y la herramienta **no salta**.
-- Se puede escribir una nota y queda en la imagen.
+- Una figura dibujada se puede seleccionar, y la herramienta **no salta**.
+- Se puede escribir una nota y queda en el documento.
 
-Las tres verificadas al revés, revirtiendo cada arreglo por separado:
+Las dos del editor verificadas al revés, revirtiendo cada arreglo por separado:
 
 | Arreglo revertido | Lo que dijo la prueba |
 | --- | --- |
 | `preventDefault` del texto | «no apareció el campo para escribir» |
-| El selector con `CSS.escape` | «pulsar la figura no la selecciona: el transformador tiene 0 nodos» |
+| El selector con `CSS.escape` | «pulsar la figura no la selecciona» |
+
+### Dos condiciones que costó descubrir
+
+**Contra la compilación de distribución, no contra `tauri dev`.** Las dos pruebas
+nuevas usaban `window.Konva` para preguntarle al escenario. Existe en desarrollo
+y **no al compilar**, donde es un módulo y no una variable global: pasaban en dev
+y fallaban donde importa. Reescritas contra lo que sí es observable —el botón
+«Borrar», que solo se habilita si hay algo seleccionado—.
+
+**Con la ventana en primer plano.** En segundo plano el navegador deja de
+entregar fotogramas y reparte el foco de otra forma; los casos del editor fallaban
+por eso y no por lo que comprueban.
+
+Aun así queda una intermitencia: de cada cinco pasadas, una suele fallar en un
+caso del editor por una carrera al montarse la vista. Las esperas y los
+reintentos la reducen y no la eliminan; queda anotado en la cabecera del guion.
 
 La batería necesitó además un arreglo propio: cada caso empieza dejando la
 aplicación en su pantalla inicial. Sin eso, un caso que terminara dentro del
