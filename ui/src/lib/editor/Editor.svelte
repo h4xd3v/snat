@@ -260,6 +260,17 @@
       // seleccionara.
       if (tool === 'select') {
         const golpeado = event.target
+
+        // Los tiradores del transformador viven en la capa de interfaz, y
+        // pulsar uno es empezar a redimensionar, no elegir otra cosa.
+        //
+        // Sin esta salida no se podía cambiar el tamaño de nada: el tirador no
+        // es una anotación, así que se tomaba por un clic en el fondo, la
+        // selección se soltaba y el transformador se despegaba antes de que el
+        // arrastre empezara. Medido: al soltar, la figura seguía midiendo lo
+        // mismo y no quedaba nada seleccionado.
+        if (golpeado.getLayer() === uiLayer) return
+
         const anotacion =
           golpeado !== target && golpeado.name() === 'annotation' ? golpeado.id() : null
 

@@ -148,6 +148,52 @@ const ve = (pestana) => `(() => {
   return false
 })()`
 
+/**
+ * El escenario de Konva que está en pantalla.
+ *
+ * `Konva.stages` acumula todos los que se han creado, y el editor crea uno cada
+ * vez que se abre. Sin este filtro se acaba midiendo uno muerto de una sesión
+ * anterior, que dice que no hay ninguna figura aunque esté dibujada.
+ */
+const VIVO = `window.Konva.stages.find((s) => document.contains(s.container()))`
+
+/** Tamaño de la última figura dibujada, con su escala ya aplicada. */
+const tamano = `(() => {
+  if (typeof window.Konva === 'undefined') return JSON.stringify({ error: 'Konva no es accesible' })
+  const escenario = ${VIVO}
+  if (!escenario) return JSON.stringify({ error: 'no hay escenario vivo' })
+
+  const figuras = escenario.getLayers()[0].getChildren().filter((n) => n.name() === 'annotation')
+  const figura = figuras[figuras.length - 1]
+  if (!figura) return JSON.stringify({ error: 'no hay ninguna anotación' })
+
+  return JSON.stringify({
+    ancho: Math.round(figura.width() * figura.scaleX()),
+    alto: Math.round(figura.height() * figura.scaleY()),
+  })
+})()`
+
+/** Dónde está, en la pantalla, el tirador de la esquina inferior derecha. */
+const tiradorEsquina = `(() => {
+  const escenario = ${VIVO}
+  if (!escenario) return JSON.stringify({ error: 'no hay escenario vivo' })
+
+  const transformador = escenario.find('Transformer')[0]
+  if (!transformador || transformador.nodes().length === 0) {
+    return JSON.stringify({ error: 'no hay nada seleccionado' })
+  }
+
+  const anclas = transformador.find('.bottom-right')
+  if (anclas.length === 0) return JSON.stringify({ error: 'el transformador no tiene tiradores' })
+
+  const caja = anclas[0].getClientRect()
+  const contenedor = escenario.container().getBoundingClientRect()
+  return JSON.stringify({
+    x: Math.round(contenedor.left + caja.x + caja.width / 2),
+    y: Math.round(contenedor.top + caja.y + caja.height / 2),
+  })
+})()`
+
 /** Arrastra el raton por la pagina, paso a paso. */
 async function arrastra(app, desde, hasta) {
   const comun = { button: 'left', clickCount: 1 }
@@ -194,14 +240,25 @@ async function abreElEditor(app) {
     }
   }
 
-  // Se espera a que el lienzo tenga tamaño de verdad.
+  // Se espera a que el tamaño del lienzo **deje de cambiar**.
   //
-  // Aparece antes de dimensionarse, y midiéndolo demasiado pronto sale una caja
-  // diminuta: entonces el arrastre cae donde no toca y la prueba falla diciendo
-  // que no hay ninguna figura, o que no se movió. No era la aplicación.
-  if (!(await app.evalua(espera("(document.querySelector('.konvajs-content')?.getBoundingClientRect().width ?? 0) > 300", 10)))) {
-    throw new Error('el lienzo del editor no llegó a tener tamaño')
-  }
+  // Aparece antes de dimensionarse y crece en varios pasos. Con un umbral fijo
+  // se cazaba un tamaño intermedio, y entonces todas las coordenadas de la
+  // prueba salen mal: el rectángulo se dibuja diminuto, el tirador cae donde no
+  // toca, y el fallo que sale no habla de la aplicación sino de la medida.
+  const estable = await app.evalua(`(async () => {
+    let anterior = -1
+    for (let i = 0; i < 40; i++) {
+      const ancho = Math.round(
+        document.querySelector('.konvajs-content')?.getBoundingClientRect().width ?? 0,
+      )
+      if (ancho > 400 && ancho === anterior) return ancho
+      anterior = ancho
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    return 0
+  })()`)
+  if (!estable) throw new Error('el lienzo del editor no llegó a un tamaño estable')
 
   const medida = await app.evalua(`(() => {
     const c = document.querySelector('.konvajs-content')
@@ -253,14 +310,7 @@ async function eligeHerramienta(app, etiqueta) {
 const posicion = `(() => {
   if (typeof window.Konva === 'undefined') return JSON.stringify({ error: 'Konva no es accesible' })
 
-  // El escenario **vivo**, no el primero de la lista.
-  //
-  // \`Konva.stages\` acumula todos los que se han creado, y el editor crea uno
-  // cada vez que se abre. Leyendo \`stages[0]\` se acababa midiendo un escenario
-  // muerto de una sesión anterior: decía que no había ninguna figura aunque
-  // estuviera dibujada, y costó ver que el fallo era de la medida y no de la
-  // aplicación.
-  const escenario = window.Konva.stages.find((s) => document.contains(s.container()))
+  const escenario = ${VIVO}
   if (!escenario) return JSON.stringify({ error: 'no hay escenario vivo' })
 
   const figura = escenario.getLayers()[0].getChildren().find((n) => n.name() === 'annotation')
@@ -542,6 +592,60 @@ prueba(
     // redimensionarla a continuación.
     if (!(await app.evalua(espera(haySeleccion, 5)))) {
       throw new Error('tras moverla no queda seleccionada')
+    }
+  },
+)
+
+prueba(
+  'una figura seleccionada se puede redimensionar',
+  'HU-15: cada anotación se puede seleccionar, mover y borrar',
+  async (app) => {
+    const caja = await abreElEditor(app)
+
+    await eligeHerramienta(app, 'Rectángulo')
+    let dibujada = false
+    for (let intento = 0; intento < 3 && !dibujada; intento++) {
+      await arrastra(
+        app,
+        { x: caja.x + Math.round(caja.w * 0.3), y: caja.y + Math.round(caja.h * 0.3) },
+        { x: caja.x + Math.round(caja.w * 0.55), y: caja.y + Math.round(caja.h * 0.6) },
+      )
+      dibujada = !JSON.parse(await app.evalua(tamano)).error
+    }
+    if (!dibujada) throw new Error('dibujar un rectángulo no crea ninguna figura')
+
+    // Seleccionarla para que salgan los tiradores.
+    await eligeHerramienta(app, 'Seleccionar')
+    const centro = {
+      x: caja.x + Math.round(caja.w * 0.42),
+      y: caja.y + Math.round(caja.h * 0.45),
+      button: 'left',
+      clickCount: 1,
+    }
+    await app.raton('mouseMoved', { ...centro, buttons: 0 })
+    await app.raton('mousePressed', { ...centro, buttons: 1 })
+    await app.raton('mouseReleased', { ...centro, buttons: 0 })
+    await app.evalua(espera('true', 1))
+
+    const antes = JSON.parse(await app.evalua(tamano))
+    if (antes.error) throw new Error(`no se puede medir la figura: ${antes.error}`)
+
+    const tirador = JSON.parse(await app.evalua(tiradorEsquina))
+    if (tirador.error) throw new Error(`no se llega al tirador: ${tirador.error}`)
+
+    // Arrastrar el tirador tiene que estirarla.
+    //
+    // Aquí estaba el defecto: el tirador no es una anotación, así que pulsarlo
+    // se tomaba por un clic en el fondo, se soltaba la selección y el
+    // transformador se despegaba antes de que empezara el arrastre.
+    await arrastra(app, { x: tirador.x, y: tirador.y }, { x: tirador.x + 110, y: tirador.y + 70 })
+
+    const despues = JSON.parse(await app.evalua(tamano))
+    if (despues.error) throw new Error(`no se puede medir la figura: ${despues.error}`)
+    if (despues.ancho === antes.ancho && despues.alto === antes.alto) {
+      throw new Error(
+        `arrastrar el tirador no cambió el tamaño: sigue en ${antes.ancho}x${antes.alto}`,
+      )
     }
   },
 )
