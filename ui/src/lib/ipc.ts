@@ -250,6 +250,16 @@ export function buildSlideshow(ids: number[], seconds: number): Promise<string> 
 }
 
 /**
+ * Prepara una captura de la biblioteca para abrirla en el editor (HU-15).
+ *
+ * Devuelve lo mismo que una captura recién hecha, así que el editor no
+ * distingue entre anotar algo de ahora y algo de hace una semana.
+ */
+export function editCapture(id: number): Promise<CaptureOutcome> {
+  return call<CaptureOutcome>('edit_capture', { id })
+}
+
+/**
  * A qué servidor iría una captura si se subiera (HU-28).
  *
  * `null` si no hay servicio configurado, que es como viene de fábrica. Sirve

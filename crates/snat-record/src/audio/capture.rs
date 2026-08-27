@@ -523,12 +523,62 @@ mod tests {
 
     #[test]
     fn un_formato_sin_canales_no_se_acepta() {
-        // `frame_bytes()` vale `canales * 2` y el contador de instantes divide
-        // entre él: un cero ahí es una división entera por cero, o sea un pánico
-        // en la hebra del audio y Snat cerrándose a mitad de una grabación.
-        let cero = Format { channels: 0, sample_rate: 48_000, source: SampleSource::Float32 };
+        // Esta prueba estaba mal escrita: comprobaba que `frame_bytes()` valía
+        // cero, o sea **afirmaba que el fallo existe** en vez de comprobar que
+        // está prevenido. Habría seguido en verde con el defecto dentro.
+        //
+        // Lo que hay que comprobar es que un formato así no llega a usarse
+        // nunca, porque el contador de instantes divide entre `frame_bytes()` y
+        // un cero ahí es un pánico en la hebra del audio.
+        let imposible = WAVEFORMATEX {
+            wFormatTag: 3,
+            nChannels: 0,
+            nSamplesPerSec: 48_000,
+            wBitsPerSample: 32,
+            ..Default::default()
+        };
 
-        assert_eq!(cero.frame_bytes(), 0, "así es como se llegaba a la división por cero");
+        // SAFETY: es una estructura propia, viva durante toda la llamada.
+        let leido = unsafe { read_format(&raw const imposible) };
+
+        assert!(leido.is_none(), "un dispositivo sin canales no puede aceptarse");
+    }
+
+    #[test]
+    fn un_formato_sin_frecuencia_tampoco() {
+        // Dividiría por cero al calcular cuántos instantes tocan por segundo.
+        let imposible = WAVEFORMATEX {
+            wFormatTag: 3,
+            nChannels: 2,
+            nSamplesPerSec: 0,
+            wBitsPerSample: 32,
+            ..Default::default()
+        };
+
+        // SAFETY: igual que arriba.
+        let leido = unsafe { read_format(&raw const imposible) };
+
+        assert!(leido.is_none());
+    }
+
+    #[test]
+    fn un_formato_normal_si_se_acepta() {
+        // El contrapeso: sin esto, devolver siempre `None` pasaría las dos
+        // pruebas de arriba y dejaría el audio sin funcionar.
+        let corriente = WAVEFORMATEX {
+            wFormatTag: 3,
+            nChannels: 2,
+            nSamplesPerSec: 48_000,
+            wBitsPerSample: 32,
+            ..Default::default()
+        };
+
+        // SAFETY: igual que arriba.
+        let leido = unsafe { read_format(&raw const corriente) }.expect("es un formato válido");
+
+        assert_eq!(leido.channels, 2);
+        assert_eq!(leido.sample_rate, 48_000);
+        assert!(leido.frame_bytes() > 0, "hace falta para no dividir por cero");
     }
 
     #[test]

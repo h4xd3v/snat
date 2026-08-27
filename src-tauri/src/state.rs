@@ -35,6 +35,16 @@ pub struct AppState {
     /// Es atómica y no un `Mutex` porque la escribe el hilo de la interfaz (al
     /// pulsar Esc) mientras la lee el bucle de la cuenta atrás.
     countdown_cancelled: AtomicBool,
+    /// Si la ventana principal estaba a la vista cuando se abrió el overlay.
+    ///
+    /// El overlay la esconde para no salir en la captura, y hace falta acordarse
+    /// para devolverla al cerrarlo. Sin esto, tras recortar una región la
+    /// ventana no volvía: Snat seguía vivo en la bandeja pero desaparecía de la
+    /// vista, y desde fuera eso es indistinguible de que el programa se cierre.
+    ///
+    /// Atómica por el mismo motivo que la cancelación: la escribe el hilo que
+    /// abre el overlay y la lee el que lo cierra.
+    main_was_visible: AtomicBool,
     /// Sesión de captura panorámica en curso (HU-05), si la hay.
     ///
     /// Como la grabación, solo puede haber una: dos series de fotogramas a la
@@ -80,6 +90,7 @@ impl AppState {
             config: Mutex::new(config),
             pending: Mutex::new(None),
             countdown_cancelled: AtomicBool::new(false),
+            main_was_visible: AtomicBool::new(false),
             panorama: Mutex::new(None),
             recording: Mutex::new(None),
             narration: Mutex::new(None),
@@ -106,6 +117,19 @@ impl AppState {
     pub fn with_panorama<T>(&self, operation: impl FnOnce(&mut Panorama) -> T) -> Option<T> {
         let mut slot = self.panorama.lock().unwrap_or_else(PoisonError::into_inner);
         slot.as_mut().map(operation)
+    }
+
+    /// Anota si la ventana principal estaba a la vista al abrir el overlay.
+    pub fn remember_main_visible(&self, visible: bool) {
+        self.main_was_visible.store(visible, Ordering::Release);
+    }
+
+    /// Devuelve —y olvida— si había que volver a mostrar la ventana principal.
+    ///
+    /// Se olvida al leerla para que un segundo cierre del overlay no la saque
+    /// otra vez cuando el usuario ya la había escondido a mano.
+    pub fn take_main_visible(&self) -> bool {
+        self.main_was_visible.swap(false, Ordering::AcqRel)
     }
 
     /// Guarda la grabación recién arrancada.

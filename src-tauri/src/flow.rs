@@ -288,7 +288,10 @@ fn hide_main_window(app: &AppHandle) -> bool {
 }
 
 /// Vuelve a mostrar la ventana principal si procede.
-fn restore_main_window(app: &AppHandle, should_show: bool) {
+///
+/// La usan los dos caminos que la esconden: la captura directa (aquí) y el
+/// overlay (ver [`crate::overlay::close`]).
+pub(crate) fn restore_main_window(app: &AppHandle, should_show: bool) {
     if !should_show {
         return;
     }

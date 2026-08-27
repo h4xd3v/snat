@@ -262,6 +262,56 @@ pub async fn export_edited(
     Ok(outcome)
 }
 
+/// Prepara una captura de la biblioteca para abrirla en el editor (HU-15).
+///
+/// # Por qué hace falta un comando y no basta con la ruta
+///
+/// El editor carga la imagen con el protocolo `asset:`, que solo alcanza
+/// `%TEMP%\snat`. Las capturas viven donde el usuario haya elegido guardarlas
+/// —Imágenes, el escritorio, una carpeta de red—, y ampliar el ámbito a eso
+/// sería dar al WebView permiso de lectura sobre donde a él le parezca.
+///
+/// Así que se copia a la carpeta de vistas previas, igual que hace una captura
+/// recién hecha, y se devuelve lo mismo que devolvería ella. De ese modo el
+/// editor no distingue entre anotar algo que acaba de capturarse y anotar algo
+/// de hace una semana: es el mismo camino.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Library`] si la captura ya no está en el índice, y los
+/// errores de captura si el archivo se borró o no se puede decodificar.
+#[tauri::command]
+pub async fn edit_capture(id: i64, app: AppHandle) -> Result<CaptureOutcome> {
+    let capture = with_library(&app, |library| library.get(id))?;
+
+    // Decodificar un PNG grande y volver a escribirlo cuesta; en el hilo de la
+    // interfaz se notaría como un tirón al abrir el editor.
+    tauri::async_runtime::spawn_blocking(move || {
+        let shot = snat_capture::Screenshot::from_file(
+            &capture.path,
+            snat_capture::CaptureSource::Edited,
+        )?;
+        let preview_path = crate::preview::write(&shot)?;
+
+        Ok(CaptureOutcome {
+            preview_path,
+            width: shot.width(),
+            height: shot.height(),
+            bounds: shot.bounds(),
+            source: capture.source,
+            captured_at: shot.captured_at().to_rfc3339(),
+            // No se ha guardado nada nuevo todavía: eso pasa cuando el usuario
+            // exporte desde el editor.
+            saved_path: None,
+            saved_bytes: None,
+            copied_to_clipboard: false,
+            warning: None,
+        })
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
 // --- Biblioteca (HU-25, HU-26) ---
 
 /// Ejecuta una operación sobre la biblioteca o explica que no está disponible.

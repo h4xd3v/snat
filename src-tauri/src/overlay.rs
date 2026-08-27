@@ -63,7 +63,11 @@ pub async fn open(app: &AppHandle, mode: Mode) -> Result<()> {
         return Ok(());
     }
 
+    // Se anota antes de nada: el overlay es quien la esconde, así que es quien
+    // tiene que devolverla. Ver [`close`].
     let was_visible = hide_main_window(app);
+    app.state::<AppState>().remember_main_visible(was_visible);
+
     // El compositor necesita un fotograma para retirar la ventana; sin esta
     // pausa Snat aparecería en el fondo congelado.
     if was_visible {
@@ -159,6 +163,13 @@ pub fn close(app: &AppHandle) {
     {
         tracing::warn!(?err, "no se pudo cerrar el overlay");
     }
+
+    // Y se devuelve la ventana principal si estaba a la vista.
+    //
+    // Sin esto, recortar una región la dejaba escondida para siempre: Snat
+    // seguía corriendo en la bandeja, pero desde fuera parecía que el programa
+    // se había cerrado solo. Era el defecto que más asustaba de los cinco.
+    crate::flow::restore_main_window(app, app.state::<AppState>().take_main_visible());
 }
 
 /// Oculta la ventana principal si estaba visible. Devuelve si lo estaba.

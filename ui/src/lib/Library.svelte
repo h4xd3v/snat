@@ -13,6 +13,7 @@
     applyTemplate,
     buildSlideshow,
     cancelNarration,
+    editCapture,
     compositionTemplates,
     combineCaptures,
     exportPdf,
@@ -33,15 +34,24 @@
     toAppError,
     type AppError,
     type Capture,
+    type CaptureOutcome,
     type CompositionTemplate,
     type TagCount,
   } from './types'
 
   interface Props {
     onerror: (error: AppError) => void
+    /**
+     * Abrir una captura ya guardada en el editor.
+     *
+     * La galería no monta el editor: solo dice que se quiere anotar esta. Quien
+     * decide qué se ve en pantalla es `App`, que es donde ya vive esa decisión
+     * para las capturas recién hechas.
+     */
+    onedit: (outcome: CaptureOutcome) => void
   }
 
-  let { onerror }: Props = $props()
+  let { onerror, onedit }: Props = $props()
 
   let captures = $state<Capture[]>([])
   let tags = $state<TagCount[]>([])
@@ -85,6 +95,8 @@
   let narrationSrc = $state<string | null>(null)
   let narrating = $state(false)
   let narrationBusy = $state(false)
+  /** Captura que se está abriendo en el editor. */
+  let editingId = $state<number | null>(null)
   let narrated = $state(false)
   let player = $state<HTMLVideoElement | null>(null)
   /**
@@ -636,6 +648,23 @@
             {recognizing === owner.id ? 'Leyendo…' : owner.text ? 'Releer texto' : 'Extraer texto'}
           </button>
         {/if}
+        <button
+          type="button"
+          disabled={editingId === owner.id}
+          title="Abre la captura en el editor para anotarla"
+          onclick={async () => {
+            editingId = owner.id
+            try {
+              onedit(await editCapture(owner.id))
+            } catch (failure) {
+              onerror(toAppError(failure))
+            } finally {
+              editingId = null
+            }
+          }}
+        >
+          {editingId === owner.id ? 'Abriendo…' : 'Anotar'}
+        </button>
         <button type="button" onclick={() => act(() => openPath(owner.path))}>Abrir</button>
         <button type="button" onclick={() => act(() => revealInExplorer(owner.path))}>
           Ver en la carpeta

@@ -284,7 +284,15 @@
     </section>
   {:else if view === 'library'}
     <section class="panel">
-      <Library onerror={(failure) => (error = failure)} />
+      <Library
+        onerror={(failure) => (error = failure)}
+        onedit={(result) => {
+          // Anotar una captura vieja pasa por el mismo sitio que anotar una
+          // recién hecha: se pone como la actual y se abre el editor.
+          outcome = result
+          editing = true
+        }}
+      />
     </section>
   {:else if view === 'presets'}
     <section class="panel">

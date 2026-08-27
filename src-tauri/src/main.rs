@@ -51,6 +51,22 @@ fn main() {
             app.manage(AppState::load());
             app.manage(hotkeys::Registry::default());
 
+            // El WebView solo puede leer lo que este ámbito permita, y la
+            // carpeta se declara **aquí** y no en `tauri.conf.json` a propósito.
+            //
+            // Estaba puesta allí como `$APPDATA/snat/miniaturas/**`, y en Tauri
+            // v2 `$APPDATA` ya es la carpeta **de la aplicación**
+            // (`%APPDATA%\app.snat.desktop`), no `%APPDATA%`. Las miniaturas se
+            // escriben en `%APPDATA%\snat\miniaturas`, así que el ámbito
+            // apuntaba a una carpeta que no existe y la galería salía sin
+            // imágenes.
+            //
+            // Pidiéndola desde `snat_core::paths`, que es quien decide dónde se
+            // escriben, las dos no pueden volver a separarse.
+            if let Err(err) = allow_thumbnails(handle) {
+                tracing::warn!(?err, "la galería no podrá mostrar miniaturas");
+            }
+
             library::install(handle);
             tray::install(handle)?;
 
@@ -95,6 +111,7 @@ fn main() {
             commands::send_to,
             commands::combine_captures,
             commands::build_slideshow,
+            commands::edit_capture,
             commands::cameras,
             commands::upload_target,
             commands::upload_capture,
@@ -150,6 +167,33 @@ fn main() {
             tracing::error!(?err, "Snat no pudo arrancar");
             std::process::exit(1);
         });
+}
+
+/// Permite al WebView leer la carpeta de miniaturas.
+///
+/// # Por qué no basta con `tauri.conf.json`
+///
+/// El ámbito del protocolo `asset:` admite variables como `$APPDATA`, pero en
+/// Tauri v2 esa apunta a la carpeta **de la aplicación**, no a `%APPDATA%`. Las
+/// miniaturas las escribe `snat_core::paths::thumbnails_dir`, que usa otra
+/// convención, y las dos rutas se separaron sin que nada avisara: la galería
+/// dejó de enseñar imágenes y no había error por ninguna parte, porque el
+/// WebView se limita a no cargarlas.
+///
+/// Declarándola en código, la ruta sale de un único sitio.
+///
+/// # Errors
+///
+/// Devuelve el error del núcleo si no se puede resolver el perfil del usuario.
+fn allow_thumbnails(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::Manager;
+
+    let dir = snat_core::paths::thumbnails_dir()?;
+    snat_core::paths::ensure_dir(&dir)?;
+
+    app.asset_protocol_scope().allow_directory(&dir, true)?;
+    tracing::debug!(ruta = %dir.display(), "miniaturas visibles para la interfaz");
+    Ok(())
 }
 
 /// Configura las trazas y el rastro de los cierres inesperados.

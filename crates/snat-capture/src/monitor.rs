@@ -42,6 +42,32 @@ impl MonitorInfo {
     }
 }
 
+/// Nombre que se le enseña a una persona para un monitor.
+///
+/// # Por qué no vale el del sistema tal cual
+///
+/// Windows no siempre sabe cómo se llama una pantalla, y entonces `xcap`
+/// devuelve algo como `Unknown Monitor 65537`. Eso acababa en el botón rojo de
+/// capturar —«Capturar Unknown Monitor 65537»—, que no le dice nada a nadie y
+/// además asusta: parece que Snat no ha reconocido la pantalla.
+///
+/// Cuando el sistema da un nombre útil se respeta, que para eso es el suyo.
+/// Cuando no, se construye uno por su sitio en la lista, que es como la gente
+/// llama a sus pantallas.
+#[must_use]
+fn readable_name(raw: &str, index: usize, is_primary: bool) -> String {
+    let limpio = raw.trim();
+
+    // `Unknown` es la palabra con la que `xcap` rellena cuando no sabe; lleva
+    // pegado el identificador, así que no basta con comparar la cadena entera.
+    let inutil = limpio.is_empty() || limpio.to_lowercase().starts_with("unknown");
+    if !inutil {
+        return limpio.to_owned();
+    }
+
+    if is_primary { "Pantalla principal".to_owned() } else { format!("Pantalla {}", index + 1) }
+}
+
 /// Enumera los monitores junto con el manejador de `xcap` que permite capturarlos.
 ///
 /// Es la primitiva interna: el resto del crate la usa para no tener que volver a
@@ -55,9 +81,14 @@ pub(crate) fn enumerate() -> Result<Vec<(Monitor, MonitorInfo)>> {
     let monitors = Monitor::all()?;
 
     let mut pairs = Vec::with_capacity(monitors.len());
-    for monitor in monitors {
+    for (index, monitor) in monitors.into_iter().enumerate() {
         match MonitorInfo::from_xcap(&monitor) {
-            Ok(info) => pairs.push((monitor, info)),
+            Ok(mut info) => {
+                // El nombre se arregla aquí y no en `from_xcap` porque hace falta
+                // saber qué puesto ocupa en la lista; ver [`readable_name`].
+                info.name = readable_name(&info.name, index, info.is_primary);
+                pairs.push((monitor, info));
+            }
             // Un monitor puede desaparecer a mitad de la enumeración (desconexión,
             // suspensión). Se omite en lugar de tumbar toda la captura.
             Err(err) => tracing::warn!(?err, "monitor descartado durante la enumeración"),
@@ -196,5 +227,43 @@ mod tests {
     fn monitor_containing_ignores_regions_outside_every_screen() {
         let far_away = Rect::new(10_000, 10_000, 100, 100);
         assert!(monitor_containing(&dual_setup(), &far_away).is_none());
+    }
+
+    #[test]
+    fn un_nombre_util_del_sistema_se_respeta() {
+        // Si Windows sabe cómo se llama la pantalla, ese es el nombre bueno.
+        assert_eq!(readable_name("DELL U2720Q", 0, true), "DELL U2720Q");
+    }
+
+    #[test]
+    fn el_nombre_se_limpia_de_espacios() {
+        assert_eq!(readable_name("  LG HDR 4K  ", 1, false), "LG HDR 4K");
+    }
+
+    #[test]
+    fn un_monitor_sin_nombre_no_se_llama_unknown() {
+        // Es el defecto que se veía en el botón rojo: «Capturar Unknown Monitor
+        // 65537». No dice nada, y parece que Snat no reconoció la pantalla.
+        let nombre = readable_name("Unknown Monitor 65537", 0, true);
+
+        assert!(!nombre.to_lowercase().contains("unknown"), "salió «{nombre}»");
+        assert_eq!(nombre, "Pantalla principal");
+    }
+
+    #[test]
+    fn un_nombre_vacio_tampoco_deja_el_boton_a_medias() {
+        // «Capturar » con el nombre en blanco es igual de malo.
+        assert_eq!(readable_name("", 0, true), "Pantalla principal");
+        assert_eq!(readable_name("   ", 2, false), "Pantalla 3");
+    }
+
+    #[test]
+    fn las_pantallas_sin_nombre_se_distinguen_entre_ellas() {
+        // Con dos monitores sin nombre, llamarlos igual dejaría al usuario sin
+        // saber cuál está a punto de capturar.
+        let primera = readable_name("Unknown Monitor 1", 0, true);
+        let segunda = readable_name("Unknown Monitor 2", 1, false);
+
+        assert_ne!(primera, segunda);
     }
 }
