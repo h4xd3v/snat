@@ -2,10 +2,37 @@
 
 use serde::Serialize;
 use snat_core::Rect;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOOLWINDOW};
 use xcap::Window;
 
 use crate::error::{CaptureError, Result};
 use crate::screenshot::{CaptureSource, Screenshot};
+
+/// `true` si la ventana es de las que el sistema no considera de aplicación.
+///
+/// `WS_EX_TOOLWINDOW` es la marca con la que Windows dice «esto no sale en la
+/// barra de tareas ni en Alt+Tab»: paletas flotantes, globos de notificación,
+/// ayudas. No son ventanas que nadie fuera a elegir para capturar.
+///
+/// Y hay que descartarlas por algo más urgente: **capturarlas mata el proceso**.
+/// La burbuja «Can't update Brave» —334x196, `WS_POPUP | WS_EX_TOOLWINDOW`, con
+/// dueño— aborta con 0xc0000409 al intentarlo. Ver la nota de [`enumerate`].
+///
+/// La marca separa bien: de las nueve ventanas de un escritorio normal era la
+/// única que la llevaba, y la única que reventaba. `WS_EX_LAYERED` no vale como
+/// criterio —`cmd.exe` la lleva y se captura sin problema— ni tampoco
+/// `WS_EX_NOREDIRECTIONBITMAP`, que lleva la terminal de Windows.
+fn is_tool_window(id: u32) -> bool {
+    let hwnd = HWND(id as usize as *mut core::ffi::c_void);
+
+    // SAFETY: el identificador viene de la enumeración del sistema. Si la
+    // ventana se cerró entre medias, `GetWindowLongPtrW` devuelve 0 y la ventana
+    // se trata como normal; la captura posterior dará `WindowNotFound`.
+    let extendido = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } as u32;
+
+    extendido & WS_EX_TOOLWINDOW.0 != 0
+}
 
 /// Una ventana visible del escritorio.
 ///
@@ -27,8 +54,10 @@ pub struct WindowInfo {
 impl WindowInfo {
     /// Etiqueta legible: el título, o el nombre de la aplicación si no lo tiene.
     ///
-    /// Muchas ventanas de utilidad tienen título vacío; mostrar la cadena vacía
-    /// en el resaltado del overlay no le diría nada al usuario.
+    /// El respaldo no debería hacer falta: [`enumerate`] descarta las ventanas
+    /// sin título. Se queda porque `WindowInfo` es público y puede construirse
+    /// desde fuera, y porque una cadena vacía en el resaltado del overlay no le
+    /// diría nada al usuario.
     #[must_use]
     pub fn label(&self) -> &str {
         if self.title.trim().is_empty() { &self.app_name } else { &self.title }
@@ -63,6 +92,27 @@ fn enumerate() -> Result<Vec<(Window, WindowInfo)>> {
         }
 
         match WindowInfo::from_xcap(&window) {
+            Ok(info) if is_tool_window(info.id) => {
+                tracing::debug!(title = %info.title, "ventana de herramienta descartada");
+            }
+            Ok(info) if info.title.trim().is_empty() => {
+                // Sin título no es una ventana que se pueda ofrecer, y una de
+                // ellas **se lleva el programa por delante**.
+                //
+                // El escritorio se lista como «Windows Explorer» con el título
+                // vacío, ocupando la pantalla entera y sin estar minimizado, así
+                // que pasaba los dos filtros de arriba. Capturarlo no devuelve un
+                // error: Windows Graphics Capture lanza una excepción del sistema,
+                // Rust no puede atraparla y el proceso aborta con 0xc0000409. Sin
+                // panic, sin registro, sin nada que mirar después: la aplicación
+                // simplemente desaparece.
+                //
+                // Medido sobre las diez ventanas de un escritorio normal: la de
+                // título vacío aborta, y las otras nueve se capturan sin queja.
+                //
+                // Ver docs/incidencias/0001-cierre-inesperado.md.
+                tracing::debug!(app = %info.app_name, "ventana sin título descartada");
+            }
             Ok(info) if !info.bounds.is_empty() => visible.push((window, info)),
             // Ventanas de 0 px: elementos ocultos que el sistema sigue listando.
             Ok(_) => {}
@@ -176,5 +226,61 @@ mod tests {
 
         let shot = capture_window(front.id).unwrap();
         assert!(shot.width() > 0 && shot.height() > 0);
+    }
+
+    #[test]
+    #[ignore = "necesita una sesión interactiva con ventanas abiertas"]
+    fn ninguna_ventana_ofrecida_tiene_el_titulo_vacio() {
+        // El escritorio se cuela en la lista como «Windows Explorer» sin título,
+        // y capturarlo aborta el proceso: no hay error que devolver, porque la
+        // excepción viene del sistema y Rust no puede atraparla.
+        //
+        // Esta prueba es barata y falla limpiamente, que es justo lo que la de
+        // abajo no puede hacer.
+        for ventana in list_windows().unwrap() {
+            assert!(
+                !ventana.title.trim().is_empty(),
+                "se ofrece una ventana sin título (app {:?}, id {}): capturarla mata el proceso",
+                ventana.app_name,
+                ventana.id
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "necesita una sesión interactiva con ventanas abiertas"]
+    fn ninguna_ventana_ofrecida_es_de_herramienta() {
+        // Segundo disparador del mismo aborto, encontrado después del primero:
+        // la burbuja «Can't update Brave» mataba el proceso al capturarla, y
+        // tiene título, así que el filtro de arriba no la cogía.
+        for ventana in list_windows().unwrap() {
+            assert!(
+                !is_tool_window(ventana.id),
+                "se ofrece una ventana de herramienta ({:?}): capturarla mata el proceso",
+                ventana.title
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "necesita una sesión interactiva con ventanas abiertas"]
+    fn todas_las_ventanas_ofrecidas_se_pueden_capturar() {
+        // El contrato de verdad: si se ofrece, se puede capturar.
+        //
+        // **Si esta prueba se rompe no verás un fallo, verás un aborto**
+        // —«Rust cannot catch foreign exceptions», 0xc0000409— que se lleva por
+        // delante el resto del binario de pruebas. No es un defecto de la prueba:
+        // es exactamente lo que le pasa al usuario, y por eso está escrita así.
+        // El nombre de la última ventana impresa dice cuál fue.
+        //
+        // La de arriba cubre el caso conocido de forma barata; esta cubre el
+        // contrato entero, incluidas las ventanas impresentables que aún no
+        // conocemos.
+        for ventana in list_windows().unwrap() {
+            eprintln!("capturando {:?} (app {:?})", ventana.title, ventana.app_name);
+            let captura = capture_window(ventana.id)
+                .unwrap_or_else(|e| panic!("no se pudo capturar {:?}: {e}", ventana.title));
+            assert!(captura.width() > 0 && captura.height() > 0);
+        }
     }
 }

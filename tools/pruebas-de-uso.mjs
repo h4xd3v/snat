@@ -44,6 +44,9 @@
 
 const PUERTO = Number(process.argv[2] ?? 9223)
 
+// Adónde va el informe, si se pide uno. Lo lee `tools/trazabilidad.py`.
+const INFORME = process.argv[3] ?? null
+
 // --- Conexión con la ventana ---
 
 async function conecta(puerto) {
@@ -471,7 +474,7 @@ prueba(
 )
 
 prueba(
-  'la última captura se ve',
+  'la última captura se ve en su marco',
   'HU-01: la captura hecha se muestra al usuario',
   async (app) => {
     if (!(await app.evalua(ve('Capturar')))) throw new Error('no hay pestaña Capturar')
@@ -479,18 +482,78 @@ prueba(
     if (!(await app.evalua(espera("document.querySelector('.preview img') !== null", 20))))
       throw new Error('no apareció la vista previa')
 
+    // Esperar a que la imagen esté decodificada **y** su alto haya dejado de
+    // cambiar. Medir antes es medir un tamaño intermedio, y entonces el fallo
+    // que sale no habla de la aplicación: es la misma causa que tenía
+    // inestables las pruebas del editor.
+    const asentada = await app.evalua(`(async () => {
+      const pausa = (ms) => new Promise((r) => setTimeout(r, ms))
+      let anterior = -1
+      for (let intento = 0; intento < 40; intento++) {
+        const img = document.querySelector('.preview img')
+        const alto =
+          img && img.complete && img.naturalWidth > 0
+            ? Math.round(img.getBoundingClientRect().height)
+            : -1
+        if (alto > 0 && alto === anterior) return true
+        anterior = alto
+        await pausa(150)
+      }
+      return false
+    })()`)
+    if (!asentada) throw new Error('la vista previa no llegó a asentarse')
+
     // Que la imagen cargue no basta: cargaba, y se dibujaba a cero de alto.
+    // Y que se vea tampoco: se veía, pero fuera de su marco.
     const medida = JSON.parse(
       await app.evalua(`(() => {
         const img = document.querySelector('.preview img')
-        const r = img.getBoundingClientRect()
-        return JSON.stringify({ cargada: img.naturalWidth > 0, alto: Math.round(r.height), ancho: Math.round(r.width) })
+        const marco = document.querySelector('.preview .frame')
+        const caja = (e) => {
+          const r = e.getBoundingClientRect()
+          return {
+            x: Math.round(r.left),
+            y: Math.round(r.top),
+            w: Math.round(r.width),
+            h: Math.round(r.height),
+          }
+        }
+        return JSON.stringify({
+          cargada: img.naturalWidth > 0,
+          img: caja(img),
+          marco: caja(marco),
+        })
       })()`),
     )
 
     if (!medida.cargada) throw new Error('la imagen no se ha cargado')
-    if (medida.alto < 50 || medida.ancho < 50) {
-      throw new Error(`la imagen ocupa ${medida.ancho}x${medida.alto} px: no se ve`)
+
+    const { img, marco } = medida
+    if (img.h < 50 || img.w < 50) {
+      throw new Error(`la imagen ocupa ${img.w}x${img.h} px: no se ve`)
+    }
+
+    // El marco tiene que contener a la imagen.
+    //
+    // Llevaba `flex: 1` y ningún antepasado con altura definida, así que
+    // colapsaba: 26 px de alto con la imagen de 374 saliéndose por arriba y por
+    // abajo. Un rectángulo fijo que no tenía nada que ver con lo que enmarcaba.
+    const dentro =
+      img.x >= marco.x - 1 &&
+      img.y >= marco.y - 1 &&
+      img.x + img.w <= marco.x + marco.w + 1 &&
+      img.y + img.h <= marco.y + marco.h + 1
+    if (!dentro) {
+      throw new Error(
+        `la imagen (${img.w}x${img.h} en ${img.x},${img.y}) se sale del marco ` +
+          `(${marco.w}x${marco.h} en ${marco.x},${marco.y})`,
+      )
+    }
+
+    // Y ceñirse a ella: un marco mucho más grande que la imagen es el mismo
+    // defecto por el otro lado.
+    if (marco.h > img.h * 1.5 + 60) {
+      throw new Error(`el marco (${marco.h} px) no se ajusta a la imagen (${img.h} px)`)
     }
   },
 )
@@ -711,20 +774,36 @@ prueba(
 
 const app = await conecta(PUERTO)
 let fallos = 0
+const resultados = []
 
 for (const { nombre, criterio, cuerpo } of casos) {
   try {
     await alInicio(app)
     await cuerpo(app)
     console.log(`  ok   ${nombre}`)
+    resultados.push({ nombre, criterio, resultado: 'Pasa', motivo: '' })
   } catch (fallo) {
     fallos += 1
     console.log(`  FALLA ${nombre}`)
     console.log(`        ${criterio}`)
     console.log(`        ${fallo.message}`)
+    resultados.push({ nombre, criterio, resultado: 'Falla', motivo: fallo.message })
   }
 }
 
 app.cierra()
+
+// El informe, para que estas pruebas lleguen al libro de seguimiento.
+//
+// Son las que hablan de la aplicación de verdad —abren la ventana, pulsan los
+// botones, miden lo que se dibuja— y son las que han encontrado los defectos
+// que las unitarias no vieron. Que no aparecieran en la trazabilidad dejaba el
+// libro contando solo la mitad que menos dice de lo que el usuario ve.
+if (INFORME) {
+  const { writeFileSync } = await import('node:fs')
+  writeFileSync(INFORME, JSON.stringify({ casos: resultados }, null, 2), 'utf8')
+  console.log(`informe en ${INFORME}`)
+}
+
 console.log(`\n${casos.length} pruebas de uso · ${casos.length - fallos} pasan · ${fallos} fallan`)
 process.exit(fallos === 0 ? 0 : 1)

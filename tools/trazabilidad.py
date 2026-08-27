@@ -4,7 +4,8 @@ Se ejecuta con:
 
     cargo test --workspace -- --include-ignored --test-threads=1 > rust.log 2>&1
     npx vitest run --reporter=json --outputFile=vitest.json
-    python tools/trazabilidad.py rust.log vitest.json
+    node tools/pruebas-de-uso.mjs 9223 uso.json
+    python tools/trazabilidad.py rust.log vitest.json uso.json
 
 y escribe `docs/trazabilidad-pruebas.json`, que es lo que lee
 `tools/seguimiento.py` para llenar la hoja «Trazabilidad de pruebas» y las
@@ -21,6 +22,17 @@ carpeta del plan viene.
 Aquí el mapeo es por **módulo**, que es la unidad que ya existe y que ya está
 alineada con las historias: `stitch` es la costura, `heal` es quitar objetos,
 `audio` es el sonido. Añadir una historia es añadir una línea a [`POR_MODULO`].
+
+# Tres fuentes, y por qué la tercera va aparte
+
+Las de Rust y las del frontend comprueban **funciones**. Las de uso abren la
+aplicación construida y la manejan.
+
+La distinción no es cosmética: había 847 pruebas en verde y las treinta
+historias cerradas cuando el usuario encontró ocho defectos usando el programa.
+Ninguna prueba falló por ninguno, porque todas paraban en el límite del módulo y
+los defectos vivían en el montaje. El informe las separa para que una historia
+con 120 unitarias y ninguna de uso no se parezca a una con 111 y 9.
 
 # Qué cuenta como «pasa»
 
@@ -292,6 +304,39 @@ def leer_vitest(informe: Path) -> list[Prueba]:
     return pruebas
 
 
+def leer_uso(informe: Path) -> list[Prueba]:
+    """Saca los casos de la batería de uso (`tools/pruebas-de-uso.mjs`).
+
+    Estas no comprueban una función: abren la aplicación construida, pulsan sus
+    botones y miden lo que se dibuja. Cada caso declara su criterio de
+    aceptación —«HU-15: cada anotación se puede seleccionar, mover y borrar»—,
+    así que la historia se lee de ahí y no hace falta ninguna tabla.
+
+    Van aparte de las unitarias a propósito. Son las que han encontrado los
+    defectos que el usuario reportaba y las otras no veían, y el libro tiene que
+    poder distinguir «hay setecientas pruebas de esta historia» de «alguien ha
+    usado esta historia».
+    """
+    datos = json.loads(informe.read_text(encoding="utf-8"))
+    pruebas: list[Prueba] = []
+
+    for caso in datos.get("casos", []):
+        criterio = caso.get("criterio", "")
+        etiqueta = re.match(r"(HU-\d{2})", criterio)
+
+        pruebas.append(
+            Prueba(
+                hu=etiqueta.group(1) if etiqueta else "—",
+                origen="Uso · aplicación construida",
+                modulo=criterio,
+                nombre=caso.get("nombre", ""),
+                resultado=caso.get("resultado", "Ignorada"),
+            )
+        )
+
+    return pruebas
+
+
 def agrupar(pruebas: list[Prueba]) -> dict[str, Resumen]:
     """Junta las pruebas por historia."""
     por_hu: dict[str, Resumen] = defaultdict(Resumen)
@@ -309,13 +354,22 @@ def agrupar(pruebas: list[Prueba]) -> dict[str, Resumen]:
     return dict(por_hu)
 
 
-def construir(rust: Path, vitest: Path | None, destino: Path, fecha: str) -> dict:
+def construir(
+    rust: Path,
+    vitest: Path | None,
+    uso: Path | None,
+    destino: Path,
+    fecha: str,
+) -> dict:
     """Arma el informe y lo escribe."""
     pruebas = leer_rust(rust)
     if vitest and vitest.exists():
         pruebas += leer_vitest(vitest)
+    if uso and uso.exists():
+        pruebas += leer_uso(uso)
 
     por_hu = agrupar(pruebas)
+    de_uso = [p for p in pruebas if p.origen.startswith("Uso")]
 
     informe = {
         "fecha": fecha,
@@ -323,12 +377,22 @@ def construir(rust: Path, vitest: Path | None, destino: Path, fecha: str) -> dic
         "pasan": sum(r.pasan for r in por_hu.values()),
         "fallan": sum(r.fallan for r in por_hu.values()),
         "ignoradas": sum(r.ignoradas for r in por_hu.values()),
+        # Aparte, porque son las que dicen si la aplicación se puede usar.
+        "uso": {
+            "total": len(de_uso),
+            "pasan": sum(1 for p in de_uso if p.resultado == "Pasa"),
+            "historias": sorted({p.hu for p in de_uso if p.hu != "—"}),
+        },
         "historias": {
             hu: {
                 "pasan": r.pasan,
                 "fallan": r.fallan,
                 "ignoradas": r.ignoradas,
                 "veredicto": r.veredicto,
+                # Cuántas de las de esta historia usan la aplicación de verdad.
+                # Un cero aquí con cien pruebas al lado significa que la
+                # historia está comprobada por dentro y sin usar por fuera.
+                "uso": sum(1 for p in r.pruebas if p.origen.startswith("Uso")),
             }
             for hu, r in sorted(por_hu.items())
         },
@@ -357,10 +421,11 @@ if __name__ == "__main__":
     raiz = Path(__file__).resolve().parent.parent
     log = Path(sys.argv[1])
     json_vitest = Path(sys.argv[2]) if len(sys.argv) > 2 else None
-    cuando = sys.argv[3] if len(sys.argv) > 3 else "sin fecha"
+    json_uso = Path(sys.argv[3]) if len(sys.argv) > 3 else None
+    cuando = sys.argv[4] if len(sys.argv) > 4 else "sin fecha"
 
     salida = raiz / "docs" / "trazabilidad-pruebas.json"
-    informe = construir(log, json_vitest, salida, cuando)
+    informe = construir(log, json_vitest, json_uso, salida, cuando)
 
     print(salida)
     print(
@@ -370,3 +435,10 @@ if __name__ == "__main__":
     sin_hu = informe["historias"].get("—", {}).get("pasan", 0)
     print(f"{len(informe['historias']) - (1 if '—' in informe['historias'] else 0)} historias con pruebas propias")
     print(f"{sin_hu} pruebas transversales (no cuelgan de una historia)")
+
+    uso = informe["uso"]
+    print(
+        f"{uso['total']} pruebas de uso sobre la aplicación construida, "
+        f"{uso['pasan']} pasan, en {len(uso['historias'])} historias: "
+        f"{', '.join(uso['historias']) or 'ninguna'}"
+    )

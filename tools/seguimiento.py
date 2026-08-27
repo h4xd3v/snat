@@ -478,6 +478,14 @@ COLUMNAS = [
     ("Pruebas que fallan", 17),
     ("Sin ejecutar", 13),
     ("Veredicto", 14),
+    # Aparte del recuento, porque no dicen lo mismo.
+    #
+    # Las otras columnas cuentan pruebas que llaman a una función. Esta cuenta
+    # las que abren la aplicación construida, pulsan sus botones y miran lo que
+    # sale. Una historia puede tener cien de las primeras y cero de estas, y ese
+    # cero es justo lo que hay que poder ver: es donde han aparecido los
+    # defectos que el usuario encontró usando el programa.
+    ("Pruebas de uso", 15),
     ("Ejecutado el", 13),
     ("Fecha inicio", 13),
     ("Fecha cierre", 13),
@@ -519,6 +527,7 @@ def _fila(hoja, numero: int, historia: Historia, informe: dict) -> None:
         medido.get("fallan", 0),
         medido.get("ignoradas", 0),
         medido.get("veredicto", "Sin ejecutar"),
+        medido.get("uso", 0),
         informe.get("fecha", "sin ejecutar") if medido else "",
         historia.inicio,
         historia.cierre,
@@ -537,6 +546,11 @@ def _fila(hoja, numero: int, historia: Historia, informe: dict) -> None:
 
     if medido.get("fallan"):
         hoja.cell(row=numero, column=10).font = Font(bold=True, color=ROJO)
+
+    # Una historia sin ninguna prueba de uso está comprobada por dentro y sin
+    # usar por fuera. En ámbar, no en rojo: es una deuda, no un fallo.
+    uso = hoja.cell(row=numero, column=13)
+    uso.font = Font(bold=True, color=VERDE_OK) if medido.get("uso") else Font(color=AMBAR)
 
 
 def _pinta_estado(celda, estado: str) -> None:
@@ -673,6 +687,11 @@ def _trazabilidad(libro, informe: dict) -> None:
 
         _pinta_resultado(hoja.cell(row=numero, column=5), prueba["resultado"])
 
+        # Las de uso van destacadas entre las cientos de unitarias: son nueve
+        # filas en ochocientas y son las que hablan de lo que el usuario ve.
+        if prueba["origen"].startswith("Uso"):
+            hoja.cell(row=numero, column=2).font = Font(bold=True, color=NAVY)
+
     ultima = len(informe.get("pruebas", [])) + 1
     hoja.auto_filter.ref = f"A1:E{max(ultima, 2)}"
     hoja.freeze_panes = "A2"
@@ -739,6 +758,31 @@ def _instrucciones(libro) -> None:
         ("Qué prueba pertenece a qué historia lo decide tools/trazabilidad.py,", False),
         ("por módulo y, donde un módulo sirve a dos historias, por el nombre de", False),
         ("la prueba. Añadir una historia es añadir una línea a ese archivo.", False),
+        ("", False),
+        ("Por qué las Pruebas de uso van en columna aparte", True),
+        ("", False),
+        ("Las demás columnas cuentan pruebas que llaman a una función. La de", False),
+        ("uso cuenta las que abren Snat ya construido, pulsan sus botones y", False),
+        ("miden lo que se dibuja.", False),
+        ("", False),
+        ("La distinción no es cosmética. Había 847 pruebas en verde y las", False),
+        ("treinta historias cerradas cuando aparecieron ocho defectos que se", False),
+        ("veían al primer uso: la vista previa vacía, su marco descuadrado, las", False),
+        ("figuras que no se movían ni cambiaban de tamaño, el campo de texto", False),
+        ("que no dejaba escribir, guardar tras anotar fallando siempre.", False),
+        ("", False),
+        ("Ninguna prueba falló por ninguno. Todas paraban en el límite del", False),
+        ("módulo, y los defectos vivían en el montaje: un selector que no", False),
+        ("encontraba el nodo, una política de seguridad que rompía el", False),
+        ("transporte, un flex sin altura contra la que resolverse.", False),
+        ("", False),
+        ("Un cero en esta columna significa que la historia está comprobada", False),
+        ("por dentro y sin usar por fuera. Sale en ámbar: es una deuda", False),
+        ("conocida, no un fallo. Hoy son nueve casos para treinta criterios de", False),
+        ("aceptación, y deberían llegar a uno por criterio.", False),
+        ("", False),
+        ("Necesitan una ventana de Snat abierta y en primer plano, así que", False),
+        ("valida-todo.sh no las arranca: las usa si están y avisa si no.", False),
         ("", False),
         ("Si Snat se cierra solo", True),
         ("", False),

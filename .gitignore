@@ -28,3 +28,6 @@ desktop.ini
 !.vscode/extensions.json
 !.vscode/settings.json
 .idea/
+
+# Python: los guiones de tools/ dejan cache al importarse.
+__pycache__/

@@ -399,8 +399,23 @@ mod tests {
     /// Deja la panorámica en `%TEMP%\snat-panoramica-chromium.png` para poder
     /// mirarla; un `assert` sobre la altura no distingue una página bien cosida
     /// de una con un corte falso.
+    ///
+    /// # Qué ventana no sirve
+    ///
+    /// Coge la primera ventana de Brave que encuentra, y no todas valen. Una
+    /// página de vídeo de YouTube da ocho saltos y ninguna costura: el
+    /// reproductor se queda fijo mientras el resto se desplaza, y los
+    /// comentarios se cargan a mitad de camino, así que entre un fotograma y el
+    /// siguiente no hay el solape que la costura necesita.
+    ///
+    /// Si el fallo dice «se movió (N saltos) pero no aportó ningún fotograma
+    /// nuevo», mira primero el título que imprime: lo más probable es que el
+    /// objetivo no fuera una página desplazable corriente. La costura en sí la
+    /// cubren las pruebas deterministas de [`crate::stitch`], que reconstruyen
+    /// un documento troceado y comprueban que sale idéntico; lo que esta añade
+    /// es el paso por una ventana real, y para eso necesita una página normal.
     #[test]
-    #[ignore = "necesita un navegador Chromium con una página desplazable"]
+    #[ignore = "necesita un navegador Chromium con una página desplazable corriente"]
     fn a_chromium_window_can_be_captured_by_hand() {
         let windows = crate::window::list_windows().unwrap();
         let braves: Vec<u32> =
@@ -419,11 +434,15 @@ mod tests {
 
         eprintln!("objetivo: {:?} {:?}", target.title, target.bounds);
 
+        /// Cuántas veces se desplaza antes de decidir.
+        const INTENTOS: usize = 8;
+
         let mut sesion = Panorama::start(target.id).unwrap();
         let mut aportados = 0;
+        let mut saltos = 0;
         let mut se_movio = false;
 
-        for _ in 0..8 {
+        for _ in 0..INTENTOS {
             scroll_at(centro.0, centro.1, -2);
             std::thread::sleep(std::time::Duration::from_millis(350));
 
@@ -433,7 +452,10 @@ mod tests {
                     se_movio = true;
                     eprintln!("  +{filas} filas");
                 }
-                Step::Jumped => se_movio = true,
+                Step::Jumped => {
+                    saltos += 1;
+                    se_movio = true;
+                }
                 Step::Unchanged => {}
             }
         }
@@ -448,7 +470,15 @@ mod tests {
             return;
         }
 
-        assert!(aportados > 0, "la ventana se movió pero no aportó ningún fotograma nuevo");
+        // El título y el recuento de saltos van en el mensaje porque son lo
+        // primero que hace falta para leer este fallo: distinguen «la costura no
+        // encontró solape» de «el objetivo no era una página desplazable
+        // corriente». Ver la nota de arriba sobre qué ventana no sirve.
+        assert!(
+            aportados > 0,
+            "la ventana {:?} se movió ({saltos} saltos) pero no aportó ningún fotograma nuevo",
+            target.title
+        );
 
         let page = sesion.finish().unwrap();
         let destino = std::env::temp_dir().join("snat-panoramica-chromium.png");

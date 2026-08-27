@@ -17,6 +17,8 @@
 #   él, un solo fallo deja la trazabilidad a medias y parece que faltan pruebas.
 # - `--test-threads=1` porque varias compiten por la pantalla, por el micrófono o
 #   por el codificador, y en paralelo se estorban entre ellas.
+# - Las pruebas de uso necesitan una ventana de Snat abierta, así que este guion
+#   no las arranca: las usa si están y avisa si no. Ver el ADR 0015.
 #
 # Tarda unos minutos: hay pruebas que graban un minuto de vídeo de verdad.
 set -e
@@ -36,8 +38,27 @@ echo "=== Interfaz ==="
 npx vitest run --reporter=json --outputFile="$evidencia/vitest.json" \
   > "$evidencia/vitest.log" 2>&1 || echo "  (hubo fallos; siguen en el informe)"
 
+echo "=== Uso de la aplicación ==="
+# Estas se corren contra la aplicación ya construida, con su ventana abierta y
+# en primer plano, así que no se pueden encadenar aquí sin más: hace falta que
+# alguien la arranque. Si hay una escuchando en el puerto de depuración se usa,
+# y si no se avisa y se sigue.
+#
+# El aviso importa. Sin él, el libro diría «las pruebas de la HU-15 pasan»
+# apoyándose solo en las que llaman a una función, que es exactamente lo que
+# dejó pasar los defectos que el usuario acabó encontrando a mano.
+uso="$evidencia/uso.json"
+rm -f "$uso"
+if curl -s --max-time 2 "http://127.0.0.1:${SNAT_PUERTO:-9223}/json/list" > /dev/null 2>&1; then
+  node tools/pruebas-de-uso.mjs "${SNAT_PUERTO:-9223}" "$uso" \
+    > "$evidencia/uso.log" 2>&1 || echo "  (hubo fallos; siguen en el informe)"
+else
+  echo "  no hay ninguna ventana de Snat escuchando en ${SNAT_PUERTO:-9223}:"
+  echo "  la trazabilidad saldrá sin pruebas de uso."
+fi
+
 echo "=== Trazabilidad ==="
-python tools/trazabilidad.py "$evidencia/rust.log" "$evidencia/vitest.json" "$fecha"
+python tools/trazabilidad.py "$evidencia/rust.log" "$evidencia/vitest.json" "$uso" "$fecha"
 
 echo "=== Libro de seguimiento ==="
 python tools/seguimiento.py

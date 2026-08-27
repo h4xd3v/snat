@@ -192,12 +192,55 @@ fn sin_camara_el_video_es_solo_la_pantalla() {
     let salida = recording.stop().unwrap();
     let frame = frame_of(&salida.path);
 
+    // Se mira **donde iría el recuadro**, no la pantalla entera.
+    //
+    // Antes contaba píxeles del color de la fuente en todo el fotograma y exigía
+    // cero. Eso no comprueba que no se haya compuesto la cámara: comprueba que
+    // no haya nada verde en el escritorio, que es una condición sobre lo que el
+    // usuario tenga abierto. Falló con cuatro píxeles porque había verde en
+    // pantalla —una terminal, la propia interfaz de Snat—, y ese fallo no
+    // hablaba del código.
+    //
+    // Acotado a la esquina donde se dibujaría, y con la misma cuenta que usa
+    // [`la_superposicion_sale_en_el_video`], la comprobación dice lo que se
+    // quería decir. El umbral no es cero sino una fracción: si el recuadro
+    // estuviera ahí llenaría casi todo, y unos pocos píxeles sueltos del
+    // escritorio no deben confundirse con eso.
+    //
+    // Los dos extremos, medidos —el segundo pasándole la fuente de prueba a
+    // propósito para ver fallar la comprobación:
+    //
+    //     sin componer:  18 / 16416 = 0.001
+    //     compuesta:  15886 / 16416 = 0.968
+    //
+    // Tres órdenes de magnitud entre uno y otro; 0.10 queda holgado en medio.
     let (ancho, alto) = frame.dimensions();
-    let verdes = (0..ancho)
-        .step_by(7)
-        .flat_map(|x| (0..alto).step_by(7).map(move |y| (x, y)))
-        .filter(|(x, y)| is_tint(frame.get_pixel(*x, *y)))
-        .count();
+    let defecto = Overlay::default();
+    let lado = ancho * u32::from(defecto.scale) / 100;
+    let margen = ancho * u32::from(defecto.margin) / 100;
+    let alto_caja = lado * SIZE.1 / SIZE.0;
 
-    assert_eq!(verdes, 0, "aparecieron {verdes} píxeles del color de la fuente");
+    let desde_x = ancho.saturating_sub(margen + lado);
+    let desde_y = alto.saturating_sub(margen + alto_caja);
+
+    let mut mirados = 0_usize;
+    let mut verdes = 0_usize;
+    for x in (desde_x..ancho.saturating_sub(margen)).step_by(3) {
+        for y in (desde_y..alto.saturating_sub(margen)).step_by(3) {
+            mirados += 1;
+            if is_tint(frame.get_pixel(x, y)) {
+                verdes += 1;
+            }
+        }
+    }
+
+    assert!(mirados > 0, "el recuadro calculado quedó fuera del fotograma");
+    let proporcion = verdes as f64 / mirados as f64;
+    println!("{verdes}/{mirados} píxeles del color de la fuente en la esquina ({proporcion:.3})");
+
+    assert!(
+        proporcion < 0.10,
+        "la cámara se compuso sin haberla pedido: {verdes} de {mirados} píxeles \
+         del recuadro son del color de la fuente"
+    );
 }

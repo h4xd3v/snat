@@ -190,10 +190,18 @@
   .frame {
     position: relative;
     display: flex;
-    flex: 1;
+    /* El marco se ajusta a la imagen, no al hueco que sobre.
+       Llevaba `flex: 1`, y eso solo funciona si algún antepasado tiene altura
+       definida; ninguno la tiene. El resultado era un marco de 26 px de alto con
+       la imagen de 374 px saliéndose por arriba y por abajo: un rectángulo fijo
+       que no tenía nada que ver con lo que enmarcaba.
+       Ajustándose al contenido, el marco mide siempre lo que la imagen más su
+       margen, sea cual sea el tamaño de la captura. */
+    flex: none;
     align-items: center;
     justify-content: center;
-    min-height: 0;
+    align-self: center;
+    max-width: 100%;
     padding: var(--space-3);
     background:
       /* Damero tenue: deja ver la transparencia de las zonas del escritorio
@@ -228,6 +236,7 @@
   }
 
   img {
+    display: block;
     max-width: 100%;
     /* En unidades de la ventana y no en porcentaje.
        Con `max-height: 100%` la altura se resuelve contra el marco, que a su vez
