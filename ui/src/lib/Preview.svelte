@@ -229,7 +229,12 @@
 
   img {
     max-width: 100%;
-    max-height: 100%;
+    /* En unidades de la ventana y no en porcentaje.
+       Con `max-height: 100%` la altura se resuelve contra el marco, que a su vez
+       la saca del contenido: una referencia circular que el navegador resuelve
+       con cero. La imagen cargaba —2554 px de ancho, medido— y se dibujaba a
+       cero de alto, o sea que la sección de la última captura salía vacía. */
+    max-height: 52vh;
     object-fit: contain;
     /* Los píxeles de una captura son datos, no fotografía: escalar suave es
        correcto al reducir, que es lo único que hace la vista previa. */

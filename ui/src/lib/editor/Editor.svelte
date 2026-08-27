@@ -244,11 +244,19 @@
         return
       }
 
-      // Pulsar el fondo con la herramienta de selección deselecciona.
+      // Seleccionar se resuelve **aquí**, en el escenario, y no en cada nodo.
+      //
+      // Konva hace burbujear el evento desde la figura, así que `event.target`
+      // ya dice qué se ha pulsado: la propia anotación, o el fondo. Con un solo
+      // manejador no hay dos sitios que puedan discrepar sobre qué herramienta
+      // está activa, que es lo que hacía que pulsar una figura no la
+      // seleccionara.
       if (tool === 'select') {
-        if (event.target === target || event.target.getLayer()?.listening() === false) {
-          selectedId = null
-        }
+        const golpeado = event.target
+        const anotacion =
+          golpeado !== target && golpeado.name() === 'annotation' ? golpeado.id() : null
+
+        selectedId = anotacion === '' ? null : anotacion
         return
       }
 
@@ -256,6 +264,15 @@
       if (point === null) return
 
       if (tool === 'text') {
+        // El navegador no debe mover el foco con este clic.
+        //
+        // Sin esto la nota no se podía escribir, y el motivo era retorcido: el
+        // campo se creaba bien, se le daba el foco, y acto seguido el propio
+        // clic se lo quitaba al terminar. Eso disparaba su `blur`, que confirma
+        // lo escrito; como no había nada escrito, la nota se descartaba y el
+        // campo desaparecía. Todo en menos de doscientos milisegundos: parecía
+        // que pulsar no hiciera nada.
+        event.evt.preventDefault()
         typing = { at: point, value: '' }
         return
       }
@@ -340,8 +357,12 @@
       if (!model.isSubstantial(annotation)) return
 
       commit(model.add(doc, annotation))
+      // La herramienta **no** salta a «seleccionar».
+      //
+      // Saltaba, y era lo que más molestaba: dibujar tres rectángulos seguidos
+      // obligaba a volver a elegir la herramienta cada vez. Quien quiera mover
+      // lo que acaba de dibujar tiene el botón de selección a un clic.
       selectedId = annotation.id
-      tool = 'select'
     })
   }
 
@@ -362,7 +383,6 @@
 
     commit(model.add(doc, note))
     selectedId = note.id
-    tool = 'select'
   }
 
   // --- Pintado ---
@@ -407,6 +427,18 @@
       fit()
     }
 
+    // Se guarda el nodo de la anotación seleccionada según se crea.
+    //
+    // Antes se buscaba después con `shapeLayer.findOne('#' + CSS.escape(id))`, y
+    // eso **no encontraba nunca nada**: los identificadores son numéricos —«1»,
+    // «2», «3»— y `CSS.escape('3')` devuelve `\33 `, que es un escape de CSS.
+    // El buscador de Konva no entiende escapes: compara la cadena tal cual. Con
+    // lo que el transformador no se enganchaba a nada y seleccionar, mover y
+    // redimensionar no funcionaban para ninguna anotación.
+    //
+    // Guardando la referencia no hay selector que pueda equivocarse.
+    let selectedNode: Konva.Node | null = null
+
     for (const annotation of doc.annotations) {
       const node = toNode(
         annotation,
@@ -414,10 +446,8 @@
         model.stepNumber(doc, annotation.id) ?? undefined,
       )
       node.draggable(tool === 'select')
+      if (annotation.id === selectedId) selectedNode = node
 
-      node.on('click tap', () => {
-        if (tool === 'select') selectedId = annotation.id
-      })
       node.on('dragend transformend', () => absorb(annotation, node))
 
       // Una ocultación enseña los píxeles de debajo, así que al arrastrarla hay
@@ -432,9 +462,8 @@
 
     drawRegionOverlay()
 
-    const node = selectedId === null ? undefined : shapeLayer.findOne(`#${CSS.escape(selectedId)}`)
-    if (node !== undefined && selected !== null && isResizable(selected)) {
-      transformer.nodes([node])
+    if (selectedNode !== null && selected !== null && isResizable(selected)) {
+      transformer.nodes([selectedNode])
     } else {
       transformer.nodes([])
     }
