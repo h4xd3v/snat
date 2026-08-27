@@ -63,7 +63,12 @@
         view = 'capture'
         // La captura llegó de un atajo o de la bandeja; si el usuario pidió
         // editarlas, el editor es lo que tiene que encontrarse al mirar.
-        editing = config?.output.openEditor ?? false
+        //
+        // Solo **abre**, nunca cierra. Antes ponía el valor del ajuste tal cual,
+        // así que con «abrir el editor» desactivado una captura que llegara
+        // mientras se estaba anotando cerraba el editor y se perdía lo hecho.
+        // Cerrarlo es cosa del usuario, con su botón.
+        if (config?.output.openEditor) editing = true
       },
       onFailure: (failure) => {
         error = failure
@@ -102,7 +107,8 @@
       // Los overlays no devuelven nada: su resultado llega luego por evento.
       if (result) {
         outcome = result
-        editing = config?.output.openEditor ?? false
+        // Igual que arriba: abrir sí, cerrar no.
+        if (config?.output.openEditor) editing = true
       }
       error = null
     } catch (failure) {

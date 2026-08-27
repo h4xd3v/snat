@@ -86,8 +86,41 @@ El puntero pasa a «mover» al pasar por encima de una figura arrastrable. Sin e
 no había forma de saber que se podía coger: una figura se ve igual en modo
 selección que dibujando.
 
+## Un segundo defecto, encontrado por el camino
+
+El manejador del evento «captura hecha» hacía `editing = config.output.openEditor`.
+Con esa opción desactivada —que es como viene—, **una captura que llegara mientras
+se estaba anotando cerraba el editor** y se perdía lo hecho. Basta con pulsar
+Impr Pant sin acordarse.
+
+Ahora solo abre: `if (config?.output.openEditor) editing = true`. Cerrarlo es cosa
+del usuario, con su botón.
+
+## Y una lección sobre medir
+
+Durante un buen rato pareció que dibujar estaba roto: la prueba decía «no hay
+ninguna anotación» tres intentos seguidos, y una traza manual lo confirmaba.
+
+No lo estaba. `Konva.stages` **acumula todos los escenarios que se han creado**, y
+el editor crea uno cada vez que se abre. Todo lo que se estaba midiendo salía de
+`stages[0]`, que para entonces era un escenario muerto de una sesión anterior:
+
+```
+{"antes":2,"despues":2,"vivos":[false,true]}
+```
+
+La medida hay que tomarla del escenario cuyo contenedor sigue en el documento.
+Un buen rato persiguiendo un defecto que estaba en el instrumento, no en lo
+medido.
+
 ## Lo que queda
 
-Las pruebas de uso siguen teniendo una intermitencia baja —una de cada cuatro o
-cinco pasadas falla en un caso del editor por una carrera de foco—. Los
-reintentos y el enfoque explícito la han reducido; no la han eliminado.
+Las pruebas de uso siguen siendo inestables: alrededor de la mitad de las pasadas
+falla en algún caso del editor. Los reintentos, las esperas por tamaño, el
+enfoque explícito y el escenario vivo lo han mejorado mucho y **no lo han
+resuelto**.
+
+Sirven para lo que se escribieron —reproducen los defectos y los cazan al
+revertir el arreglo— pero **no son todavía una puerta de calidad fiable**: un
+fallo aislado merece una segunda pasada antes de creérselo. Dejarlo dicho es más
+útil que seguir puliéndolas indefinidamente.

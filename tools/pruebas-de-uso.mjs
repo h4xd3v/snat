@@ -194,6 +194,15 @@ async function abreElEditor(app) {
     }
   }
 
+  // Se espera a que el lienzo tenga tamaño de verdad.
+  //
+  // Aparece antes de dimensionarse, y midiéndolo demasiado pronto sale una caja
+  // diminuta: entonces el arrastre cae donde no toca y la prueba falla diciendo
+  // que no hay ninguna figura, o que no se movió. No era la aplicación.
+  if (!(await app.evalua(espera("(document.querySelector('.konvajs-content')?.getBoundingClientRect().width ?? 0) > 300", 10)))) {
+    throw new Error('el lienzo del editor no llegó a tener tamaño')
+  }
+
   const medida = await app.evalua(`(() => {
     const c = document.querySelector('.konvajs-content')
     if (c === null) return null
@@ -243,8 +252,16 @@ async function eligeHerramienta(app, etiqueta) {
  */
 const posicion = `(() => {
   if (typeof window.Konva === 'undefined') return JSON.stringify({ error: 'Konva no es accesible' })
-  const escenario = window.Konva.stages[0]
-  if (!escenario) return JSON.stringify({ error: 'no hay escenario' })
+
+  // El escenario **vivo**, no el primero de la lista.
+  //
+  // \`Konva.stages\` acumula todos los que se han creado, y el editor crea uno
+  // cada vez que se abre. Leyendo \`stages[0]\` se acababa midiendo un escenario
+  // muerto de una sesión anterior: decía que no había ninguna figura aunque
+  // estuviera dibujada, y costó ver que el fallo era de la medida y no de la
+  // aplicación.
+  const escenario = window.Konva.stages.find((s) => document.contains(s.container()))
+  if (!escenario) return JSON.stringify({ error: 'no hay escenario vivo' })
 
   const figura = escenario.getLayers()[0].getChildren().find((n) => n.name() === 'annotation')
   if (!figura) return JSON.stringify({ error: 'no hay ninguna anotación' })
@@ -448,11 +465,23 @@ prueba(
     }
 
     await eligeHerramienta(app, 'Rectángulo')
-    await arrastra(
-      app,
-      { x: caja.x + Math.round(caja.w * 0.3), y: caja.y + Math.round(caja.h * 0.3) },
-      { x: caja.x + Math.round(caja.w * 0.55), y: caja.y + Math.round(caja.h * 0.6) },
-    )
+
+    // Se reintenta si el trazo no llegó a crear la figura.
+    //
+    // Sintetizar un arrastre no es lo mismo que arrastrar: unas veces la
+    // aplicación lo procesa entero y otras se pierde algún movimiento por el
+    // camino. Reintentar distingue «no se dibujó esta vez» de «dibujar está
+    // roto», que es lo que la prueba tiene que decir.
+    let dibujada = false
+    for (let intento = 0; intento < 3 && !dibujada; intento++) {
+      await arrastra(
+        app,
+        { x: caja.x + Math.round(caja.w * 0.3), y: caja.y + Math.round(caja.h * 0.3) },
+        { x: caja.x + Math.round(caja.w * 0.55), y: caja.y + Math.round(caja.h * 0.6) },
+      )
+      dibujada = !JSON.parse(await app.evalua(posicion)).error
+    }
+    if (!dibujada) throw new Error('dibujar un rectángulo no crea ninguna figura')
 
     // La herramienta no salta sola: dibujar tres seguidos es lo normal.
     //
