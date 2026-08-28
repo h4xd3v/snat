@@ -962,10 +962,25 @@ prueba(
     if (!(await app.evalua(espera("document.querySelector('input.typing') !== null", 5))))
       throw new Error('no apareció el campo para escribir')
 
-    await app.evalua(`document.querySelector('input.typing')?.focus()`)
-    await app.escribe('Grande')
+    // Con reintento, como el caso de al lado: entre enfocar y teclear se cuela
+    // cualquier cosa, el texto va a parar a otro sitio y el campo se queda
+    // vacío. Sin esto, esta prueba fallaba con «no hay ninguna anotación», que
+    // habla de la carrera y no de lo que se está comprobando.
+    let escrito = ''
+    for (let intento = 0; intento < 3 && escrito !== 'Grande'; intento++) {
+      await app.evalua(`document.querySelector('input.typing')?.focus()`)
+      await app.escribe('Grande')
+      escrito = await app.evalua(`document.querySelector('input.typing')?.value ?? ''`)
+    }
+    if (escrito !== 'Grande') throw new Error(`se escribió «${escrito}» en vez de «Grande»`)
+
     await app.tecla({ key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
     await app.evalua(espera("document.querySelector('input.typing') === null", 5))
+
+    // Y esperar a que la nota exista de verdad antes de medirla.
+    if (!(await app.evalua(espera(`!JSON.parse(${cuerpoDeLetra}).error`, 5)))) {
+      throw new Error('la nota no llegó a dibujarse en el lienzo')
+    }
 
     const antes = JSON.parse(await app.evalua(cuerpoDeLetra))
     if (antes.error) throw new Error(`no se puede medir la nota: ${antes.error}`)
