@@ -422,18 +422,42 @@ function pointsOf(segment: { from: { x: number; y: number }; to: { x: number; y:
 /**
  * `true` si la anotación admite tiradores de redimensión.
  *
- * Solo las cajas. Un segmento se redimensiona moviendo sus extremos —que es
- * otra interacción, pendiente— y el texto cambia de tamaño desde la barra, no
- * estirándolo, para que el cuerpo de la letra sea un número redondo.
+ * Todo menos los segmentos, que se redimensionan moviendo sus extremos —otra
+ * interacción, todavía pendiente—.
+ *
+ * # El texto y las marcas también
+ *
+ * Antes no. El motivo escrito era que «el texto cambia de tamaño desde la
+ * barra, no estirándolo, para que el cuerpo de la letra sea un número redondo».
+ * Razonable, salvo por un detalle: **ese control de la barra nunca existió**.
+ * `fontSize` se quedaba en el 24 por defecto y nada en la interfaz lo tocaba,
+ * así que un texto o una marca de paso no se podían agrandar de ninguna manera.
+ *
+ * Lo reportó el usuario: «al anotar, asignar texto, no puedo cambiar de tamaño
+ * ni el texto ni los iconos, solo moverlos».
+ *
+ * Ahora se estiran como el resto. Ver [`isUniform`] para por qué estas van con
+ * proporción fija.
+ *
+ * # El resaltador entra de paso
+ *
+ * `highlight` es una caja igual que `rect`, y estaba fuera de la lista sin
+ * ningún motivo escrito. Un resaltado que no se puede ajustar es el mismo
+ * defecto: se dibuja del tamaño que salga y ahí se queda.
  */
 export function isResizable(annotation: Annotation): boolean {
-  // Una marca de paso se agranda subiendo el cuerpo de letra en la barra, no
-  // estirándola: así todas las de una guía miden lo mismo.
-  return (
-    annotation.kind === 'rect' ||
-    annotation.kind === 'ellipse' ||
-    annotation.kind === 'blur' ||
-    annotation.kind === 'pixelate' ||
-    annotation.kind === 'redact'
-  )
+  return annotation.kind !== 'arrow' && annotation.kind !== 'line'
+}
+
+/**
+ * `true` si la anotación solo debe escalarse manteniendo su proporción.
+ *
+ * Un rectángulo se estira a lo ancho o a lo alto y sigue siendo un rectángulo.
+ * Una letra estirada a lo ancho es una letra deformada, y una marca de paso
+ * aplastada deja de ser un círculo. Para estas el tamaño es **uno solo** —el
+ * cuerpo de letra—, así que los tiradores se limitan a las esquinas y la
+ * escala se resuelve con un único factor.
+ */
+export function isUniform(annotation: Annotation): boolean {
+  return annotation.kind === 'text' || annotation.kind === 'step' || annotation.kind === 'stamp'
 }

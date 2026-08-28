@@ -27,7 +27,7 @@
   } from '../types'
   import { backdropNode } from './backdrop'
   import * as model from './model'
-  import { applyMaskFilter, isResizable, toNode } from './shapes'
+  import { applyMaskFilter, isResizable, isUniform, toNode } from './shapes'
   import Toolbar from './Toolbar.svelte'
 
   interface Props {
@@ -538,6 +538,26 @@
 
     const node = selectedId === null ? undefined : painted.get(selectedId)
     if (node !== undefined && selected !== null && isResizable(selected)) {
+      // Un texto o una marca se escalan por un solo número, así que solo se
+      // ofrecen las esquinas y con la proporción atada: con los tiradores de
+      // los lados el usuario esperaría estirar solo el ancho, y lo que
+      // obtendría es la letra entera más grande.
+      const uniform = isUniform(selected)
+      transformer.keepRatio(uniform)
+      transformer.enabledAnchors(
+        uniform
+          ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
+          : [
+              'top-left',
+              'top-center',
+              'top-right',
+              'middle-left',
+              'middle-right',
+              'bottom-left',
+              'bottom-center',
+              'bottom-right',
+            ],
+      )
       transformer.nodes([node])
     } else {
       transformer.nodes([])

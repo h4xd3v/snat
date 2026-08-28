@@ -1,12 +1,12 @@
 {
-  "fecha": "2026-08-27",
-  "total": 885,
-  "pasan": 884,
-  "fallan": 1,
+  "fecha": "2026-08-28",
+  "total": 894,
+  "pasan": 894,
+  "fallan": 0,
   "ignoradas": 0,
   "uso": {
-    "total": 11,
-    "pasan": 10,
+    "total": 12,
+    "pasan": 12,
     "historias": [
       "HU-01",
       "HU-02",
@@ -114,11 +114,11 @@
       "uso": 0
     },
     "HU-15": {
-      "pasan": 56,
-      "fallan": 1,
+      "pasan": 66,
+      "fallan": 0,
       "ignoradas": 0,
-      "veredicto": "Fallan",
-      "uso": 5
+      "veredicto": "Pasan",
+      "uso": 6
     },
     "HU-16": {
       "pasan": 22,
@@ -2989,6 +2989,20 @@
       "hu": "HU-15",
       "origen": "Interfaz · model.test.ts",
       "modulo": "applyTransform",
+      "nombre": "agrandar sin límite tampoco se dispara",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
+      "nombre": "con las dos escalas distintas manda la mayor",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
       "nombre": "conserva el identificador y el estilo",
       "resultado": "Pasa"
     },
@@ -3072,15 +3086,15 @@
     {
       "hu": "HU-15",
       "origen": "Interfaz · model.test.ts",
-      "modulo": "historial",
-      "nombre": "el historial no tiene tope: aguanta cien ediciones",
+      "modulo": "applyTransform",
+      "nombre": "el cuerpo de letra se redondea a un entero",
       "resultado": "Pasa"
     },
     {
       "hu": "HU-15",
       "origen": "Interfaz · model.test.ts",
-      "modulo": "applyTransform",
-      "nombre": "el texto no cambia de cuerpo aunque se escale",
+      "modulo": "historial",
+      "nombre": "el historial no tiene tope: aguanta cien ediciones",
       "resultado": "Pasa"
     },
     {
@@ -3101,6 +3115,20 @@
       "hu": "HU-15",
       "origen": "Interfaz · model.test.ts",
       "modulo": "applyTransform",
+      "nombre": "encoger sin límite no deja una letra inagarrable",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
+      "nombre": "encoger un texto también le baja el cuerpo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
       "nombre": "escala un rectángulo desde su esquina superior izquierda",
       "resultado": "Pasa"
     },
@@ -3109,6 +3137,13 @@
       "origen": "Interfaz · model.test.ts",
       "modulo": "applyTransform",
       "nombre": "escala un segmento respecto a su primer extremo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
+      "nombre": "estirar un texto cambia su cuerpo de letra",
       "resultado": "Pasa"
     },
     {
@@ -3172,6 +3207,13 @@
       "origen": "Interfaz · model.test.ts",
       "modulo": "applyTransform",
       "nombre": "la transformación neutra no cambia nada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
+      "nombre": "mover un texto sin escalarlo no le toca el cuerpo",
       "resultado": "Pasa"
     },
     {
@@ -3331,8 +3373,22 @@
     {
       "hu": "HU-15",
       "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
+      "nombre": "un sello se escala igual que el texto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
       "modulo": "transformFromNode",
       "nombre": "una elipse escalada mantiene su borde izquierdo donde Konva lo deja",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Interfaz · model.test.ts",
+      "modulo": "applyTransform",
+      "nombre": "una marca de paso se escala igual que el texto",
       "resultado": "Pasa"
     },
     {
@@ -3354,7 +3410,7 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: texto sobre la captura",
       "nombre": "se puede escribir una nota",
-      "resultado": "Falla"
+      "resultado": "Pasa"
     },
     {
       "hu": "HU-15",
@@ -3368,6 +3424,13 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: cada anotación se puede seleccionar, mover y borrar",
       "nombre": "una figura seleccionada se puede redimensionar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Uso · aplicación construida",
+      "modulo": "HU-15: texto sobre la captura",
+      "nombre": "una nota se puede agrandar arrastrando su tirador",
       "resultado": "Pasa"
     },
     {

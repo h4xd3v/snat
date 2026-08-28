@@ -18,6 +18,8 @@ import {
   tornEdge,
   defaultStyle,
   emptyDoc,
+  MAX_FONT_SIZE,
+  MIN_FONT_SIZE,
   find,
   isIrreversible,
   isMask,
@@ -288,12 +290,79 @@ describe('applyTransform', () => {
     expect(applyTransform(note, drag)).toMatchObject({ at: { x: 14, y: -1 } })
   })
 
-  it('el texto no cambia de cuerpo aunque se escale', () => {
-    // Estirar un tirador daría tamaños como 23,4 px; el cuerpo se elige en la barra.
-    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
-    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 4, scaleY: 4 })
+  // --- Cuerpo de letra al escalar ---
+  //
+  // Aquí había una prueba llamada «el texto no cambia de cuerpo aunque se
+  // escale», que **afirmaba el defecto**: decía que estirar un texto no debía
+  // hacer nada, apoyándose en que el cuerpo se elegía en la barra. Ese control
+  // de la barra nunca llegó a existir, así que lo que la prueba protegía era un
+  // texto imposible de agrandar por ningún camino.
 
-    expect(scaled.style.fontSize).toBe(style.fontSize)
+  it('estirar un texto cambia su cuerpo de letra', () => {
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 2, scaleY: 2 })
+
+    expect(scaled.style.fontSize).toBe(style.fontSize * 2)
+  })
+
+  it('encoger un texto también le baja el cuerpo', () => {
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 0.5, scaleY: 0.5 })
+
+    expect(scaled.style.fontSize).toBe(style.fontSize / 2)
+  })
+
+  it('una marca de paso se escala igual que el texto', () => {
+    const step: Annotation = { id: '1', kind: 'step', style, at: { x: 0, y: 0 } }
+    const scaled = applyTransform(step, { dx: 0, dy: 0, scaleX: 3, scaleY: 3 })
+
+    expect(scaled.style.fontSize).toBe(style.fontSize * 3)
+  })
+
+  it('un sello se escala igual que el texto', () => {
+    const stamp: Annotation = { id: '1', kind: 'stamp', style, at: { x: 0, y: 0 }, glyph: 'tick' }
+    const scaled = applyTransform(stamp, { dx: 0, dy: 0, scaleX: 2, scaleY: 2 })
+
+    expect(scaled.style.fontSize).toBe(style.fontSize * 2)
+  })
+
+  it('con las dos escalas distintas manda la mayor', () => {
+    // Los tiradores van con proporción atada, pero un gesto torcido puede
+    // entregar dos factores distintos. Quedarse con el mayor evita que la letra
+    // encoja mientras el usuario la está agrandando.
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 2, scaleY: 1.2 })
+
+    expect(scaled.style.fontSize).toBe(style.fontSize * 2)
+  })
+
+  it('el cuerpo de letra se redondea a un entero', () => {
+    // Un `fontSize` de 23,4 px se acabaría escribiendo en el archivo exportado;
+    // los tamaños de letra son enteros en todo lo demás.
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 1.13, scaleY: 1.13 })
+
+    expect(Number.isInteger(scaled.style.fontSize)).toBe(true)
+  })
+
+  it('encoger sin límite no deja una letra inagarrable', () => {
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 0.001, scaleY: 0.001 })
+
+    expect(scaled.style.fontSize).toBe(MIN_FONT_SIZE)
+  })
+
+  it('agrandar sin límite tampoco se dispara', () => {
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 1000, scaleY: 1000 })
+
+    expect(scaled.style.fontSize).toBe(MAX_FONT_SIZE)
+  })
+
+  it('mover un texto sin escalarlo no le toca el cuerpo', () => {
+    const note: Annotation = { id: '1', kind: 'text', style, at: { x: 0, y: 0 }, text: 'Hola' }
+
+    expect(applyTransform(note, drag).style.fontSize).toBe(style.fontSize)
   })
 
   it('no muta la anotación que recibe', () => {

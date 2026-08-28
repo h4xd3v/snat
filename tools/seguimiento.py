@@ -445,6 +445,24 @@ HISTORIAS: list[Historia] = [
         "Completada", "Sí", "Pruebas de plantillas de nombre y de entrega",
         "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f", "",
     ),
+    Historia(
+        "HU-31", "3 · Biblioteca", "Álbumes de proyecto y borrado en lote",
+        "Agrupar capturas en álbumes con nombre para trabajar por proyecto, ver "
+        "solo las de uno, y marcar varias a la vez para quitarlas o borrarlas.",
+        "Una captura puede estar en varios álbumes; ver un álbum enseña solo lo "
+        "suyo; marcar varias y borrarlas pide confirmación y distingue quitar "
+        "del índice de borrar el archivo; vaciar un álbum no borra sus imágenes.",
+        "Pendiente", "No", "",
+        "", "", "2026-08-27", "",
+        "Pedida por el usuario: «de la biblioteca crear álbumes, ya que ciertas "
+        "imágenes las voy a trabajar en proyectos y solo quiero tener vista de "
+        "ese proyecto, además de la opción de seleccionar y eliminar». "
+        "Ojo al solape: las etiquetas de HU-26 ya permiten agrupar y filtrar, y "
+        "la galería ya sabe marcar varias capturas para combinarlas. Lo que hoy "
+        "no existe es el borrado en lote —solo se borra de una en una— ni un "
+        "álbum como objeto con nombre propio y orden. Antes de implementarla "
+        "conviene decidir si un álbum es algo más que una etiqueta.",
+    ),
 ]
 
 # --- Trazabilidad de pruebas ---

@@ -8,7 +8,7 @@
 | **Plataforma** | Windows 10 / 11 (x64) |
 | **Lenguaje** | Rust (backend/motor) + TypeScript (UI del editor vía Tauri) |
 | **Equipo** | 1 desarrollador |
-| **Alcance** | 30 historias de usuario (HU-01 a HU-30) |
+| **Alcance** | 31 historias de usuario (HU-01 a HU-31); HU-31 pedida después del cierre inicial |
 | **Duración estimada** | ~12 meses hasta v1.0 (MVP usable en el mes 3) |
 
 ---
@@ -110,10 +110,14 @@ snat/
 
 **Entregable:** v0.3 — flujo captura → editar → exportar completo.
 
-### Fase 3 — Biblioteca y productividad (Semanas 21–26) · HU-23, 24, 25, 26
+### Fase 3 — Biblioteca y productividad (Semanas 21–26) · HU-23, 24, 25, 26, 31
 
 - HU-25 Biblioteca automática: toda captura se indexa en SQLite con fecha, aplicación de origen, dimensiones y miniatura; vista de galería con búsqueda y filtros.
 - HU-26 Etiquetas y favoritos.
+- HU-31 Álbumes de proyecto y borrado en lote: agrupar capturas en álbumes con nombre,
+  ver solo las de uno, y marcar varias a la vez para quitarlas del índice o borrarlas.
+  **Pendiente.** Solapa en parte con las etiquetas de HU-26, que ya agrupan y filtran;
+  lo que hoy no existe es el borrado en lote ni el álbum como objeto con nombre y orden.
 - HU-23 OCR con `Windows.Media.Ocr`: botón "Grab Text" en el editor y búsqueda por texto dentro de la biblioteca (indexar el OCR de cada captura — diferenciador fuerte).
 - HU-24 Plantillas: layouts prediseñados (guía paso a paso, comparación lado a lado, ficha con título) donde se arrastran capturas.
 

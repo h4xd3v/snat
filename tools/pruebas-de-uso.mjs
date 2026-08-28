@@ -179,6 +179,28 @@ const tamano = `(() => {
   })
 })()`
 
+/**
+ * Cuerpo de letra de la última anotación dibujada.
+ *
+ * Se lo pregunta al nodo de Konva, que es donde acaba lo que dice el modelo. Un
+ * texto que no se puede agrandar da siempre el mismo número por mucho que se
+ * arrastre su tirador.
+ */
+const cuerpoDeLetra = `(() => {
+  if (typeof window.Konva === 'undefined') return JSON.stringify({ error: 'Konva no es accesible' })
+  const escenario = ${VIVO}
+  if (!escenario) return JSON.stringify({ error: 'no hay escenario vivo' })
+
+  const figuras = escenario.getLayers()[0].getChildren().filter((n) => n.name() === 'annotation')
+  const figura = figuras[figuras.length - 1]
+  if (!figura) return JSON.stringify({ error: 'no hay ninguna anotación' })
+  if (typeof figura.fontSize !== 'function') {
+    return JSON.stringify({ error: 'la última anotación no tiene cuerpo de letra' })
+  }
+
+  return JSON.stringify({ cuerpo: Math.round(figura.fontSize()) })
+})()`
+
 /** Dónde está, en la pantalla, el tirador de la esquina inferior derecha. */
 const tiradorEsquina = `(() => {
   const escenario = ${VIVO}
@@ -915,6 +937,60 @@ prueba(
     // La nota tiene que haber quedado en el documento.
     if (!(await app.evalua(espera(deshacer, 5)))) {
       throw new Error('la nota no quedó en el documento: no hay nada que deshacer')
+    }
+  },
+)
+
+prueba(
+  'una nota se puede agrandar arrastrando su tirador',
+  'HU-15: texto sobre la captura',
+  async (app) => {
+    // Reportado: «al anotar, asignar texto, no puedo cambiar de tamaño ni el
+    // texto ni los iconos, solo moverlos».
+    //
+    // El motivo estaba escrito en el código: el texto se cambiaba de tamaño
+    // «desde la barra». Pero ese control nunca existió, así que el cuerpo se
+    // quedaba en el 24 por defecto y no había forma de tocarlo.
+    const caja = await abreElEditor(app)
+
+    await eligeHerramienta(app, 'Texto')
+    const punto = { x: caja.x + 200, y: caja.y + 120, button: 'left', clickCount: 1 }
+    await app.raton('mouseMoved', { ...punto, buttons: 0 })
+    await app.raton('mousePressed', { ...punto, buttons: 1 })
+    await app.raton('mouseReleased', { ...punto, buttons: 0 })
+
+    if (!(await app.evalua(espera("document.querySelector('input.typing') !== null", 5))))
+      throw new Error('no apareció el campo para escribir')
+
+    await app.evalua(`document.querySelector('input.typing')?.focus()`)
+    await app.escribe('Grande')
+    await app.tecla({ key: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+    await app.evalua(espera("document.querySelector('input.typing') === null", 5))
+
+    const antes = JSON.parse(await app.evalua(cuerpoDeLetra))
+    if (antes.error) throw new Error(`no se puede medir la nota: ${antes.error}`)
+
+    // Seleccionarla para que salgan los tiradores.
+    await eligeHerramienta(app, 'Seleccionar')
+    const sobre = { ...punto, buttons: 0 }
+    await app.raton('mouseMoved', sobre)
+    await app.raton('mousePressed', { ...punto, buttons: 1 })
+    await app.raton('mouseReleased', sobre)
+    await app.evalua(espera('true', 1))
+
+    const tirador = JSON.parse(await app.evalua(tiradorEsquina))
+    if (tirador.error) {
+      throw new Error(`la nota no ofrece tiradores: ${tirador.error}`)
+    }
+
+    await arrastra(app, { x: tirador.x, y: tirador.y }, { x: tirador.x + 120, y: tirador.y + 120 })
+
+    const despues = JSON.parse(await app.evalua(cuerpoDeLetra))
+    if (despues.error) throw new Error(`no se puede medir la nota: ${despues.error}`)
+    if (despues.cuerpo <= antes.cuerpo) {
+      throw new Error(
+        `arrastrar el tirador no agrandó la letra: sigue en ${antes.cuerpo} px`,
+      )
     }
   },
 )

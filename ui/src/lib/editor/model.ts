@@ -840,10 +840,41 @@ export function applyTransform(annotation: Annotation, transform: Transform): An
     }
     case 'step':
     case 'stamp':
-    case 'text':
-      return { ...annotation, at: { x: annotation.at.x + dx, y: annotation.at.y + dy } }
+    case 'text': {
+      // Su tamaño es uno solo —el cuerpo de letra—, así que la escala se
+      // resuelve con un factor único y no con dos.
+      //
+      // Se toma el mayor de los dos y no el promedio: al arrastrar una esquina
+      // en diagonal los dos vienen casi iguales, pero si el gesto sale torcido
+      // el promedio encoge lo que el usuario estaba agrandando, y eso se siente
+      // como que el tirador se resiste.
+      const factor = Math.max(scaleX, scaleY)
+
+      return {
+        ...annotation,
+        at: { x: annotation.at.x + dx, y: annotation.at.y + dy },
+        style: { ...annotation.style, fontSize: scaledFont(annotation.style.fontSize, factor) },
+      }
+    }
   }
 }
+
+/**
+ * Cuerpo de letra tras escalarlo, dentro de lo que se puede leer y manejar.
+ *
+ * El mínimo evita que un tirón hacia dentro deje una letra de un píxel que
+ * después no se puede volver a agarrar; el máximo, que un arrastre largo la
+ * dispare a un tamaño en el que ya no cabe nada.
+ */
+function scaledFont(current: number, factor: number): number {
+  return Math.round(Math.min(MAX_FONT_SIZE, Math.max(MIN_FONT_SIZE, current * factor)))
+}
+
+/** Cuerpo de letra más pequeño que se deja poner. */
+export const MIN_FONT_SIZE = 8
+
+/** Cuerpo de letra más grande que se deja poner. */
+export const MAX_FONT_SIZE = 400
 
 /**
  * Posición y escala de un nodo del lienzo, sin depender de Konva.
