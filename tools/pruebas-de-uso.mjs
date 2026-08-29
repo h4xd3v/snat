@@ -600,6 +600,30 @@ prueba(
         throw new Error(`el logo dejado en la carpeta no salió en Ajustes (hay ${cuantos})`)
       }
 
+      // El logo tiene que **verse**, no solo estar en el DOM.
+      //
+      // Aquí estaba el defecto: la carpeta de logos no estaba en el ámbito del
+      // protocolo `asset:`, así que el WebView se negaba a cargar la imagen y
+      // los ajustes enseñaban el icono de imagen rota. Y eso no falla de forma
+      // visible —no hay excepción ni error en consola—, así que una prueba que
+      // solo mire si el `<img>` existe pasa con el defecto delante.
+      const pintado = await app.evalua(
+        espera(
+          `(() => {
+            const img = [...document.querySelectorAll('.logos img')]
+              .find((i) => (i.alt ?? '') === ${JSON.stringify(nombre)})
+            return img?.complete === true && img.naturalWidth > 0
+          })()`,
+          15,
+        ),
+      )
+      if (!pintado) {
+        throw new Error(
+          'el logo aparece en la lista pero el WebView no llegó a cargarlo: ' +
+            'seguramente su carpeta no está en el ámbito del protocolo asset:',
+        )
+      }
+
       // Elegirlo, y **esperar a que la elección se vea** antes de encender.
       //
       // Los dos cambios pasan por la misma configuración, y cada uno la copia

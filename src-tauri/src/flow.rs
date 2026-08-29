@@ -306,10 +306,10 @@ pub async fn run(
         return Ok(None);
     }
 
-    // Aunque no haya retraso, el compositor necesita un fotograma para retirar
-    // la ventana de la pantalla; sin esta pausa Snat se captura a sí mismo.
+    // Aunque no haya retraso —y aunque lo haya—, no se captura hasta que la
+    // ventana haya salido de la pantalla de verdad. Ver [`wait_until_hidden`].
     if was_visible {
-        tokio::time::sleep(Duration::from_millis(120)).await;
+        wait_until_hidden(app).await;
     }
 
     let outcome = {
@@ -336,6 +336,33 @@ fn hide_main_window(app: &AppHandle) -> bool {
         tracing::warn!(?err, "no se pudo ocultar la ventana antes de capturar");
     }
     visible
+}
+
+/// Espera a que la ventana principal haya salido de la pantalla de verdad.
+///
+/// Ocultar una ventana no la borra al instante: `hide` quita el estilo y el
+/// compositor retira los píxeles en la composición siguiente. Capturar entre
+/// esas dos cosas mete a Snat en su propia captura.
+///
+/// Antes esto era un `sleep` de 120 ms, o sea una apuesta sobre lo que tarda un
+/// fotograma. Ver [`snat_capture::window::wait_until_gone`], que en vez de
+/// apostar espera a que Windows lo confirme.
+///
+/// Se hace en un hilo aparte porque bloquea: `DwmFlush` duerme hasta la
+/// composición siguiente, y hacerlo en el hilo asíncrono pararía todo lo demás.
+pub(crate) async fn wait_until_hidden(app: &AppHandle) {
+    let Some(window) = app.get_webview_window("main") else { return };
+    let Ok(handle) = window.hwnd() else {
+        // Sin manejador no hay a quién preguntar; queda la espera de antes.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        return;
+    };
+
+    let id = handle.0 as usize as u32;
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        snat_capture::window::wait_until_gone(id, Duration::from_millis(600))
+    })
+    .await;
 }
 
 /// Vuelve a mostrar la ventana principal si procede.

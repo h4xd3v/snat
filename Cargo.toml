@@ -54,6 +54,9 @@ windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
     "Win32_UI_WindowsAndMessaging",
+    # Esperar al compositor antes de capturar (HU-01). Sin esto solo queda
+    # dormir un rato y confiar en que la ventana ya se haya retirado.
+    "Win32_Graphics_Dwm",
     # Reconocimiento de texto (HU-23).
     "Media_Ocr",
     "Graphics_Imaging",

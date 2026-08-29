@@ -65,8 +65,8 @@ fn main() {
             //
             // Pidiéndola desde `snat_core::paths`, que es quien decide dónde se
             // escriben, las dos no pueden volver a separarse.
-            if let Err(err) = allow_thumbnails(handle) {
-                tracing::warn!(?err, "la galería no podrá mostrar miniaturas");
+            if let Err(err) = allow_asset_folders(handle) {
+                tracing::warn!(?err, "la interfaz no podrá mostrar miniaturas ni logos");
             }
 
             library::install(handle);
@@ -176,7 +176,7 @@ fn main() {
         });
 }
 
-/// Permite al WebView leer la carpeta de miniaturas.
+/// Permite al WebView leer las carpetas cuyas imágenes enseña la interfaz.
 ///
 /// # Por qué no basta con `tauri.conf.json`
 ///
@@ -187,19 +187,30 @@ fn main() {
 /// dejó de enseñar imágenes y no había error por ninguna parte, porque el
 /// WebView se limita a no cargarlas.
 ///
-/// Declarándola en código, la ruta sale de un único sitio.
+/// Declarándolas en código, las rutas salen de un único sitio.
+///
+/// # Toda carpeta que la interfaz enseñe tiene que estar aquí
+///
+/// Y es fácil olvidarlo, porque **no falla**: no hay excepción, ni error en la
+/// consola, ni nada en el registro. La imagen simplemente no aparece.
+///
+/// Pasó dos veces. Primero con las miniaturas, que es lo que motivó esta
+/// función. Y otra vez con los logos de la marca de agua (HU-32): se añadió la
+/// carpeta nueva y no se añadió aquí, así que los ajustes enseñaban el icono de
+/// imagen rota con el nombre del archivo al lado.
 ///
 /// # Errors
 ///
 /// Devuelve el error del núcleo si no se puede resolver el perfil del usuario.
-fn allow_thumbnails(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+fn allow_asset_folders(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::Manager;
 
-    let dir = snat_core::paths::thumbnails_dir()?;
-    snat_core::paths::ensure_dir(&dir)?;
+    for dir in [snat_core::paths::thumbnails_dir()?, snat_core::paths::logos_dir()?] {
+        snat_core::paths::ensure_dir(&dir)?;
+        app.asset_protocol_scope().allow_directory(&dir, true)?;
+        tracing::debug!(ruta = %dir.display(), "carpeta visible para la interfaz");
+    }
 
-    app.asset_protocol_scope().allow_directory(&dir, true)?;
-    tracing::debug!(ruta = %dir.display(), "miniaturas visibles para la interfaz");
     Ok(())
 }
 

@@ -1,12 +1,12 @@
 {
-  "fecha": "2026-08-28",
+  "fecha": "2026-08-29",
   "total": 925,
-  "pasan": 923,
-  "fallan": 2,
+  "pasan": 922,
+  "fallan": 3,
   "ignoradas": 0,
   "uso": {
     "total": 13,
-    "pasan": 12,
+    "pasan": 11,
     "historias": [
       "HU-01",
       "HU-02",
@@ -115,8 +115,8 @@
       "uso": 0
     },
     "HU-15": {
-      "pasan": 65,
-      "fallan": 1,
+      "pasan": 64,
+      "fallan": 2,
       "ignoradas": 0,
       "veredicto": "Fallan",
       "uso": 6
@@ -3418,7 +3418,7 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: texto sobre la captura",
       "nombre": "se puede escribir una nota",
-      "resultado": "Pasa"
+      "resultado": "Falla"
     },
     {
       "hu": "HU-15",

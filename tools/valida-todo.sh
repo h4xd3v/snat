@@ -52,6 +52,19 @@ rm -f "$uso"
 # `localhost` y no `127.0.0.1`: el depurador de WebView2 a veces solo escucha en
 # `[::1]`, y con la dirección fija el guion daría por cerrada una ventana abierta.
 if curl -s --max-time 2 "http://localhost:${SNAT_PUERTO:-9223}/json/list" > /dev/null 2>&1; then
+  # La ventana, al frente, justo antes de empezar.
+  #
+  # Las pruebas de Rust que van delante graban la pantalla y abren la cámara
+  # durante minutos, y en el camino se llevan el foco. Sin devolverlo, los casos
+  # del editor fallan con «no apareció el campo para escribir» o «dibujar un
+  # rectángulo no crea ninguna figura»: en segundo plano el navegador deja de
+  # entregar fotogramas y el reparto del foco cambia.
+  #
+  # Son fallos que hablan de esta máquina y no de Snat, y se colaban en el libro
+  # de seguimiento como si fueran defectos.
+  powershell -NoProfile -ExecutionPolicy Bypass -File tools/al-frente.ps1     || echo "  (sin poder traer la ventana al frente; puede haber fallos del editor)"
+  sleep 2
+
   node tools/pruebas-de-uso.mjs "${SNAT_PUERTO:-9223}" "$uso" \
     > "$evidencia/uso.log" 2>&1 || echo "  (hubo fallos; siguen en el informe)"
 else

@@ -1,9 +1,14 @@
 //! Enumeración y captura de ventanas (HU-03).
 
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 use snat_core::Rect;
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_TOOLWINDOW};
+use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_EXSTYLE, GetWindowLongPtrW, IsWindowVisible, WS_EX_TOOLWINDOW,
+};
 use xcap::Window;
 
 use crate::error::{CaptureError, Result};
@@ -159,6 +164,59 @@ pub fn capture_window(id: u32) -> Result<Screenshot> {
         info.bounds,
         CaptureSource::Window { id: info.id, app: info.app_name.clone() },
     ))
+}
+
+/// Espera a que una ventana haya desaparecido de la pantalla.
+///
+/// Devuelve `true` si se fue dentro del plazo, y `false` si se agotó.
+///
+/// # Por qué hace falta, y por qué no basta con dormir
+///
+/// Snat se esconde antes de capturar para no salir en sus propias capturas.
+/// Pero `ShowWindow(SW_HIDE)` vuelve **antes** de que la imagen deje de estar en
+/// pantalla: quita el estilo de visible y el compositor de Windows retira los
+/// píxeles en la composición siguiente.
+///
+/// Lo que había era `sleep(120 ms)` con un comentario reconociendo que era una
+/// suposición sobre lo que tarda un fotograma. En una máquina holgada sobra; en
+/// una cargada, o con las animaciones de ventana activadas, puede no llegar, y
+/// entonces Snat sale en su propia captura sin que nada avise.
+///
+/// Esto no supone: pregunta. Espera a que Windows diga que la ventana ya no está
+/// visible, y luego a que el compositor termine la pasada en la que la retira.
+/// `DwmFlush` bloquea exactamente hasta eso.
+///
+/// El plazo es un tope de seguridad, no el mecanismo: si Windows no contestara,
+/// vale más capturar de más que quedarse colgado.
+#[must_use]
+pub fn wait_until_gone(id: u32, timeout: Duration) -> bool {
+    let hwnd = HWND(id as usize as *mut core::ffi::c_void);
+    let deadline = Instant::now() + timeout;
+
+    loop {
+        // SAFETY: el identificador viene de la enumeración del sistema; si la
+        // ventana ya no existe, devuelve falso, que es lo que se está esperando.
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            tracing::warn!(id, "la ventana seguía visible al agotarse la espera");
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(8));
+    }
+
+    // Ya no está en el estilo; ahora que el compositor pinte sin ella.
+    //
+    // Dos pasadas y no una: la primera termina la composición que estuviera en
+    // curso —que todavía puede llevar la ventana—, y la segunda es la primera
+    // que se compone ya sin ella.
+    for _ in 0..2 {
+        // SAFETY: no tiene precondiciones; devuelve error si DWM está apagado.
+        let _ = unsafe { DwmFlush() };
+    }
+
+    true
 }
 
 /// Ventana más al frente que contiene el punto indicado.

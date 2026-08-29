@@ -68,10 +68,11 @@ pub async fn open(app: &AppHandle, mode: Mode) -> Result<()> {
     let was_visible = hide_main_window(app);
     app.state::<AppState>().remember_main_visible(was_visible);
 
-    // El compositor necesita un fotograma para retirar la ventana; sin esta
-    // pausa Snat aparecería en el fondo congelado.
+    // No se congela el escritorio hasta que la ventana haya salido de la
+    // pantalla de verdad; si no, Snat aparecería dentro del fondo congelado y
+    // ahí se queda para siempre. Ver [`crate::flow::wait_until_hidden`].
     if was_visible {
-        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        crate::flow::wait_until_hidden(app).await;
     }
 
     let include_cursor = app.state::<AppState>().config().capture.include_cursor;
