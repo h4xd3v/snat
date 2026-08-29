@@ -16,10 +16,16 @@
 // el navegador deja de entregar fotogramas y cambia el reparto del foco, y los
 // casos del editor fallan por eso y no por lo que comprueban.
 //
-// Aun así queda alguna intermitencia: de cada cinco pasadas, una suele fallar en
-// un caso del editor por una carrera al montarse la vista. Los reintentos y las
-// esperas de este archivo la reducen, no la eliminan. Un fallo aislado que no se
-// repite merece una segunda pasada antes de darlo por bueno.
+// Lo que durante un tiempo se dio por «intermitencia del editor» —un caso de
+// cada cinco fallando por una carrera al montar la vista— no lo era: era que
+// `abreElEditor` daba por buena la captura **anterior**. Está contado donde se
+// arregló. Desde entonces, tres pasadas completas seguidas en verde.
+//
+// La lección, por si vuelve a pasar: un fallo que se repite no se arregla
+// añadiendo esperas hasta que salga verde. Aquí se probaron cuatro hipótesis
+// —el ritmo del arrastre, la escala del escenario, un escenario muerto en
+// `Konva.stages`, el editor sucio del caso anterior— y las cuatro se
+// **midieron y resultaron falsas** antes de dar con la de verdad.
 //
 // # Por qué hace falta esto
 //
@@ -46,6 +52,21 @@ const PUERTO = Number(process.argv[2] ?? 9223)
 
 // Adónde va el informe, si se pide uno. Lo lee `tools/trazabilidad.py`.
 const INFORME = process.argv[3] ?? null
+
+/**
+ * Correr solo los casos cuyo nombre contenga este texto: `SNAT_SOLO=tirador`.
+ *
+ * Es para diagnosticar, no para el uso normal. Cuando un caso falla dentro de
+ * la tanda y pasa al probarlo aparte, la diferencia está en lo que dejan los
+ * casos anteriores, y sin poder repetir un subconjunto eso se investiga a
+ * ciegas: cada pasada completa cuesta minutos y vuelve a barajar la
+ * intermitencia.
+ *
+ * Con el filtro puesto **no se escribe el informe**. Una tanda parcial en el
+ * libro de seguimiento diría que las demás historias no se probaron, que es
+ * peor que no decir nada.
+ */
+const SOLO = process.env.SNAT_SOLO ?? null
 
 // --- Conexión con la ventana ---
 
@@ -234,11 +255,74 @@ const tiradorEsquina = `(() => {
   })
 })()`
 
+/**
+ * Por qué no hay ninguna figura tras dibujar, con el estado delante.
+ *
+ * «Dibujar un rectángulo no crea ninguna figura» solo dice que no hay figura, y
+ * las causas posibles son varias: el escenario sin montar, la herramienta que no
+ * quedó activa, el arrastre que no llegó a procesarse. Sin distinguirlas se
+ * acaba probando arreglos a ciegas —cosa que pasó, tres veces— en vez de
+ * mirando dónde se rompió.
+ */
+async function porQueNoHayFigura(app) {
+  const estado = await app.evalua(`(() => {
+    if (typeof window.Konva === 'undefined') return JSON.stringify({ konva: false })
+
+    const escenario = ${VIVO}
+    if (!escenario) return JSON.stringify({ konva: true, escenario: false })
+
+    const capa = escenario.getLayers()[0]
+    return JSON.stringify({
+      lienzo: [escenario.width(), escenario.height()],
+      hijos: capa.getChildren().length,
+      nombres: capa.getChildren().map((n) => n.name() || n.className).slice(0, 6),
+      herramientas: [...document.querySelectorAll('button[aria-pressed="true"]')]
+        .map((b) => (b.getAttribute('aria-label') ?? b.textContent).trim())
+        .filter((t) => t && !t.startsWith('Color') && !t.startsWith('Grosor')),
+    })
+  })()`)
+
+  return `dibujar un rectángulo no crea ninguna figura; estado: ${estado}`
+}
+
+/**
+ * Pulsa con el ratón en un punto de la página, con el ritmo de una mano.
+ *
+ * Igual que en [`arrastra`], las pausas se pusieron culpando al ritmo de «no
+ * apareció el campo para escribir», y la causa era otra: el lienzo estaba
+ * tapado por la cuenta atrás. Se quedan por realismo, no porque arreglen eso.
+ */
+async function pulsaEn(app, punto) {
+  const comun = { button: 'left', clickCount: 1 }
+  const respira = () => new Promise((listo) => setTimeout(listo, 40))
+
+  await app.raton('mouseMoved', { ...punto, ...comun, buttons: 0 })
+  await respira()
+  await app.raton('mousePressed', { ...punto, ...comun, buttons: 1 })
+  await respira()
+  await app.raton('mouseReleased', { ...punto, ...comun, buttons: 0 })
+  await respira()
+}
+
 /** Arrastra el raton por la pagina, paso a paso. */
 async function arrastra(app, desde, hasta) {
   const comun = { button: 'left', clickCount: 1 }
+
+  // Una pausa entre cada paso, como la mano de una persona.
+  //
+  // Se pusieron creyendo que el arrastre fallaba por ir demasiado seguido, y
+  // **eso resultó ser falso**: con el editor ya despejado, seis movimientos sin
+  // ninguna pausa dibujan igual de bien que con ellas (se midió, tres de tres
+  // en cada variante). El fallo era que la cuenta atrás tapaba el lienzo.
+  //
+  // Se quedan porque un arrastre a ritmo humano es lo que estas pruebas dicen
+  // hacer, no porque arreglen nada. Si alguna vez estorban, se pueden quitar.
+  const respira = () => new Promise((listo) => setTimeout(listo, 40))
+
   await app.raton('mouseMoved', { ...desde, ...comun, buttons: 0 })
   await app.raton('mousePressed', { ...desde, ...comun, buttons: 1 })
+  await respira()
+
   for (let i = 1; i <= 6; i++) {
     await app.raton('mouseMoved', {
       x: Math.round(desde.x + ((hasta.x - desde.x) * i) / 6),
@@ -246,7 +330,9 @@ async function arrastra(app, desde, hasta) {
       ...comun,
       buttons: 1,
     })
+    await respira()
   }
+
   await app.raton('mouseReleased', { ...hasta, ...comun, buttons: 0 })
   await app.evalua(espera('true', 1))
 }
@@ -256,9 +342,32 @@ async function abreElEditor(app) {
   // Si ya está abierto, sirve: reabrirlo solo alarga la prueba.
   if (!(await app.evalua("document.querySelector('.konvajs-content') !== null"))) {
     if (!(await app.evalua(ve('Capturar')))) throw new Error('no hay pestaña Capturar')
+
+    // Se espera a la captura **nueva**, no a que haya alguna.
+    //
+    // Con «hay una preview» bastaba la de la pasada anterior, que ya estaba en
+    // pantalla: la espera se cumplía al instante, se pulsaba «Anotar» con la
+    // captura vieja y el editor se abría **mientras la cuenta atrás de la
+    // nueva seguía corriendo**. De ahí venía todo lo demás: la cuenta atrás
+    // encima del lienzo comiéndose los clics, y el editor cerrándose solo al
+    // llegar la captura nueva. Comparar la imagen anterior con la de ahora es
+    // lo que distingue una captura de la otra.
+    const anterior = await app.evalua(`document.querySelector('.preview img')?.src ?? ''`)
     await app.evalua(pulsa('Capturar '))
-    if (!(await app.evalua(espera("document.querySelector('.preview img') !== null", 20))))
-      throw new Error('la captura no llegó a hacerse')
+    const llego = await app.evalua(
+      espera(
+        `(() => {
+          const img = document.querySelector('.preview img')
+          return !!img && img.src !== '' && img.src !== ${JSON.stringify(anterior)}
+        })()`,
+        25,
+      ),
+    )
+    if (!llego) throw new Error('la captura no llegó a hacerse')
+
+    // Y a que la cuenta atrás se haya ido de la pantalla.
+    if (!(await app.evalua(espera("document.querySelector('.countdown') === null", 10))))
+      throw new Error('la cuenta atrás de la captura no se retiró')
 
     // Se reintenta el clic: conducir una interfaz de verdad tiene carreras, y un
     // clic que llega mientras la vista se está montando no hace nada. Reintentar
@@ -302,10 +411,12 @@ async function abreElEditor(app) {
   // Y a que el escenario de Konva esté montado y con su fondo dentro.
   //
   // Que el lienzo tenga el tamaño definitivo no basta: el escenario se crea al
-  // cargar la imagen, y hasta entonces un arrastre sobre él no dibuja nada. El
-  // caso de redimensionar fallaba por esto dos pasadas seguidas con «dibujar un
-  // rectángulo no crea ninguna figura», mientras el redimensionado funcionaba
-  // perfectamente al probarlo aparte —porque aparte había pausas de sobra.
+  // cargar la imagen, y hasta entonces un arrastre sobre él no dibuja nada.
+  //
+  // Esto se añadió creyendo que explicaba los fallos del editor, y no los
+  // explicaba: se midió después que el escenario ya estaba vivo, con su tamaño
+  // y su escala definitivos, en todas las pasadas que fallaban. La condición es
+  // correcta y se queda, pero no era la que faltaba.
   const vivo = await app.evalua(
     espera(
       `(() => {
@@ -318,6 +429,56 @@ async function abreElEditor(app) {
   )
   if (!vivo) throw new Error('el escenario del editor no llegó a montarse')
   if (!estable) throw new Error('el lienzo del editor no llegó a un tamaño estable')
+
+  // Y a que **no quede nada tapando el lienzo**, ni la ventana sin el foco.
+  //
+  // Esta era la causa de los tres fallos del editor, y no se parecía en nada a
+  // lo que decían: la cuenta atrás de la captura (`div.countdown`) sigue
+  // dibujada por encima del lienzo alrededor de un segundo y medio después de
+  // que el editor esté montado, con su tamaño ya estable y el escenario vivo.
+  // Se come los clics: el escenario no recibe ni un `mousedown`, así que no se
+  // dibuja nada, no hay nada que seleccionar y el campo de texto no se abre.
+  //
+  // Se vio espiando los eventos del escenario durante el arrastre: el diario
+  // salía vacío. Hasta entonces las hipótesis —el ritmo del arrastre, la escala
+  // del escenario, un escenario muerto en `Konva.stages`, el editor sucio del
+  // caso anterior— se midieron una a una y las cuatro eran falsas.
+  //
+  // Se mira el punto donde empiezan los arrastres y el centro, y se espera
+  // también al foco: la ventana se esconde para capturar y tarda unos dos
+  // segundos y medio en recuperarlo.
+  const despejado = await app.evalua(
+    espera(
+      `(() => {
+        if (!document.hasFocus()) return false
+        const c = document.querySelector('.konvajs-content')
+        if (!c) return false
+        const r = c.getBoundingClientRect()
+        const suyo = (fx, fy) => {
+          const n = document.elementFromPoint(
+            Math.round(r.left + r.width * fx),
+            Math.round(r.top + r.height * fy),
+          )
+          return !!n && c.contains(n)
+        }
+        return suyo(0.3, 0.3) && suyo(0.5, 0.5)
+      })()`,
+      15,
+    ),
+  )
+  if (!despejado) {
+    const tapa = await app.evalua(`(() => {
+      const c = document.querySelector('.konvajs-content')
+      if (!c) return 'el lienzo desapareció'
+      const r = c.getBoundingClientRect()
+      const pila = document
+        .elementsFromPoint(Math.round(r.left + r.width * 0.5), Math.round(r.top + r.height * 0.5))
+        .slice(0, 3)
+        .map((n) => n.tagName.toLowerCase() + (typeof n.className === 'string' && n.className ? '.' + n.className.split(' ')[0] : ''))
+      return JSON.stringify({ foco: document.hasFocus(), pila })
+    })()`)
+    throw new Error(`el lienzo del editor sigue tapado o sin foco: ${tapa}`)
+  }
 
   const medida = await app.evalua(`(() => {
     const c = document.querySelector('.konvajs-content')
@@ -352,7 +513,23 @@ async function eligeHerramienta(app, etiqueta) {
   if (!(await app.evalua(espera(existe, 10)))) {
     throw new Error(`no hay herramienta ${etiqueta}`)
   }
-  await app.evalua(elige(etiqueta))
+
+  // Se pulsa y **se comprueba que quedó activa**, reintentando.
+  //
+  // Pulsar y seguir no basta: un clic que llega mientras la barra se monta se
+  // pierde sin decir nada, la herramienta se queda en la anterior, y el arrastre
+  // siguiente no dibuja. El fallo que sale entonces es «dibujar un rectángulo no
+  // crea ninguna figura», que apunta al editor cuando el problema fue el clic.
+  const activa = `[...document.querySelectorAll('button[aria-pressed]')]
+    .find((x) => ((x.getAttribute('aria-label') ?? x.textContent).trim()) === ${JSON.stringify(etiqueta)})
+    ?.getAttribute('aria-pressed') === 'true'`
+
+  for (let intento = 0; intento < 3; intento++) {
+    await app.evalua(elige(etiqueta))
+    if (await app.evalua(espera(activa, 3))) return
+  }
+
+  throw new Error(`la herramienta ${etiqueta} no llegó a quedar activa`)
 }
 
 /**
@@ -1065,7 +1242,7 @@ prueba(
       )
       dibujada = !JSON.parse(await app.evalua(posicion)).error
     }
-    if (!dibujada) throw new Error('dibujar un rectángulo no crea ninguna figura')
+    if (!dibujada) throw new Error(await porQueNoHayFigura(app))
 
     // La herramienta no salta sola: dibujar tres seguidos es lo normal.
     //
@@ -1146,7 +1323,7 @@ prueba(
       )
       dibujada = !JSON.parse(await app.evalua(tamano)).error
     }
-    if (!dibujada) throw new Error('dibujar un rectángulo no crea ninguna figura')
+    if (!dibujada) throw new Error(await porQueNoHayFigura(app))
 
     // Seleccionarla para que salgan los tiradores.
     await eligeHerramienta(app, 'Seleccionar')
@@ -1156,9 +1333,7 @@ prueba(
       button: 'left',
       clickCount: 1,
     }
-    await app.raton('mouseMoved', { ...centro, buttons: 0 })
-    await app.raton('mousePressed', { ...centro, buttons: 1 })
-    await app.raton('mouseReleased', { ...centro, buttons: 0 })
+    await pulsaEn(app, centro)
     await app.evalua(espera('true', 1))
 
     const antes = JSON.parse(await app.evalua(tamano))
@@ -1201,9 +1376,7 @@ prueba(
 
     await eligeHerramienta(app, 'Texto')
     const punto = { x: caja.x + 200, y: caja.y + 120, button: 'left', clickCount: 1 }
-    await app.raton('mouseMoved', { ...punto, buttons: 0 })
-    await app.raton('mousePressed', { ...punto, buttons: 1 })
-    await app.raton('mouseReleased', { ...punto, buttons: 0 })
+    await pulsaEn(app, punto)
 
     // El campo tiene que seguir ahí y con el foco: se cerraba solo por el mismo
     // clic que lo abría, y por eso no se podía escribir nada.
@@ -1255,9 +1428,7 @@ prueba(
 
     await eligeHerramienta(app, 'Texto')
     const punto = { x: caja.x + 200, y: caja.y + 120, button: 'left', clickCount: 1 }
-    await app.raton('mouseMoved', { ...punto, buttons: 0 })
-    await app.raton('mousePressed', { ...punto, buttons: 1 })
-    await app.raton('mouseReleased', { ...punto, buttons: 0 })
+    await pulsaEn(app, punto)
 
     if (!(await app.evalua(espera("document.querySelector('input.typing') !== null", 5))))
       throw new Error('no apareció el campo para escribir')
@@ -1287,10 +1458,7 @@ prueba(
 
     // Seleccionarla para que salgan los tiradores.
     await eligeHerramienta(app, 'Seleccionar')
-    const sobre = { ...punto, buttons: 0 }
-    await app.raton('mouseMoved', sobre)
-    await app.raton('mousePressed', { ...punto, buttons: 1 })
-    await app.raton('mouseReleased', sobre)
+    await pulsaEn(app, punto)
     await app.evalua(espera('true', 1))
 
     const tirador = JSON.parse(await app.evalua(tiradorEsquina))
@@ -1316,7 +1484,18 @@ const app = await conecta(PUERTO)
 let fallos = 0
 const resultados = []
 
-for (const { nombre, criterio, cuerpo } of casos) {
+const aCorrer = SOLO
+  ? casos.filter((c) => c.nombre.toLowerCase().includes(SOLO.toLowerCase()))
+  : casos
+if (SOLO) {
+  if (aCorrer.length === 0) {
+    console.error(`ningún caso contiene «${SOLO}»`)
+    process.exit(2)
+  }
+  console.log(`solo los casos que contienen «${SOLO}»: ${aCorrer.length} de ${casos.length}`)
+}
+
+for (const { nombre, criterio, cuerpo } of aCorrer) {
   try {
     await alInicio(app)
     await cuerpo(app)
@@ -1339,11 +1518,15 @@ app.cierra()
 // botones, miden lo que se dibuja— y son las que han encontrado los defectos
 // que las unitarias no vieron. Que no aparecieran en la trazabilidad dejaba el
 // libro contando solo la mitad que menos dice de lo que el usuario ve.
-if (INFORME) {
+if (INFORME && SOLO) {
+  console.log('no se escribe el informe: la tanda fue parcial por SNAT_SOLO')
+} else if (INFORME) {
   const { writeFileSync } = await import('node:fs')
   writeFileSync(INFORME, JSON.stringify({ casos: resultados }, null, 2), 'utf8')
   console.log(`informe en ${INFORME}`)
 }
 
-console.log(`\n${casos.length} pruebas de uso · ${casos.length - fallos} pasan · ${fallos} fallan`)
+console.log(
+  `\n${aCorrer.length} pruebas de uso · ${aCorrer.length - fallos} pasan · ${fallos} fallan`,
+)
 process.exit(fallos === 0 ? 0 : 1)
