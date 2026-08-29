@@ -1,12 +1,12 @@
 {
   "fecha": "2026-08-29",
-  "total": 925,
-  "pasan": 922,
-  "fallan": 3,
+  "total": 961,
+  "pasan": 957,
+  "fallan": 4,
   "ignoradas": 0,
   "uso": {
     "total": 13,
-    "pasan": 11,
+    "pasan": 10,
     "historias": [
       "HU-01",
       "HU-02",
@@ -31,7 +31,7 @@
       "uso": 1
     },
     "HU-03": {
-      "pasan": 10,
+      "pasan": 6,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -115,8 +115,8 @@
       "uso": 0
     },
     "HU-15": {
-      "pasan": 64,
-      "fallan": 2,
+      "pasan": 63,
+      "fallan": 3,
       "ignoradas": 0,
       "veredicto": "Fallan",
       "uso": 6
@@ -185,7 +185,7 @@
       "uso": 0
     },
     "HU-25": {
-      "pasan": 56,
+      "pasan": 64,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -227,14 +227,14 @@
       "uso": 0
     },
     "HU-32": {
-      "pasan": 1,
+      "pasan": 21,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 1
     },
     "—": {
-      "pasan": 129,
+      "pasan": 141,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -1003,34 +1003,6 @@
       "origen": "Rust · snat_capture",
       "modulo": "window",
       "nombre": "window::tests::the_frontmost_window_can_be_captured",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-03",
-      "origen": "Rust · snat_capture",
-      "modulo": "window",
-      "nombre": "window::tests::todas_las_ventanas_ofrecidas_se_pueden_capturar",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-03",
-      "origen": "Rust · snat_capture",
-      "modulo": "window",
-      "nombre": "window::tests::window_at_falls_through_to_the_window_below",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-03",
-      "origen": "Rust · snat_capture",
-      "modulo": "window",
-      "nombre": "window::tests::window_at_returns_none_outside_every_window",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-03",
-      "origen": "Rust · snat_capture",
-      "modulo": "window",
-      "nombre": "window::tests::window_at_returns_the_frontmost_window",
       "resultado": "Pasa"
     },
     {
@@ -3432,7 +3404,7 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: cada anotación se puede seleccionar, mover y borrar",
       "nombre": "una figura seleccionada se puede redimensionar",
-      "resultado": "Pasa"
+      "resultado": "Falla"
     },
     {
       "hu": "HU-15",
@@ -4822,6 +4794,62 @@
     },
     {
       "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::dos_rutas_homonimas_dan_huellas_distintas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::la_extension_no_distingue_mayusculas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::la_huella_de_una_ruta_es_estable",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::las_extensiones_de_imagen_se_reconocen",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::lo_que_no_es_imagen_se_queda_fuera",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::los_gif_que_genera_snat_no_se_intentan",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::solo_se_ofrecen_formatos_que_se_pueden_decodificar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat",
+      "modulo": "import",
+      "nombre": "import::tests::una_imagen_importada_se_llama_importada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
       "origen": "Rust · snat_library",
       "modulo": "entry",
       "nombre": "entry::tests::a_capture_pointing_nowhere_reports_it",
@@ -5809,9 +5837,408 @@
     },
     {
       "hu": "HU-32",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::el_primer_logo_conserva_su_nombre",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::el_tercero_tampoco_pisa_a_los_anteriores",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::la_extension_se_guarda_en_minusculas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::las_extensiones_de_imagen_se_reconocen",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::lo_que_no_es_imagen_no_es_un_logo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::un_nombre_con_separadores_se_rechaza",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::un_segundo_logo_con_el_mismo_nombre_no_pisa_al_primero",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::cada_esquina_deja_el_logo_donde_dice",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_alto_sale_de_la_proporcion_del_logo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_logo_siempre_cae_dentro_de_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_logo_va_abajo_a_la_derecha_por_defecto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::estampar_cambia_los_pixeles_de_la_esquina",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::estampar_lo_que_no_cabe_no_toca_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::la_captura_sigue_siendo_opaca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::la_opacidad_se_respeta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_logo_diminuto_no_se_coloca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_logo_que_taparia_la_captura_no_se_coloca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_logo_transparente_no_pinta_nada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_margen_enorme_pega_el_logo_al_borde_en_vez_de_perderlo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::una_captura_o_un_logo_de_tamano_cero_no_revientan",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
       "origen": "Uso · aplicación construida",
       "modulo": "HU-32: el logo elegido se estampa en cada captura",
       "nombre": "la marca de agua se puede encender y sale en la captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu01_hu06_los_ajustes_de_captura_persisten",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu01_una_captura_se_guarda_y_se_vuelve_a_leer",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu01_una_captura_se_puede_guardar_en_los_cuatro_formatos",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu02_recortar_una_region_devuelve_esa_region",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu04_dos_mitades_de_un_documento_se_cosen_en_una",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu07_los_atajos_globales_persisten",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu08_los_ajustes_de_grabacion_persisten_y_son_validos",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu09_la_camara_superpuesta_persiste",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu16_una_marca_de_paso_y_un_sello_caben_en_una_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu17_ocultar_una_zona_deja_la_imagen_utilizable",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu18_recortar_al_marco_elegido_conserva_el_contenido",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu19_simplificar_una_captura_da_fondo_y_bloques",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu20_quitar_un_objeto_devuelve_la_imagen_completa",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu21_varias_capturas_se_combinan_en_una",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu23_el_texto_reconocido_se_guarda_y_se_puede_buscar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu24_cada_plantilla_produce_una_composicion",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_el_ciclo_de_una_captura_de_principio_a_fin",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_la_biblioteca_vacia_no_es_un_error",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_la_galeria_devuelve_lo_mas_reciente_primero",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_una_biblioteca_en_disco_sobrevive_a_cerrarla_y_abrirla",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_volver_a_guardar_sobre_el_mismo_archivo_no_duplica_ni_pierde_etiquetas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu26_etiquetar_y_marcar_favorita_y_volver_a_encontrarla",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu26_quitar_una_etiqueta_no_se_lleva_las_demas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu29_varias_capturas_se_exportan_a_un_pdf",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu30_la_plantilla_de_nombre_produce_un_archivo_valido",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu30_los_ajustes_de_salida_persisten",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_el_logo_se_estampa_sobre_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_la_marca_de_agua_persiste",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_los_logos_retirados_se_recuerdan_entre_sesiones",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "la_configuracion_por_defecto_es_valida",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "leer_una_configuracion_que_no_existe_da_la_de_por_defecto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "ninguna_operacion_revienta_con_una_captura_de_un_pixel",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "ninguna_operacion_revienta_con_una_region_fuera_de_la_imagen",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "ninguna_operacion_revienta_sin_nada_que_hacer",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "un_archivo_de_una_version_anterior_se_sigue_leyendo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "una_configuracion_con_todo_tocado_a_la_vez_sigue_siendo_valida",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "una_configuracion_recien_creada_sobrevive_a_un_reinicio",
       "resultado": "Pasa"
     },
     {
@@ -5922,111 +6349,6 @@
     {
       "hu": "—",
       "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::dos_rutas_homonimas_dan_huellas_distintas",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::la_extension_no_distingue_mayusculas",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::la_huella_de_una_ruta_es_estable",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::las_extensiones_de_imagen_se_reconocen",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::lo_que_no_es_imagen_se_queda_fuera",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::los_gif_que_genera_snat_no_se_intentan",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::solo_se_ofrecen_formatos_que_se_pueden_decodificar",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "import",
-      "nombre": "import::tests::una_imagen_importada_se_llama_importada",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "logos",
-      "nombre": "logos::tests::el_primer_logo_conserva_su_nombre",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "logos",
-      "nombre": "logos::tests::el_tercero_tampoco_pisa_a_los_anteriores",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "logos",
-      "nombre": "logos::tests::la_extension_se_guarda_en_minusculas",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "logos",
-      "nombre": "logos::tests::las_extensiones_de_imagen_se_reconocen",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "logos",
-      "nombre": "logos::tests::lo_que_no_es_imagen_no_es_un_logo",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "logos",
-      "nombre": "logos::tests::un_nombre_con_separadores_se_rechaza",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
-      "modulo": "logos",
-      "nombre": "logos::tests::un_segundo_logo_con_el_mismo_nombre_no_pisa_al_primero",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat",
       "modulo": "preview",
       "nombre": "preview::tests::files_that_are_not_ours_are_never_touched",
       "resultado": "Pasa"
@@ -6120,97 +6442,6 @@
       "origen": "Rust · snat",
       "modulo": "state",
       "nombre": "state::tests::without_a_library_operations_are_skipped_instead_of_panicking",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::cada_esquina_deja_el_logo_donde_dice",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::el_alto_sale_de_la_proporcion_del_logo",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::el_logo_siempre_cae_dentro_de_la_captura",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::el_logo_va_abajo_a_la_derecha_por_defecto",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::estampar_cambia_los_pixeles_de_la_esquina",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::estampar_lo_que_no_cabe_no_toca_la_captura",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::la_captura_sigue_siendo_opaca",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::la_opacidad_se_respeta",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::un_logo_diminuto_no_se_coloca",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::un_logo_que_taparia_la_captura_no_se_coloca",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::un_logo_transparente_no_pinta_nada",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::un_margen_enorme_pega_el_logo_al_borde_en_vez_de_perderlo",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · snat_capture",
-      "modulo": "watermark",
-      "nombre": "watermark::tests::una_captura_o_un_logo_de_tamano_cero_no_revientan",
       "resultado": "Pasa"
     },
     {
@@ -6715,6 +6946,27 @@
       "origen": "Rust · snat_record",
       "modulo": "ffmpeg",
       "nombre": "ffmpeg::tests::resolving_twice_gives_the_same_path",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_record",
+      "modulo": "ffmpeg",
+      "nombre": "ffmpeg::tests::sin_la_variable_no_hay_copia_indicada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_record",
+      "modulo": "ffmpeg",
+      "nombre": "ffmpeg::tests::una_ruta_que_existe_se_acepta_tal_cual",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_record",
+      "modulo": "ffmpeg",
+      "nombre": "ffmpeg::tests::una_ruta_que_no_existe_se_ignora_en_vez_de_romper",
       "resultado": "Pasa"
     }
   ]

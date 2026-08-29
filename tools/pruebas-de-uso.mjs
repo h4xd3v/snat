@@ -54,9 +54,21 @@ async function conecta(puerto) {
   // IPv4 y otras solo en `[::1]`, y con la dirección fija a secas la conexión
   // sale rechazada y parece que la aplicación no está abierta.
   const objetivos = await (await fetch(`http://localhost:${puerto}/json/list`)).json()
-  const pagina = objetivos.find(
-    (t) => t.type === 'page' && (t.url.includes('localhost:1420') || t.url.includes('tauri.localhost')),
-  )
+  // La ventana **principal**, no cualquier página de Snat.
+  //
+  // El overlay de selección y el lápiz de pantalla son páginas propias
+  // (`overlay.html`, `draw.html`) y cumplen el mismo filtro. Si una queda
+  // abierta —de una prueba anterior, o porque el usuario la dejó— la batería se
+  // conectaba a ella y **todos los casos fallaban con «no hay pestaña
+  // Biblioteca»**, que suena a defecto de la aplicación y no lo es: se estaba
+  // mirando otra ventana. Pasó, y costó verlo porque la ventana principal
+  // estaba perfectamente bien al lado.
+  const esPrincipal = (url) =>
+    (url.includes('localhost:1420') || url.includes('tauri.localhost')) &&
+    !url.includes('overlay') &&
+    !url.includes('draw')
+
+  const pagina = objetivos.find((t) => t.type === 'page' && esPrincipal(t.url))
   if (!pagina) {
     throw new Error(
       `sin ventana de Snat en el puerto ${puerto}; objetivos: ${objetivos.map((t) => t.url).join(', ')}`,
@@ -286,6 +298,25 @@ async function abreElEditor(app) {
     }
     return 0
   })()`)
+
+  // Y a que el escenario de Konva esté montado y con su fondo dentro.
+  //
+  // Que el lienzo tenga el tamaño definitivo no basta: el escenario se crea al
+  // cargar la imagen, y hasta entonces un arrastre sobre él no dibuja nada. El
+  // caso de redimensionar fallaba por esto dos pasadas seguidas con «dibujar un
+  // rectángulo no crea ninguna figura», mientras el redimensionado funcionaba
+  // perfectamente al probarlo aparte —porque aparte había pausas de sobra.
+  const vivo = await app.evalua(
+    espera(
+      `(() => {
+        if (typeof window.Konva === 'undefined') return false
+        const e = window.Konva.stages.find((s) => document.contains(s.container()))
+        return !!e && e.width() > 0 && e.getLayers().length > 0
+      })()`,
+      10,
+    ),
+  )
+  if (!vivo) throw new Error('el escenario del editor no llegó a montarse')
   if (!estable) throw new Error('el lienzo del editor no llegó a un tamaño estable')
 
   const medida = await app.evalua(`(() => {

@@ -49,8 +49,11 @@
     "longDescription": "Snat captura, anota y comparte pantalla en Windows.",
     "windows": {
       "webviewInstallMode": {
-        "type": "downloadBootstrapper"
+        "type": "embedBootstrapper"
       }
-    }
+    },
+    "publisher": "Snat",
+    "shortDescription": "Capturas de pantalla y grabación para Windows",
+    "longDescription": "Snat captura pantallas, ventanas y regiones, las anota y las organiza en una biblioteca. Graba vídeo y audio del escritorio."
   }
 }

@@ -108,6 +108,11 @@ POR_MODULO: dict[str, str] = {
     "share": "HU-27",
     "upload": "HU-28",
     "subida": "HU-28",
+    # Fase 3 · Biblioteca e importación
+    "import": "HU-25",
+    # Fase 1 · Marca de agua
+    "watermark": "HU-32",
+    "logos": "HU-32",
     # Transversales: sostienen a todas, no cuelgan de ninguna.
     "config": "—",
     "paths": "—",

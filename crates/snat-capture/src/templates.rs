@@ -51,6 +51,14 @@ const BAND: u32 = 84;
 const BADGE: u32 = 56;
 
 impl Template {
+    /// Todas las plantillas, para recorrerlas sin listarlas a mano.
+    ///
+    /// Una plantilla nueva entra aquí y queda cubierta por todo lo que recorra
+    /// esta lista —las pruebas de camino feliz, entre otras— sin que nadie tenga
+    /// que acordarse de añadirla en otro sitio. El compilador avisa si se olvida
+    /// de sumarla, porque el tamaño está declarado.
+    pub const ALL: [Self; 3] = [Self::Steps, Self::SideBySide, Self::Card];
+
     /// Identificador estable; es lo que viaja por IPC.
     #[must_use]
     pub const fn id(self) -> &'static str {

@@ -16,13 +16,50 @@ use crate::error::{RecordError, Result};
 /// Ruta ya resuelta, para no repetir la comprobación en cada grabación.
 static RESOLVED: OnceLock<PathBuf> = OnceLock::new();
 
+/// Variable con la que un administrador señala su propia copia de FFmpeg.
+///
+/// # Para qué
+///
+/// En un equipo con la seguridad apretada, **descargar un ejecutable y correrlo
+/// es justo lo que el antivirus está para impedir**: un proceso desconocido baja
+/// un binario de internet, lo descomprime y lo lanza. Da igual que sea FFmpeg y
+/// que la intención sea buena; el patrón es el de un descargador de malware, y
+/// se bloquea.
+///
+/// Con esto, quien despliega Snat pone FFmpeg donde le convenga —una carpeta ya
+/// aprobada, un recurso de red, junto al propio ejecutable— y Snat lo usa sin
+/// tocar la red. Ver `docs/despliegue-restringido.md`.
+const OVERRIDE: &str = "SNAT_FFMPEG";
+
+/// Copia de FFmpeg puesta a mano, si la hay y es utilizable.
+///
+/// Se comprueba que el archivo exista antes de aceptarlo: una variable con una
+/// ruta equivocada daría un fallo mucho más adelante y mucho menos claro.
+fn provided() -> Option<PathBuf> {
+    let raw = std::env::var_os(OVERRIDE)?;
+    let path = PathBuf::from(raw);
+
+    if path.is_file() {
+        return Some(path);
+    }
+
+    tracing::warn!(
+        variable = OVERRIDE,
+        ruta = %path.display(),
+        "la copia de FFmpeg indicada no existe; se buscará por los medios normales"
+    );
+    None
+}
+
 /// `true` si hay una copia de FFmpeg lista para usar, sin descargar nada.
 ///
 /// La interfaz lo consulta para avisar de que la primera grabación tardará algo
 /// más en arrancar en lugar de dejar al usuario mirando un botón parado.
 #[must_use]
 pub fn is_ready() -> bool {
-    RESOLVED.get().is_some() || ffmpeg_sidecar::command::ffmpeg_is_installed()
+    RESOLVED.get().is_some()
+        || provided().is_some()
+        || ffmpeg_sidecar::command::ffmpeg_is_installed()
 }
 
 /// Devuelve la ruta del ejecutable de FFmpeg, descargándolo si hace falta.
@@ -39,11 +76,23 @@ pub fn resolve() -> Result<PathBuf> {
         return Ok(path.clone());
     }
 
+    // Lo que puso el administrador manda sobre todo lo demás: si se ha molestado
+    // en señalar una copia, es porque no quiere que se busque ni se baje otra.
+    if let Some(path) = provided() {
+        tracing::info!(path = %path.display(), variable = OVERRIDE, "FFmpeg indicado a mano");
+        let _ = RESOLVED.set(path.clone());
+        return Ok(path);
+    }
+
     if !ffmpeg_sidecar::command::ffmpeg_is_installed() {
         tracing::info!("FFmpeg no está disponible; se descargará una copia");
 
-        ffmpeg_sidecar::download::auto_download()
-            .map_err(|err| RecordError::NoFfmpeg { reason: err.to_string() })?;
+        ffmpeg_sidecar::download::auto_download().map_err(|err| RecordError::NoFfmpeg {
+            reason: format!(
+                "{err}. En un equipo sin salida a internet o con la descarga bloqueada, \
+                 instala FFmpeg y apunta a él con la variable {OVERRIDE}"
+            ),
+        })?;
     }
 
     let path = ffmpeg_sidecar::paths::ffmpeg_path();
@@ -110,6 +159,50 @@ mod tests {
         // Vale cualquiera de las dos respuestas; lo que se comprueba es que
         // consultarlo no toca nada ni revienta cuando no está.
         let _ = is_ready();
+    }
+
+    // --- La copia que pone el administrador (despliegue restringido) ---
+    //
+    // Estas manipulan una variable de entorno, que es estado del proceso
+    // entero. Van con nombres distintos para no pisarse, pero conviene saberlo
+    // si alguna vez fallan en paralelo.
+
+    #[test]
+    fn sin_la_variable_no_hay_copia_indicada() {
+        // SAFETY: quitar una variable propia de este proceso. Ver la nota de
+        // arriba sobre el paralelismo.
+        unsafe { std::env::remove_var(OVERRIDE) };
+
+        assert_eq!(provided(), None);
+    }
+
+    #[test]
+    fn una_ruta_que_existe_se_acepta_tal_cual() {
+        // Es lo que hace un administrador: dejar FFmpeg en una carpeta ya
+        // aprobada y señalarla, para que Snat no baje nada.
+        let dir = tempfile::tempdir().unwrap();
+        let falso = dir.path().join("ffmpeg.exe");
+        std::fs::write(&falso, b"no es ffmpeg de verdad, pero es un archivo").unwrap();
+
+        // SAFETY: variable propia de este proceso.
+        unsafe { std::env::set_var(OVERRIDE, &falso) };
+        let encontrada = provided();
+        unsafe { std::env::remove_var(OVERRIDE) };
+
+        assert_eq!(encontrada, Some(falso));
+    }
+
+    #[test]
+    fn una_ruta_que_no_existe_se_ignora_en_vez_de_romper() {
+        // Una variable mal escrita no puede dejar la grabación inservible: se
+        // avisa y se sigue por el camino normal. Si además fallara ese, el
+        // error saldría de ahí, que es donde el usuario puede entenderlo.
+        // SAFETY: variable propia de este proceso.
+        unsafe { std::env::set_var(OVERRIDE, r"C:\ruta\que\no\existe\ffmpeg.exe") };
+        let encontrada = provided();
+        unsafe { std::env::remove_var(OVERRIDE) };
+
+        assert_eq!(encontrada, None);
     }
 
     #[test]
