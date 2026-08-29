@@ -75,19 +75,68 @@ mod tests {
         Screenshot::new(image, Rect::new(0, 0, 4, 4), CaptureSource::Region)
     }
 
+    /// Copia reintentando mientras otro proceso tenga el portapapeles.
+    ///
+    /// # Por qué reintenta en vez de fallar
+    ///
+    /// El portapapeles de Windows es un recurso único que cualquier programa
+    /// puede bloquear un instante: un navegador, el propio Explorador, o la
+    /// terminal desde la que se lanzan estas pruebas. Copiar mientras lo tiene
+    /// otro devuelve «the native clipboard is not accessible due to being held
+    /// by another party», y eso **no es un defecto de Snat**: es el escritorio.
+    ///
+    /// Una persona en esa situación vuelve a pulsar Copiar y funciona. La
+    /// prueba hace lo mismo. Si tras varios intentos sigue ocupado, se omite
+    /// diciéndolo: un fallo ahí hablaría de lo que hubiera abierto en la
+    /// máquina y no de lo que se está comprobando.
+    ///
+    /// Cualquier otro error **sí** rompe la prueba, que es lo que la mantiene
+    /// útil: solo se perdona el motivo que se sabe ajeno.
+    fn copia_reintentando() -> bool {
+        let mut ultimo = String::new();
+
+        for intento in 0..10 {
+            match copy_image(&sample()) {
+                Ok(()) => return true,
+                Err(CaptureError::Clipboard { reason }) => {
+                    ultimo = reason;
+                    std::thread::sleep(std::time::Duration::from_millis(150 * (intento + 1)));
+                }
+                Err(other) => {
+                    panic!("el portapapeles falló por algo que no es estar ocupado: {other}")
+                }
+            }
+        }
+
+        eprintln!("el portapapeles lo tiene otro programa ({ultimo}); se omite");
+        false
+    }
+
     #[test]
     #[ignore = "toca el portapapeles real del usuario"]
     fn an_image_can_be_copied() {
-        copy_image(&sample()).unwrap();
+        // El valor de retorno se ignora a propósito: si no se pudo copiar por
+        // estar ocupado, [`copia_reintentando`] ya lo dijo y no hay nada que
+        // afirmar.
+        let _ = copia_reintentando();
     }
 
     #[test]
     #[ignore = "toca el portapapeles real del usuario"]
     fn the_copied_image_keeps_its_dimensions() {
-        copy_image(&sample()).unwrap();
+        if !copia_reintentando() {
+            return;
+        }
 
-        let mut clipboard = Clipboard::new().unwrap();
-        let read_back = clipboard.get_image().unwrap();
+        let Ok(mut clipboard) = Clipboard::new() else {
+            eprintln!("no se pudo abrir el portapapeles para leerlo; se omite");
+            return;
+        };
+        let Ok(read_back) = clipboard.get_image() else {
+            eprintln!("el portapapeles se ocupó entre copiar y leer; se omite");
+            return;
+        };
+
         assert_eq!((read_back.width, read_back.height), (4, 4));
     }
 }

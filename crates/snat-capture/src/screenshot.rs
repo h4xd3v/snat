@@ -139,6 +139,20 @@ impl Screenshot {
         Ok(Self::new(image, bounds, source))
     }
 
+    /// Medidas de una imagen del disco, sin decodificarla entera.
+    ///
+    /// Lee solo la cabecera. Es lo que hace falta para listar una carpeta de
+    /// logos o de capturas: decodificar cada archivo completo para enseñar «800
+    /// × 600» sería pagar megas de trabajo por un par de números.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`CaptureError::Decode`] si el archivo no es una imagen que se
+    /// reconozca.
+    pub fn dimensions_of(path: &Path) -> Result<(u32, u32)> {
+        image::image_dimensions(path).map_err(CaptureError::Decode)
+    }
+
     /// Carga una captura ya guardada en disco.
     ///
     /// El formato se deduce del contenido y no de la extensión, para que un PNG

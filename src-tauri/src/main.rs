@@ -17,6 +17,7 @@ mod flow;
 mod hotkeys;
 mod import;
 mod library;
+mod logos;
 mod overlay;
 mod preview;
 mod share;
@@ -138,6 +139,9 @@ fn main() {
             commands::forget_capture,
             commands::import_images,
             commands::scan_capture_folder,
+            commands::list_logos,
+            commands::add_logo,
+            commands::remove_logo,
             commands::export_pdf,
             commands::recognize_text,
             commands::ocr_available,

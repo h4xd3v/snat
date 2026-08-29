@@ -54,6 +54,20 @@ pub fn thumbnails_dir() -> Result<PathBuf> {
     Ok(config_dir()?.join("miniaturas"))
 }
 
+/// Carpeta de logos para la marca de agua: `%APPDATA%\snat\logos` (HU-32).
+///
+/// Van junto a la configuración y no junto a las capturas porque **son del
+/// programa, no del usuario**: son la fuente de una opción, no documentos que
+/// alguien vaya a abrir. Si acabaran mezclados con las capturas, el escaneo de
+/// la biblioteca los indexaría como si fueran una más.
+///
+/// # Errors
+///
+/// Igual que [`config_dir`].
+pub fn logos_dir() -> Result<PathBuf> {
+    Ok(config_dir()?.join("logos"))
+}
+
 /// Carpeta por defecto donde se guardan las capturas: `<Imágenes>\Snat`.
 ///
 /// # Errors

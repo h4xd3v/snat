@@ -93,6 +93,8 @@ export interface Config {
   video: VideoSettings
   /** Servicio al que subir para obtener un enlace (HU-28). */
   upload: UploadConfig
+  /** Marca de agua con el logo del usuario (HU-32). */
+  watermark: WatermarkConfig
   presets: Preset[]
   startMinimized: boolean
   runAtStartup: boolean
@@ -275,6 +277,33 @@ export interface LibraryQuery {
 
 /** Una etiqueta con cuántas capturas la llevan. */
 export type TagCount = [name: string, count: number]
+
+/** Un logo guardado para la marca de agua (HU-32). Refleja `logos::Logo`. */
+export interface Logo {
+  /** Nombre del archivo; es lo que guarda `watermark.logo`. */
+  name: string
+  /** Ruta completa; hay que pasarla por `convertFileSrc` para mostrarla. */
+  path: string
+  width: number
+  height: number
+}
+
+/** Esquina donde va la marca de agua. Refleja `WatermarkCorner`. */
+export type WatermarkCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
+
+/** Ajustes de la marca de agua (HU-32). Refleja `WatermarkConfig`. */
+export interface WatermarkConfig {
+  enabled: boolean
+  /** Nombre del logo elegido, o `null` si aún no hay ninguno. */
+  logo: string | null
+  corner: WatermarkCorner
+  /** Anchura del logo como porcentaje de la captura, de 1 a 50. */
+  scale: number
+  /** Separación al borde como porcentaje de la anchura, de 0 a 25. */
+  margin: number
+  /** Opacidad, de 1 a 100. */
+  opacity: number
+}
 
 /** Una imagen que no se pudo importar, y por qué. Refleja `import::FailedImport`. */
 export interface FailedImport {

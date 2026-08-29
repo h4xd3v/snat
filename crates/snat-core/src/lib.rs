@@ -19,7 +19,10 @@ pub mod preset;
 pub mod upload;
 pub mod video;
 
-pub use config::{CaptureConfig, Config, HotkeyConfig, ImageFormat, OutputConfig};
+pub use config::{
+    CaptureConfig, Config, HotkeyConfig, ImageFormat, OutputConfig, WatermarkConfig,
+    WatermarkCorner,
+};
 pub use error::{CoreError, Result};
 pub use geometry::Rect;
 pub use preset::{CaptureKind, Destination, Preset};

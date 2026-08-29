@@ -158,6 +158,51 @@ async fn count_down(app: &AppHandle, seconds: u8) -> bool {
     !state.countdown_cancelled()
 }
 
+/// La captura con la marca de agua puesta, o `None` si no toca ponerla (HU-32).
+///
+/// Devuelve una copia y no modifica la original a propósito: quien llama a
+/// [`deliver`] sigue teniendo su captura tal cual, y eso importa en el overlay,
+/// donde el escritorio congelado se reutiliza.
+///
+/// # Qué no se marca
+///
+/// **Lo que sale del editor.** Una edición viene de una captura que ya pasó por
+/// aquí, así que ya lleva su marca; volver a estamparla pondría dos, una encima
+/// de otra y un poco desplazadas. Es el único caso, y se distingue por su
+/// origen.
+fn watermarked(shot: &Screenshot, config: &Config) -> Option<Screenshot> {
+    let marca = &config.watermark;
+    if !marca.enabled {
+        return None;
+    }
+    if matches!(shot.source(), snat_capture::CaptureSource::Edited) {
+        tracing::debug!("la edición ya trae la marca de su captura; no se estampa otra");
+        return None;
+    }
+
+    // Activada pero sin logo elegido no es un error: es un ajuste a medio hacer,
+    // y una captura sin marca es mejor respuesta que una captura perdida.
+    let nombre = marca.logo.as_ref()?;
+
+    let logo = match crate::logos::load(nombre) {
+        Ok(logo) => logo,
+        Err(err) => {
+            // El logo pudo borrarse desde el Explorador. La captura no se pierde
+            // por eso; queda dicho en el registro.
+            tracing::warn!(?err, %nombre, "no se pudo leer el logo de la marca de agua");
+            return None;
+        }
+    };
+
+    let mut copia = shot.clone();
+    if !snat_capture::watermark::stamp(copia.image_mut(), logo.image(), marca) {
+        tracing::warn!(%nombre, "el logo no cabe en esta captura; se entrega sin marca");
+        return None;
+    }
+
+    Some(copia)
+}
+
 /// Captura y entrega, sin retraso ni ocultar la ventana.
 ///
 /// La usa el overlay, que ya congeló el escritorio y no debe volver a capturar.
@@ -166,6 +211,12 @@ async fn count_down(app: &AppHandle, seconds: u8) -> bool {
 ///
 /// Falla si la vista previa o el archivo definitivo no se pueden escribir.
 pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result<CaptureOutcome> {
+    // La marca va **antes** de todo lo demás, para que salga igual en la vista
+    // previa, en el archivo y en el portapapeles. Estamparla en uno solo de los
+    // tres dejaría al usuario con tres versiones distintas de su captura.
+    let marcada = watermarked(shot, config);
+    let shot = marcada.as_ref().unwrap_or(shot);
+
     let preview_path = preview::write(shot)?;
 
     let (saved_path, saved_bytes) = if delivery.save {

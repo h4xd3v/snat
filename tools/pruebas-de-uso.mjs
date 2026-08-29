@@ -354,6 +354,17 @@ const posicion = `(() => {
  * de que haya alguna a mano. Diminuto a propósito: lo que se comprueba es que
  * entre en la biblioteca, no cómo se ve.
  */
+/**
+ * Un PNG azul de 16×16, en base64.
+ *
+ * Sirve de logo para la marca de agua. Azul puro y opaco porque hay que
+ * distinguirlo de lo que haya debajo: un escritorio real trae de todo, pero
+ * casi nunca un azul saturado en una esquina.
+ */
+const PNG_AZUL_16 =
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFUlEQVR4nGNgYPhPIhrVMKph2G' +
+  'oAAJLb/wFh5Z4RAAAAAElFTkSuQmCC'
+
 const PNG_ROJO_2X2 =
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7g' +
   'P9i18U1AAAAABJRU5ErkJggg=='
@@ -537,6 +548,229 @@ prueba(
         "JSON.stringify([...document.querySelectorAll('.filters button')].map((b) => b.textContent.trim()))",
       )
       throw new Error(`no hay botón de importar; en la barra solo hay: ${botones}`)
+    }
+  },
+)
+
+prueba(
+  'la marca de agua se puede encender y sale en la captura',
+  'HU-32: el logo elegido se estampa en cada captura',
+  async (app) => {
+    // Recorre lo que pidió el usuario: que la opción se pueda dejar encendida,
+    // que el logo salga de los guardados, y que se note en la captura.
+    //
+    // El logo se deja en la carpeta de Snat desde fuera en vez de pasar por el
+    // selector de archivos: ese diálogo es nativo y no se puede conducir. Lo
+    // que sí se comprueba de verdad es lo que va después, que es donde estaba
+    // el trabajo.
+    const { writeFileSync, mkdirSync, rmSync } = await import('node:fs')
+    const { join } = await import('node:path')
+
+    const carpeta = join(process.env.APPDATA ?? '', 'snat', 'logos')
+    mkdirSync(carpeta, { recursive: true })
+    const nombre = `prueba-marca-${Date.now()}.png`
+    // Un cuadrado azul opaco: se distingue de cualquier escritorio.
+    writeFileSync(join(carpeta, nombre), Buffer.from(PNG_AZUL_16, 'base64'))
+
+    let antes = null
+    try {
+      // Salir de Ajustes y volver, para que el panel se vuelva a montar.
+      //
+      // La lista de logos se lee al montarse, y pulsar la pestaña que ya está
+      // activa no remonta nada: la lista se quedaría como estaba y el logo
+      // recién dejado no aparecería. `alInicio` ya cerró el editor, que si no
+      // taparía la aplicación entera y dejaría esta prueba midiendo otra
+      // pantalla —cosa que pasó—.
+      await app.evalua(ve('Capturar'))
+      await app.evalua(espera("document.querySelector('.settings') === null", 10))
+
+      if (!(await app.evalua(ve('Ajustes')))) throw new Error('no hay pestaña Ajustes')
+      if (!(await app.evalua(espera("document.querySelector('.logos') !== null", 15))))
+        throw new Error('no se abrió el panel de Ajustes')
+
+      // El logo recién dejado tiene que aparecer entre los guardados.
+      const salio = await app.evalua(
+        espera(
+          `[...document.querySelectorAll('.logos img')].some((i) => (i.alt ?? '') === ${JSON.stringify(nombre)})`,
+          20,
+        ),
+      )
+      if (!salio) {
+        const cuantos = await app.evalua("document.querySelectorAll('.logos img').length")
+        throw new Error(`el logo dejado en la carpeta no salió en Ajustes (hay ${cuantos})`)
+      }
+
+      // Elegirlo, y **esperar a que la elección se vea** antes de encender.
+      //
+      // Los dos cambios pasan por la misma configuración, y cada uno la copia
+      // tal como la tiene el componente en ese momento. Encadenarlos sin
+      // esperar hace que el segundo escriba encima con el logo anterior: se
+      // enciende la marca apuntando a un logo viejo. Un humano tarda lo
+      // suficiente; una prueba, no.
+      await app.evalua(`(() => {
+        const img = [...document.querySelectorAll('.logos img')]
+          .find((i) => (i.alt ?? '') === ${JSON.stringify(nombre)})
+        img.closest('button').click()
+        return true
+      })()`)
+
+      const elegido = await app.evalua(
+        espera(
+          `(() => {
+            const img = [...document.querySelectorAll('.logos img')]
+              .find((i) => (i.alt ?? '') === ${JSON.stringify(nombre)})
+            return img?.closest('.logo')?.classList.contains('chosen') === true
+          })()`,
+          10,
+        ),
+      )
+      if (!elegido) throw new Error('el logo no quedó marcado como elegido')
+
+      const encendida = await app.evalua(`(() => {
+        const casilla = [...document.querySelectorAll('.check')]
+          .find((l) => l.textContent.includes('Estampar el logo'))?.querySelector('input')
+        if (!casilla) return false
+        if (!casilla.checked) casilla.click()
+        return true
+      })()`)
+      if (!encendida) throw new Error('no se encontró la casilla de la marca de agua')
+
+      // Esperar a que **el backend** lo confirme, no a que la casilla se vea
+      // marcada.
+      //
+      // Guardar la configuración asigna el valor en la interfaz y *luego* lo
+      // manda. La casilla se pinta marcada al instante, pero la captura la hace
+      // el backend con la configuración que él tiene: mirar solo la casilla
+      // hacía que la prueba capturara antes de que la marca estuviera activa, y
+      // fallara una de cada dos veces sin motivo aparente.
+      // Con su propia espera y no con `espera`: aquella evalúa `if (expresión)`,
+      // y una promesa siempre es cierta, así que daría por buena la primera
+      // vuelta sin haber preguntado nada.
+      const activa = await app.evalua(`(async () => {
+        for (let i = 0; i < 60; i++) {
+          try {
+            const c = await window.__TAURI_INTERNALS__.invoke('get_config', {})
+            if (c.watermark.enabled === true && c.watermark.logo === ${JSON.stringify(nombre)}) {
+              return true
+            }
+          } catch {}
+          await new Promise((r) => setTimeout(r, 250))
+        }
+        return false
+      })()`)
+      if (!activa) {
+        const tiene = await app.evalua(
+          `(async () => JSON.stringify(
+            (await window.__TAURI_INTERNALS__.invoke('get_config', {})).watermark,
+          ))()`,
+        )
+        throw new Error(`el backend no adoptó la marca de agua; tiene ${tiene}`)
+      }
+
+      // Capturar y mirar la esquina donde va la marca.
+      //
+      // Se comprueba que el logo siga en su sitio justo antes: si faltara, el
+      // fallo hablaría de píxeles cuando lo que pasa es que no hay logo.
+      const { existsSync } = await import('node:fs')
+      if (!existsSync(join(carpeta, nombre))) {
+        throw new Error(`el logo desapareció de ${carpeta} antes de capturar`)
+      }
+
+      if (!(await app.evalua(ve('Capturar')))) throw new Error('no hay pestaña Capturar')
+
+      // Qué vista previa hay **antes**, para saber cuándo llega la nueva.
+      //
+      // Esperar a que exista un `.preview img` no sirve: si quedó una captura
+      // anterior en pantalla, la condición ya se cumple y se acaba mirando los
+      // píxeles de la imagen vieja —sin marca— y culpando al estampado.
+      const previa = await app.evalua(
+        "document.querySelector('.preview img')?.getAttribute('src') ?? ''",
+      )
+
+      await app.evalua(pulsa('Capturar '))
+      if (
+        !(await app.evalua(
+          espera(
+            `(document.querySelector('.preview img')?.getAttribute('src') ?? '') !== ${JSON.stringify(previa)}`,
+            25,
+          ),
+        ))
+      ) {
+        throw new Error('la vista previa no cambió: la captura no llegó a hacerse')
+      }
+
+      // Leer los píxeles de la esquina inferior derecha de la vista previa.
+      // Es la comprobación que de verdad importa: que el logo esté en la
+      // imagen, no que un ajuste diga que sí.
+      antes = JSON.parse(
+        await app.evalua(`(async () => {
+          const vista = document.querySelector('.preview img')
+          if (!vista) return JSON.stringify({ error: 'no hay vista previa' })
+
+          // Se recarga con \`crossOrigin\` en vez de leer el <img> de la página.
+          //
+          // La vista previa llega por el protocolo \`asset:\`, que es otro
+          // origen: dibujar ese <img> en un lienzo lo deja «contaminado» y
+          // \`getImageData\` lanza un SecurityError. Es el mismo motivo por el que
+          // el editor pone \`crossOrigin = 'anonymous'\` antes de asignar \`src\`.
+          const img = new Image()
+          img.crossOrigin = 'anonymous'
+          const cargada = new Promise((listo, falla) => {
+            img.onload = listo
+            img.onerror = () => falla(new Error('no se pudo recargar la vista previa'))
+          })
+          img.src = vista.src
+          await cargada
+
+          const lienzo = document.createElement('canvas')
+          lienzo.width = img.naturalWidth
+          lienzo.height = img.naturalHeight
+          const ctx = lienzo.getContext('2d')
+          ctx.drawImage(img, 0, 0)
+
+          // Se busca el azul en el cuarto inferior derecho, no en un píxel
+          // calculado a mano. Repetir aquí la aritmética de la colocación haría
+          // que la prueba pasara por acompañar al código en vez de por
+          // comprobarlo, y bastaría un redondeo distinto para fallar sin que
+          // nada estuviera roto.
+          let azules = 0
+          let muestra = null
+          for (let x = Math.floor(img.naturalWidth * 0.75); x < img.naturalWidth; x += 4) {
+            for (let y = Math.floor(img.naturalHeight * 0.75); y < img.naturalHeight; y += 4) {
+              const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+              if (b > r + 30 && b > g + 30) {
+                azules += 1
+                muestra ??= { x, y, r, g, b }
+              }
+            }
+          }
+          return JSON.stringify({ azules, muestra, ancho: img.naturalWidth })
+        })()`),
+      )
+      if (antes.error) throw new Error(antes.error)
+
+      // El logo es azul puro al 70 %: en su esquina tiene que haber un montón de
+      // píxeles donde el azul domine. Un umbral generoso porque el escritorio
+      // real puede traer algo azulado suelto, pero no cientos seguidos.
+      if (antes.azules < 100) {
+        throw new Error(
+          `la esquina no lleva la marca: solo ${antes.azules} píxeles azules ` +
+            `en el cuarto inferior derecho de una captura de ${antes.ancho} px`,
+        )
+      }
+    } finally {
+      // Apagar la marca y quitar el logo: la configuración es la del usuario.
+      await app.evalua(ve('Ajustes'))
+      await app.evalua(espera('true', 1))
+      await app.evalua(`(() => {
+        const casilla = [...document.querySelectorAll('.check')]
+          .find((l) => l.textContent.includes('Estampar el logo'))?.querySelector('input')
+        if (casilla && casilla.checked) casilla.click()
+        return true
+      })()`)
+      await app.evalua(espera('true', 1))
+      rmSync(join(carpeta, nombre), { force: true })
+      await app.evalua(ve('Capturar'))
     }
   },
 )

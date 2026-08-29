@@ -20,6 +20,7 @@ import {
   type FinishedRecording,
   type ImportSummary,
   type LibraryQuery,
+  type Logo,
   type MonitorInfo,
   type PanoramaStatus,
   type Rect,
@@ -508,6 +509,31 @@ export function removeTag(id: number, tag: string): Promise<void> {
  */
 export function forgetCapture(id: number, deleteFile: boolean): Promise<void> {
   return call<void>('forget_capture', { id, deleteFile })
+}
+
+/** Los logos guardados para la marca de agua (HU-32). */
+export function listLogos(): Promise<Logo[]> {
+  return call<Logo[]>('list_logos', {})
+}
+
+/**
+ * Guarda un logo nuevo (HU-32).
+ *
+ * El archivo se copia a la carpeta de Snat: así el logo sigue estando aunque
+ * el usuario mueva o borre el original.
+ */
+export function addLogo(path: string): Promise<Logo> {
+  return call<Logo>('add_logo', { path })
+}
+
+/**
+ * Borra un logo guardado (HU-32).
+ *
+ * Si era el elegido para la marca, la marca se apaga: dejarla encendida
+ * apuntando a algo que ya no existe no estamparía nada y no lo diría.
+ */
+export function removeLogo(name: string): Promise<void> {
+  return call<void>('remove_logo', { name })
 }
 
 /**

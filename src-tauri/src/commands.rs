@@ -447,6 +447,62 @@ pub async fn import_images(paths: Vec<PathBuf>, app: AppHandle) -> Result<Import
         .map_err(|err| AppError::Task { reason: err.to_string() })?
 }
 
+/// Los logos guardados para la marca de agua (HU-32).
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Io`] si la carpeta existe pero no se puede leer.
+#[tauri::command]
+pub fn list_logos() -> Result<Vec<crate::logos::Logo>> {
+    crate::logos::list()
+}
+
+/// Guarda un logo nuevo y devuelve el que quedó (HU-32).
+///
+/// El archivo se **copia** a la carpeta de logos: referenciar el original haría
+/// que la marca dejara de salir el día que el usuario moviera esa carpeta.
+///
+/// # Errors
+///
+/// Falla si el archivo no es una imagen que se pueda decodificar o si no se
+/// puede copiar.
+#[tauri::command]
+pub async fn add_logo(path: PathBuf, app: AppHandle) -> Result<crate::logos::Logo> {
+    // Decodificar y copiar un PNG grande no debe congelar los ajustes.
+    let logo = tauri::async_runtime::spawn_blocking(move || crate::logos::add(&path))
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let _ = app;
+    Ok(logo)
+}
+
+/// Borra un logo guardado (HU-32).
+///
+/// Si era el que estaba elegido para la marca, la marca se queda **sin logo y
+/// apagada**: dejarla encendida apuntando a algo que ya no existe haría que
+/// cada captura escribiera un aviso en el registro sin que el usuario lo viera.
+///
+/// # Errors
+///
+/// Falla si el archivo no se puede borrar o si la configuración no se puede
+/// guardar.
+#[tauri::command]
+pub fn remove_logo(name: String, app: AppHandle) -> Result<()> {
+    crate::logos::remove(&name)?;
+
+    let state = app.state::<AppState>();
+    let mut config = state.config();
+    if config.watermark.logo.as_deref() == Some(name.as_str()) {
+        config.watermark.logo = None;
+        config.watermark.enabled = false;
+        state.replace_config(config.clone())?;
+        let _ = app.emit(events::CONFIG_CHANGED, config);
+    }
+
+    Ok(())
+}
+
 /// Indexa las imágenes de la carpeta de capturas que aún no estén en la galería.
 ///
 /// Lo llama la galería al abrirse, para que copiar una imagen en la carpeta de

@@ -1,17 +1,18 @@
 {
   "fecha": "2026-08-28",
-  "total": 894,
-  "pasan": 894,
-  "fallan": 0,
+  "total": 925,
+  "pasan": 923,
+  "fallan": 2,
   "ignoradas": 0,
   "uso": {
-    "total": 12,
+    "total": 13,
     "pasan": 12,
     "historias": [
       "HU-01",
       "HU-02",
       "HU-15",
-      "HU-25"
+      "HU-25",
+      "HU-32"
     ]
   },
   "historias": {
@@ -44,10 +45,10 @@
       "uso": 0
     },
     "HU-05": {
-      "pasan": 9,
-      "fallan": 0,
+      "pasan": 8,
+      "fallan": 1,
       "ignoradas": 0,
-      "veredicto": "Pasan",
+      "veredicto": "Fallan",
       "uso": 0
     },
     "HU-06": {
@@ -114,10 +115,10 @@
       "uso": 0
     },
     "HU-15": {
-      "pasan": 66,
-      "fallan": 0,
+      "pasan": 65,
+      "fallan": 1,
       "ignoradas": 0,
-      "veredicto": "Pasan",
+      "veredicto": "Fallan",
       "uso": 6
     },
     "HU-16": {
@@ -225,8 +226,15 @@
       "veredicto": "Pasan",
       "uso": 0
     },
+    "HU-32": {
+      "pasan": 1,
+      "fallan": 0,
+      "ignoradas": 0,
+      "veredicto": "Pasan",
+      "uso": 1
+    },
     "—": {
-      "pasan": 99,
+      "pasan": 129,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -1380,7 +1388,7 @@
       "origen": "Rust · snat_capture",
       "modulo": "panorama",
       "nombre": "panorama::tests::a_chromium_window_can_be_captured_by_hand",
-      "resultado": "Pasa"
+      "resultado": "Falla"
     },
     {
       "hu": "HU-05",
@@ -3431,7 +3439,7 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: texto sobre la captura",
       "nombre": "una nota se puede agrandar arrastrando su tirador",
-      "resultado": "Pasa"
+      "resultado": "Falla"
     },
     {
       "hu": "HU-16",
@@ -5800,6 +5808,13 @@
       "resultado": "Pasa"
     },
     {
+      "hu": "HU-32",
+      "origen": "Uso · aplicación construida",
+      "modulo": "HU-32: el logo elegido se estampa en cada captura",
+      "nombre": "la marca de agua se puede encender y sale en la captura",
+      "resultado": "Pasa"
+    },
+    {
       "hu": "—",
       "origen": "Rust · snat",
       "modulo": "actions",
@@ -5963,6 +5978,55 @@
     {
       "hu": "—",
       "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::el_primer_logo_conserva_su_nombre",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::el_tercero_tampoco_pisa_a_los_anteriores",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::la_extension_se_guarda_en_minusculas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::las_extensiones_de_imagen_se_reconocen",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::lo_que_no_es_imagen_no_es_un_logo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::un_nombre_con_separadores_se_rechaza",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
+      "modulo": "logos",
+      "nombre": "logos::tests::un_segundo_logo_con_el_mismo_nombre_no_pisa_al_primero",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat",
       "modulo": "preview",
       "nombre": "preview::tests::files_that_are_not_ours_are_never_touched",
       "resultado": "Pasa"
@@ -6060,6 +6124,97 @@
     },
     {
       "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::cada_esquina_deja_el_logo_donde_dice",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_alto_sale_de_la_proporcion_del_logo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_logo_siempre_cae_dentro_de_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_logo_va_abajo_a_la_derecha_por_defecto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::estampar_cambia_los_pixeles_de_la_esquina",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::estampar_lo_que_no_cabe_no_toca_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::la_captura_sigue_siendo_opaca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::la_opacidad_se_respeta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_logo_diminuto_no_se_coloca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_logo_que_taparia_la_captura_no_se_coloca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_logo_transparente_no_pinta_nada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::un_margen_enorme_pega_el_logo_al_borde_en_vez_de_perderlo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::una_captura_o_un_logo_de_tamano_cero_no_revientan",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
       "origen": "Rust · snat_core",
       "modulo": "config",
       "nombre": "config::tests::a_file_with_a_byte_order_mark_keeps_its_values",
@@ -6083,6 +6238,13 @@
       "hu": "—",
       "origen": "Rust · snat_core",
       "modulo": "config",
+      "nombre": "config::tests::el_logo_tiene_que_ser_un_nombre_y_no_una_ruta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
       "nombre": "config::tests::jpeg_extension_is_three_letters",
       "resultado": "Pasa"
     },
@@ -6091,6 +6253,27 @@
       "origen": "Rust · snat_core",
       "modulo": "config",
       "nombre": "config::tests::json_uses_camel_case_field_names",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::la_marca_de_agua_viaja_en_la_configuracion",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::la_marca_de_agua_viene_apagada_y_sin_logo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::la_marca_por_defecto_es_valida",
       "resultado": "Pasa"
     },
     {
@@ -6196,6 +6379,48 @@
       "origen": "Rust · snat_core",
       "modulo": "config",
       "nombre": "config::tests::the_default_video_settings_are_valid",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::un_margen_desmesurado_se_rechaza",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::un_nombre_de_logo_normal_se_acepta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::una_configuracion_vieja_sin_marca_de_agua_se_sigue_leyendo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::una_marca_invisible_se_rechaza",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::una_marca_que_ocupa_media_captura_se_rechaza",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::una_opacidad_de_cero_se_rechaza",
       "resultado": "Pasa"
     },
     {

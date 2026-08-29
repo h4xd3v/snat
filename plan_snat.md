@@ -8,7 +8,7 @@
 | **Plataforma** | Windows 10 / 11 (x64) |
 | **Lenguaje** | Rust (backend/motor) + TypeScript (UI del editor vía Tauri) |
 | **Equipo** | 1 desarrollador |
-| **Alcance** | 31 historias de usuario (HU-01 a HU-31); HU-31 pedida después del cierre inicial |
+| **Alcance** | 32 historias de usuario (HU-01 a HU-32); HU-31 y HU-32 pedidas después del cierre inicial |
 | **Duración estimada** | ~12 meses hasta v1.0 (MVP usable en el mes 3) |
 
 ---
@@ -89,6 +89,9 @@ snat/
 - HU-03 Captura de ventana: resaltado de ventana bajo el cursor (EnumWindows/DWM); captura de menús vía retraso.
 - HU-06 Temporizador/retraso (1–60 s) con cuenta regresiva visible.
 - HU-30 Copia automática al portapapeles + guardado automático en carpeta configurable (PNG/JPG).
+- HU-32 Marca de agua con el logo del usuario: biblioteca de logos que se suben, se guardan
+  y se borran, y un interruptor que deja la marca puesta en cada captura. Viene apagada:
+  estampar el logo de alguien sin que lo haya pedido no es decisión del programa.
 - HU-07 Presets: combinación guardada de tipo de captura + destino + formato + hotkey propia.
 - Hotkeys globales configurables; captura del cursor opcional.
 

@@ -39,6 +39,7 @@ pub mod simplify;
 pub mod stitch;
 pub mod templates;
 pub mod text;
+pub mod watermark;
 pub mod window;
 
 pub use capture::{

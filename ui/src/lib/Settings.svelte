@@ -4,15 +4,18 @@
   import { onMount } from 'svelte'
 
   import HotkeyField from './HotkeyField.svelte'
-  import { cameras } from './ipc'
+  import { addLogo, assetUrl, cameras, listLogos, removeLogo } from './ipc'
+  import { toAppError } from './types'
   import type {
     CameraCorner,
     CameraDevice,
     CameraShape,
     Config,
     ImageFormat,
+    Logo,
     UploadHeader,
     VideoQuality,
+    WatermarkCorner,
   } from './types'
 
   interface Props {
@@ -32,6 +35,84 @@
       hint: 'Sin pérdida como PNG, pero más pequeño. Algún programa viejo no lo abre.',
     },
   ]
+
+  /**
+   * Esquinas de la marca de agua.
+   *
+   * Van aparte de las de la cámara aunque coincidan hoy: son dos tipos
+   * distintos, y unirlas ataría dos funciones que no tienen por qué cambiar a la
+   * vez.
+   */
+  const WATERMARK_CORNERS: { value: WatermarkCorner; label: string }[] = [
+    { value: 'topLeft', label: 'Arriba a la izquierda' },
+    { value: 'topRight', label: 'Arriba a la derecha' },
+    { value: 'bottomLeft', label: 'Abajo a la izquierda' },
+    { value: 'bottomRight', label: 'Abajo a la derecha' },
+  ]
+
+  // --- Logos de la marca de agua (HU-32) ---
+
+  let logos = $state<Logo[]>([])
+  let busyLogo = $state(false)
+  let logoError = $state<string | null>(null)
+
+  /** Relee la lista de logos guardados. */
+  async function recargaLogos() {
+    try {
+      logos = await listLogos()
+      logoError = null
+    } catch (failure) {
+      // Que no se puedan leer los logos no puede tumbar los ajustes enteros: el
+      // resto de opciones sigue siendo utilizable.
+      logos = []
+      logoError = toAppError(failure).message
+    }
+  }
+
+  $effect(() => {
+    void recargaLogos()
+  })
+
+  /** Pide un archivo y lo guarda como logo. */
+  async function subeLogo() {
+    const elegido = await open({
+      multiple: false,
+      title: 'Elige el logo para la marca de agua',
+      // Las mismas que acepta el backend; ver `logos::EXTENSIONS`.
+      filters: [{ name: 'Imágenes', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'webp'] }],
+    })
+    if (elegido === null || Array.isArray(elegido)) return
+
+    busyLogo = true
+    try {
+      const guardado = await addLogo(elegido)
+      await recargaLogos()
+      // Recién subido y sin ninguno elegido: se elige solo. Obligar a un
+      // segundo clic para lo único que se puede querer hacer sobra.
+      if (config.watermark.logo === null) {
+        update({ watermark: { ...config.watermark, logo: guardado.name } })
+      }
+      logoError = null
+    } catch (failure) {
+      logoError = toAppError(failure).message
+    } finally {
+      busyLogo = false
+    }
+  }
+
+  /** Borra un logo guardado. */
+  async function borraLogo(name: string) {
+    busyLogo = true
+    try {
+      await removeLogo(name)
+      await recargaLogos()
+      logoError = null
+    } catch (failure) {
+      logoError = toAppError(failure).message
+    } finally {
+      busyLogo = false
+    }
+  }
 
   const QUALITIES: { value: VideoQuality; label: string; hint: string }[] = [
     { value: 'high', label: 'Alta', hint: 'Casi sin pérdida. Archivos grandes.' },
@@ -174,6 +255,134 @@
           update({ output: { ...config.output, openEditor: e.currentTarget.checked } })}
       />
       <span>Abrir el editor con la captura</span>
+    </label>
+  </section>
+
+  <section>
+    <h2 class="eyebrow">Marca de agua</h2>
+
+    <label class="check">
+      <input
+        type="checkbox"
+        checked={config.watermark.enabled}
+        disabled={logos.length === 0}
+        onchange={(e) =>
+          update({ watermark: { ...config.watermark, enabled: e.currentTarget.checked } })}
+      />
+      <span>Estampar el logo en cada captura</span>
+    </label>
+
+    {#if logos.length === 0}
+      <p class="hint">
+        Sube un logo para poder activarla. Se estampa en la captura que se guarda, en la
+        que se copia y en la vista previa; lo que salga del editor no se vuelve a marcar,
+        porque ya la trae.
+      </p>
+    {/if}
+
+    {#if logoError}
+      <p class="warn" role="status">{logoError}</p>
+    {/if}
+
+    <div class="logos">
+      {#each logos as logo (logo.name)}
+        <div class="logo" class:chosen={config.watermark.logo === logo.name}>
+          <button
+            type="button"
+            class="pick-logo"
+            aria-pressed={config.watermark.logo === logo.name}
+            title="Usar «{logo.name}» como marca de agua"
+            onclick={() => update({ watermark: { ...config.watermark, logo: logo.name } })}
+          >
+            <img src={assetUrl(logo.path)} alt={logo.name} />
+          </button>
+          <span class="logo-name data" title={logo.name}>{logo.name}</span>
+          <span class="logo-size data">{logo.width} × {logo.height}</span>
+          <button
+            type="button"
+            class="clear"
+            disabled={busyLogo}
+            title="Borra «{logo.name}» de los logos guardados"
+            onclick={() => borraLogo(logo.name)}
+          >
+            Borrar
+          </button>
+        </div>
+      {/each}
+
+      <button type="button" class="add-logo" disabled={busyLogo} onclick={subeLogo}>
+        {busyLogo ? 'Guardando…' : '+ Subir un logo'}
+      </button>
+    </div>
+
+    {#if config.watermark.enabled && config.watermark.logo === null}
+      <p class="warn" role="status">
+        Activada pero sin logo elegido: no se estampará nada hasta que marques uno.
+      </p>
+    {/if}
+
+    <label class="row">
+      <span class="name">Esquina</span>
+      <span class="control">
+        <select
+          value={config.watermark.corner}
+          onchange={(e) =>
+            update({
+              watermark: { ...config.watermark, corner: e.currentTarget.value as WatermarkCorner },
+            })}
+        >
+          {#each WATERMARK_CORNERS as corner (corner.value)}
+            <option value={corner.value}>{corner.label}</option>
+          {/each}
+        </select>
+      </span>
+    </label>
+
+    <label class="row">
+      <span class="name">Tamaño</span>
+      <span class="control">
+        <input
+          type="range"
+          min="1"
+          max="50"
+          value={config.watermark.scale}
+          oninput={(e) =>
+            update({ watermark: { ...config.watermark, scale: e.currentTarget.valueAsNumber } })}
+        />
+        <span class="value data">{config.watermark.scale} % del ancho</span>
+      </span>
+    </label>
+
+    <label class="row">
+      <span class="name">Separación</span>
+      <span class="control">
+        <input
+          type="range"
+          min="0"
+          max="25"
+          value={config.watermark.margin}
+          oninput={(e) =>
+            update({ watermark: { ...config.watermark, margin: e.currentTarget.valueAsNumber } })}
+        />
+        <span class="value data">
+          {config.watermark.margin === 0 ? 'pegada al borde' : `${config.watermark.margin} %`}
+        </span>
+      </span>
+    </label>
+
+    <label class="row">
+      <span class="name">Opacidad</span>
+      <span class="control">
+        <input
+          type="range"
+          min="1"
+          max="100"
+          value={config.watermark.opacity}
+          oninput={(e) =>
+            update({ watermark: { ...config.watermark, opacity: e.currentTarget.valueAsNumber } })}
+        />
+        <span class="value data">{config.watermark.opacity} %</span>
+      </span>
     </label>
   </section>
 
@@ -682,6 +891,92 @@
     margin: 0;
     color: var(--text-muted);
     font-size: var(--text-xs);
+  }
+
+  /* --- Logos de la marca de agua (HU-32) --- */
+
+  .warn {
+    margin: 0;
+    color: var(--snat-red-text);
+    font-size: var(--text-xs);
+  }
+
+  .logos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: flex-start;
+  }
+
+  .logo {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-1);
+    width: 120px;
+  }
+
+  .pick-logo {
+    display: grid;
+    place-items: center;
+    width: 120px;
+    height: 80px;
+    padding: var(--space-2);
+    cursor: pointer;
+    background:
+      /* Damero: un logo con fondo transparente tiene que verse como tal antes
+         de estamparlo, no sobre un color que no va a estar ahí. */
+      repeating-conic-gradient(var(--surface-2) 0% 25%, var(--surface-3) 0% 50%) 50% / 12px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+
+  .logo.chosen .pick-logo {
+    border-color: var(--action);
+    box-shadow: 0 0 0 1px var(--action);
+  }
+
+  .pick-logo img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+
+  .logo-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: var(--text-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .logo-size {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+  }
+
+  .add-logo {
+    width: 120px;
+    height: 80px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    background: transparent;
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius);
+  }
+
+  .add-logo:hover:not(:disabled) {
+    color: var(--text-primary);
+    border-color: var(--action);
+  }
+
+  .clear {
+    padding: 0;
+    color: var(--snat-red-text);
+    font-size: var(--text-xs);
+    cursor: pointer;
+    background: none;
+    border: 0;
   }
 
   code {

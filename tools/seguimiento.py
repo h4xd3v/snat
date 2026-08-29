@@ -463,6 +463,24 @@ HISTORIAS: list[Historia] = [
         "álbum como objeto con nombre propio y orden. Antes de implementarla "
         "conviene decidir si un álbum es algo más que una etiqueta.",
     ),
+    Historia(
+        "HU-32", "1 · Captura", "Marca de agua con el logo del usuario",
+        "Estampar un logo en cada captura, con una biblioteca de logos que se "
+        "suben, se guardan y se borran, y la opción de dejarla encendida.",
+        "La marca se puede encender y apagar y el ajuste persiste; se puede "
+        "subir un logo y luego otro sin que el segundo pise al primero; se "
+        "puede borrar uno y quedarse con el resto; el logo elegido sale igual "
+        "en el archivo, en el portapapeles y en la vista previa; lo que exporta "
+        "el editor no se marca dos veces.",
+        "Completada", "Sí",
+        "13 de colocación y estampado + 9 de configuración + 6 del almacén de "
+        "logos, más un caso de uso sobre la aplicación construida",
+        "2026-08-28", "2026-08-28", "2026-08-28", "",
+        "Pedida por el usuario. Viene apagada por defecto: estampar el logo de "
+        "alguien en sus capturas sin que lo haya pedido sería una decisión que "
+        "no es del programa. La configuración guarda el nombre del logo y no su "
+        "ruta, para que no pueda apuntar fuera de la carpeta de Snat.",
+    ),
 ]
 
 # --- Trazabilidad de pruebas ---

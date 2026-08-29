@@ -87,6 +87,66 @@ impl Default for CaptureConfig {
     }
 }
 
+/// En qué esquina se pone la marca de agua (HU-32).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WatermarkCorner {
+    /// Arriba a la izquierda.
+    TopLeft,
+    /// Arriba a la derecha.
+    TopRight,
+    /// Abajo a la izquierda.
+    BottomLeft,
+    /// Abajo a la derecha. Es la costumbre para una firma.
+    #[default]
+    BottomRight,
+}
+
+/// Marca de agua con un logo del usuario (HU-32).
+///
+/// # Por qué el logo se guarda por nombre y no por ruta
+///
+/// Los logos viven en [`paths::logos_dir`], que es carpeta del programa. Guardar
+/// aquí la ruta completa haría que la configuración dejara de valer si el perfil
+/// cambia de sitio, y permitiría apuntar a un archivo de cualquier parte del
+/// disco que mañana no esté. Con el nombre, la configuración solo puede señalar
+/// a algo que Snat guardó.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct WatermarkConfig {
+    /// Estampar la marca en cada captura.
+    pub enabled: bool,
+    /// Nombre del archivo del logo dentro de [`paths::logos_dir`].
+    ///
+    /// `None` cuando aún no se ha elegido ninguno. Con la marca activada y sin
+    /// logo, no se estampa nada: activar no puede inventarse un logo.
+    pub logo: Option<String>,
+    /// Esquina donde se coloca.
+    pub corner: WatermarkCorner,
+    /// Anchura del logo como porcentaje de la anchura de la captura, de 1 a 50.
+    pub scale: u8,
+    /// Separación al borde como porcentaje de la anchura, de 0 a 25.
+    pub margin: u8,
+    /// Opacidad, de 1 a 100. Una marca de agua se ve sin tapar lo de debajo.
+    pub opacity: u8,
+}
+
+impl Default for WatermarkConfig {
+    fn default() -> Self {
+        Self {
+            // Apagada: estampar el logo de alguien en sus capturas sin que lo
+            // haya pedido sería tomar una decisión que no es del programa.
+            enabled: false,
+            logo: None,
+            corner: WatermarkCorner::BottomRight,
+            // 12 % del ancho: se reconoce sin competir con el contenido.
+            scale: 12,
+            margin: 2,
+            opacity: 70,
+        }
+    }
+}
+
 /// Qué se hace con la captura una vez tomada (HU-30).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
@@ -217,6 +277,8 @@ pub struct Config {
     /// Viene sin configurar: es la única función que saca las capturas del
     /// equipo, y el servicio lo elige el usuario. Ver [`UploadConfig`].
     pub upload: UploadConfig,
+    /// Marca de agua que se estampa en cada captura (HU-32).
+    pub watermark: WatermarkConfig,
     /// Arrancar Snat minimizado en la bandeja del sistema.
     pub start_minimized: bool,
     /// Iniciar Snat con Windows.
@@ -327,9 +389,57 @@ impl Config {
             return Err(CoreError::invalid("output.filenameTemplate", "no puede estar vacía"));
         }
         self.video.validate()?;
+        self.watermark.validate()?;
         for preset in &self.presets {
             preset.validate()?;
         }
+        Ok(())
+    }
+}
+
+impl WatermarkConfig {
+    /// Comprueba que los valores tienen sentido.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`CoreError::InvalidValue`] si alguna proporción se sale de su
+    /// rango o si el nombre del logo intenta salirse de su carpeta.
+    pub fn validate(&self) -> Result<()> {
+        if !(1..=50).contains(&self.scale) {
+            return Err(CoreError::invalid(
+                "watermark.scale",
+                format!("{} %; debe estar entre 1 y 50", self.scale),
+            ));
+        }
+        if self.margin > 25 {
+            return Err(CoreError::invalid(
+                "watermark.margin",
+                format!("{} %; el máximo es 25", self.margin),
+            ));
+        }
+        if !(1..=100).contains(&self.opacity) {
+            return Err(CoreError::invalid(
+                "watermark.opacity",
+                format!("{}; debe estar entre 1 y 100", self.opacity),
+            ));
+        }
+
+        // El nombre es un nombre, no una ruta.
+        //
+        // La configuración llega del frontend y acaba concatenada a la carpeta
+        // de logos. Sin esta comprobación, un `..\..\algo` o un `C:\otra\cosa`
+        // sacarían la lectura de su carpeta: el clásico paso de directorio.
+        if let Some(logo) = &self.logo {
+            let limpio = !logo.trim().is_empty()
+                && Path::new(logo).file_name().is_some_and(|name| name == logo.as_str());
+            if !limpio {
+                return Err(CoreError::invalid(
+                    "watermark.logo",
+                    format!("«{logo}» no es un nombre de archivo simple"),
+                ));
+            }
+        }
+
         Ok(())
     }
 }
@@ -575,5 +685,101 @@ mod tests {
         std::fs::write(&path, r#"{"campo_inventado": 1}"#).unwrap();
 
         assert!(matches!(Config::load_from(&path), Err(CoreError::Parse { .. })));
+    }
+
+    // --- Marca de agua (HU-32) ---
+
+    #[test]
+    fn la_marca_de_agua_viene_apagada_y_sin_logo() {
+        // Estampar el logo de alguien en sus capturas sin que lo haya pedido
+        // sería tomar una decisión que no es del programa.
+        let marca = WatermarkConfig::default();
+
+        assert!(!marca.enabled);
+        assert_eq!(marca.logo, None);
+    }
+
+    #[test]
+    fn la_marca_por_defecto_es_valida() {
+        assert!(WatermarkConfig::default().validate().is_ok());
+    }
+
+    #[test]
+    fn una_marca_que_ocupa_media_captura_se_rechaza() {
+        let marca = WatermarkConfig { scale: 51, ..WatermarkConfig::default() };
+
+        let err = marca.validate().unwrap_err();
+        assert!(matches!(err, CoreError::InvalidValue { field: "watermark.scale", .. }));
+    }
+
+    #[test]
+    fn una_marca_invisible_se_rechaza() {
+        let marca = WatermarkConfig { scale: 0, ..WatermarkConfig::default() };
+
+        assert!(marca.validate().is_err(), "un logo de ancho cero no se ve");
+    }
+
+    #[test]
+    fn una_opacidad_de_cero_se_rechaza() {
+        // Cero es indistinguible de apagarla, y deja al usuario pensando que la
+        // marca no funciona en vez de que la puso invisible.
+        let marca = WatermarkConfig { opacity: 0, ..WatermarkConfig::default() };
+
+        let err = marca.validate().unwrap_err();
+        assert!(matches!(err, CoreError::InvalidValue { field: "watermark.opacity", .. }));
+    }
+
+    #[test]
+    fn un_margen_desmesurado_se_rechaza() {
+        let marca = WatermarkConfig { margin: 26, ..WatermarkConfig::default() };
+
+        assert!(marca.validate().is_err());
+    }
+
+    #[test]
+    fn el_logo_tiene_que_ser_un_nombre_y_no_una_ruta() {
+        // El nombre llega del frontend y acaba concatenado a la carpeta de
+        // logos. Sin esta comprobación se leería cualquier archivo del disco.
+        for intento in [r"..\..\config.json", r"C:\Windows\notepad.exe", "sub/logo.png", "  "] {
+            let marca =
+                WatermarkConfig { logo: Some(intento.to_owned()), ..WatermarkConfig::default() };
+
+            assert!(marca.validate().is_err(), "debería rechazar «{intento}»");
+        }
+    }
+
+    #[test]
+    fn un_nombre_de_logo_normal_se_acepta() {
+        let marca = WatermarkConfig {
+            logo: Some("mi-empresa.png".to_owned()),
+            ..WatermarkConfig::default()
+        };
+
+        assert!(marca.validate().is_ok());
+    }
+
+    #[test]
+    fn la_marca_de_agua_viaja_en_la_configuracion() {
+        let mut config = Config::with_defaults();
+        config.watermark.enabled = true;
+        config.watermark.logo = Some("logo-a.png".to_owned());
+
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(json.contains("\"watermark\""), "JSON inesperado: {json}");
+
+        let vuelta: Config = serde_json::from_str(&json).unwrap();
+        assert_eq!(vuelta.watermark, config.watermark);
+    }
+
+    #[test]
+    fn una_configuracion_vieja_sin_marca_de_agua_se_sigue_leyendo() {
+        // La que ya tiene el usuario no lleva este campo. Si eso la rompiera,
+        // actualizar Snat le borraría los ajustes.
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        std::fs::write(&path, r#"{"schemaVersion": 1}"#).unwrap();
+
+        let config = Config::load_from(&path).unwrap();
+        assert_eq!(config.watermark, WatermarkConfig::default());
     }
 }
