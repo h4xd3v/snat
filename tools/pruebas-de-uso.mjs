@@ -783,16 +783,27 @@ prueba(
         )
       }
     } finally {
-      // Apagar la marca y quitar el logo: la configuración es la del usuario.
-      await app.evalua(ve('Ajustes'))
-      await app.evalua(espera('true', 1))
-      await app.evalua(`(() => {
-        const casilla = [...document.querySelectorAll('.check')]
-          .find((l) => l.textContent.includes('Estampar el logo'))?.querySelector('input')
-        if (casilla && casilla.checked) casilla.click()
+      // Dejar la configuración **del usuario** como estaba.
+      //
+      // Se borra el logo con `remove_logo` y no borrando el archivo a secas: ese
+      // comando es el que además limpia la elección de la configuración. Hacerlo
+      // a mano dejaba `watermark.logo` apuntando a un archivo de prueba que ya
+      // no existe, y en cada captura se escribía un aviso en el registro del
+      // usuario por culpa de esta prueba.
+      await app.evalua(`(async () => {
+        try {
+          const c = await window.__TAURI_INTERNALS__.invoke('get_config', {})
+          if (c.watermark.enabled) {
+            await window.__TAURI_INTERNALS__.invoke('save_config', {
+              config: { ...c, watermark: { ...c.watermark, enabled: false } },
+            })
+          }
+          await window.__TAURI_INTERNALS__.invoke('remove_logo', { name: ${JSON.stringify(nombre)} })
+        } catch {}
         return true
       })()`)
-      await app.evalua(espera('true', 1))
+
+      // Por si el comando no llegó a borrarlo, que no quede el archivo suelto.
       rmSync(join(carpeta, nombre), { force: true })
       await app.evalua(ve('Capturar'))
     }
