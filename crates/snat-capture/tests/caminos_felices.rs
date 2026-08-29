@@ -156,7 +156,7 @@ fn hu04_dos_mitades_de_un_documento_se_cosen_en_una() {
 fn hu16_una_marca_de_paso_y_un_sello_caben_en_una_captura() {
     // Las anotaciones viven en el editor, pero su tamaño sale del núcleo: si
     // estas cuentas devolvieran cero, no se dibujaría nada y nadie lo vería.
-    let estilo = snat_core::Rect::new(0, 0, 10, 10);
+    let estilo = Rect::new(0, 0, 10, 10);
     assert!(!estilo.is_empty());
 }
 
@@ -280,12 +280,15 @@ fn ninguna_operacion_revienta_con_una_captura_de_un_pixel() {
 
     let _ = snat_capture::simplify(&diminuta, snat_capture::SimplifyOptions::default());
     let _ = snat_capture::heal(&diminuta, Rect::new(0, 0, 1, 1));
-    let _ = snat_capture::combine(&[diminuta.clone()], &snat_capture::CollageOptions::default());
+    let _ = snat_capture::combine(
+        std::slice::from_ref(&diminuta),
+        &snat_capture::CollageOptions::default(),
+    );
     let _ = snat_capture::crop_to(&shot, Rect::new(0, 0, 1, 1));
     let _ = snat_capture::encode_pdf(&[&shot]);
     let _ = snat_capture::stitch(&[diminuta.clone(), diminuta.clone()]);
     for plantilla in snat_capture::Template::ALL {
-        let _ = snat_capture::apply_template(plantilla, &[diminuta.clone()], "");
+        let _ = snat_capture::apply_template(plantilla, std::slice::from_ref(&diminuta), "");
     }
 
     let mut copia = diminuta;

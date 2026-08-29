@@ -1,12 +1,12 @@
 {
-  "fecha": "2026-08-29",
-  "total": 961,
-  "pasan": 957,
-  "fallan": 4,
+  "fecha": "sin fecha",
+  "total": 965,
+  "pasan": 965,
+  "fallan": 0,
   "ignoradas": 0,
   "uso": {
     "total": 13,
-    "pasan": 10,
+    "pasan": 13,
     "historias": [
       "HU-01",
       "HU-02",
@@ -31,7 +31,7 @@
       "uso": 1
     },
     "HU-03": {
-      "pasan": 6,
+      "pasan": 10,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -45,10 +45,10 @@
       "uso": 0
     },
     "HU-05": {
-      "pasan": 8,
-      "fallan": 1,
+      "pasan": 9,
+      "fallan": 0,
       "ignoradas": 0,
-      "veredicto": "Fallan",
+      "veredicto": "Pasan",
       "uso": 0
     },
     "HU-06": {
@@ -115,10 +115,10 @@
       "uso": 0
     },
     "HU-15": {
-      "pasan": 63,
-      "fallan": 3,
+      "pasan": 66,
+      "fallan": 0,
       "ignoradas": 0,
-      "veredicto": "Fallan",
+      "veredicto": "Pasan",
       "uso": 6
     },
     "HU-16": {
@@ -1006,6 +1006,34 @@
       "resultado": "Pasa"
     },
     {
+      "hu": "HU-03",
+      "origen": "Rust · snat_capture",
+      "modulo": "window",
+      "nombre": "window::tests::todas_las_ventanas_ofrecidas_se_pueden_capturar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-03",
+      "origen": "Rust · snat_capture",
+      "modulo": "window",
+      "nombre": "window::tests::window_at_falls_through_to_the_window_below",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-03",
+      "origen": "Rust · snat_capture",
+      "modulo": "window",
+      "nombre": "window::tests::window_at_returns_none_outside_every_window",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-03",
+      "origen": "Rust · snat_capture",
+      "modulo": "window",
+      "nombre": "window::tests::window_at_returns_the_frontmost_window",
+      "resultado": "Pasa"
+    },
+    {
       "hu": "HU-04",
       "origen": "Rust · snat_capture",
       "modulo": "scroll",
@@ -1360,7 +1388,7 @@
       "origen": "Rust · snat_capture",
       "modulo": "panorama",
       "nombre": "panorama::tests::a_chromium_window_can_be_captured_by_hand",
-      "resultado": "Falla"
+      "resultado": "Pasa"
     },
     {
       "hu": "HU-05",
@@ -3390,7 +3418,7 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: texto sobre la captura",
       "nombre": "se puede escribir una nota",
-      "resultado": "Falla"
+      "resultado": "Pasa"
     },
     {
       "hu": "HU-15",
@@ -3404,14 +3432,14 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: cada anotación se puede seleccionar, mover y borrar",
       "nombre": "una figura seleccionada se puede redimensionar",
-      "resultado": "Falla"
+      "resultado": "Pasa"
     },
     {
       "hu": "HU-15",
       "origen": "Uso · aplicación construida",
       "modulo": "HU-15: texto sobre la captura",
       "nombre": "una nota se puede agrandar arrastrando su tirador",
-      "resultado": "Falla"
+      "resultado": "Pasa"
     },
     {
       "hu": "HU-16",

@@ -438,6 +438,28 @@ mod tests {
         const INTENTOS: usize = 8;
 
         let mut sesion = Panorama::start(target.id).unwrap();
+
+        // Una ventana que cambia **sola** no sirve de objetivo.
+        //
+        // Un vídeo reproduciéndose renueva la imagen entera cada fotograma: no
+        // hay solape que coser, así que salen ocho saltos y ningún aporte. Eso
+        // es indistinguible, desde el recuento, de una costura rota, y por eso
+        // la prueba acusaba a la costura de algo que no había hecho: cogió una
+        // ventana de Brave con un vídeo de YouTube y falló con «se movió (8
+        // saltos) pero no aportó ningún fotograma nuevo».
+        //
+        // Mirar si cambia sin tocarla los separa de verdad. No debilita la
+        // comprobación: una página quieta sigue quieta, y si la costura se
+        // rompiera con una página normal, la prueba seguiría fallando.
+        std::thread::sleep(std::time::Duration::from_millis(350));
+        if !matches!(sesion.capture().unwrap(), Step::Unchanged) {
+            eprintln!(
+                "la ventana {:?} cambia sola, sin desplazarla: no hay solape que coser; se omite",
+                target.title
+            );
+            return;
+        }
+
         let mut aportados = 0;
         let mut saltos = 0;
         let mut se_movio = false;
@@ -468,6 +490,29 @@ mod tests {
         if !se_movio {
             eprintln!("el desplazamiento sintético no llegó a la ventana; se omite");
             return;
+        }
+
+        // Antes de acusar a la costura, se vuelve a mirar si la ventana cambia
+        // sola.
+        //
+        // La comprobación de arriba es la foto de un instante, y un vídeo en
+        // pausa momentánea —un corte para llenar el búfer— la pasa: entonces la
+        // prueba entraba al bucle y fallaba igual. Medido: tres pasadas
+        // seguidas se omitían bien y una fallaba, con la misma ventana.
+        //
+        // Se consulta **solo cuando el resultado sería un fallo**, así que no
+        // tapa nada que estuviera pasando. Espera un segundo para que se agote
+        // la inercia del desplazamiento suave; si no, el propio desplazamiento
+        // haría creer que la ventana se mueve por su cuenta.
+        if aportados == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(1000));
+            if !matches!(sesion.capture().unwrap(), Step::Unchanged) {
+                eprintln!(
+                    "la ventana {:?} cambia sola: no hay solape que coser; se omite",
+                    target.title
+                );
+                return;
+            }
         }
 
         // El título y el recuento de saltos van en el mensaje porque son lo
