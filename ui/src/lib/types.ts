@@ -270,6 +270,13 @@ export interface Capture {
 export interface LibraryQuery {
   text?: string | null
   tag?: string | null
+  /**
+   * Solo las capturas de este álbum (HU-31).
+   *
+   * Por identificador y no por nombre, al revés que `tag`: un álbum se puede
+   * renombrar y el filtro tiene que seguir apuntando al mismo sitio.
+   */
+  album?: number | null
   favoritesOnly?: boolean
   limit?: number
   offset?: number
@@ -277,6 +284,16 @@ export interface LibraryQuery {
 
 /** Una etiqueta con cuántas capturas la llevan. */
 export type TagCount = [name: string, count: number]
+
+/** Un álbum de proyecto (HU-31). Refleja `snat_library::Album`. */
+export interface Album {
+  id: number
+  name: string
+  /** Cuándo se creó, en RFC 3339 con la hora local. */
+  createdAt: string
+  /** Cuántas capturas contiene ahora mismo. */
+  total: number
+}
 
 /** Un logo guardado para la marca de agua (HU-32). Refleja `logos::Logo`. */
 export interface Logo {

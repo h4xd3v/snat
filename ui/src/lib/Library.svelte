@@ -9,6 +9,7 @@
    */
   import {
     addTag,
+    addToAlbum,
     assetUrl,
     applyTemplate,
     buildSlideshow,
@@ -16,14 +17,20 @@
     editCapture,
     compositionTemplates,
     combineCaptures,
+    createAlbum,
+    deleteAlbum,
     exportPdf,
     forgetCapture,
+    forgetCaptures,
     importImages,
+    listAlbums,
     listTags,
     ocrAvailable,
     openPath,
     recognizeText,
+    removeFromAlbum,
     removeTag,
+    renameAlbum,
     revealInExplorer,
     scanCaptureFolder,
     searchLibrary,
@@ -34,6 +41,7 @@
   } from './ipc'
   import {
     toAppError,
+    type Album,
     type AppError,
     type Capture,
     type CaptureOutcome,
@@ -62,6 +70,30 @@
   let tags = $state<TagCount[]>([])
   let search = $state('')
   let activeTag = $state<string | null>(null)
+  /**
+   * Álbumes de proyecto y cuál se está mirando (HU-31).
+   *
+   * `activeAlbum` guarda el identificador y no el nombre porque el álbum se
+   * puede renombrar: con el nombre, cambiarlo dejaría la vista mirando a un
+   * proyecto que ya no se llama así.
+   */
+  let albums = $state<Album[]>([])
+  let activeAlbum = $state<number | null>(null)
+  /** Nombre que se está escribiendo para crear un álbum, o `null` si no se está creando. */
+  let draftAlbum = $state<string | null>(null)
+  /** Álbum cuyo nombre se está editando. */
+  let renamingAlbum = $state<number | null>(null)
+  let renameDraft = $state('')
+  /**
+   * Qué borrado está esperando confirmación (HU-31).
+   *
+   * Borrar varias a la vez no se puede deshacer, así que se pregunta antes. El
+   * campo distingue **las dos cosas que el usuario puede querer**: sacarlas del
+   * índice dejando los archivos, o borrar los archivos del disco. Confundirlas
+   * sería el peor fallo posible de esta pantalla.
+   */
+  let pendingDelete = $state<'forget' | 'delete' | null>(null)
+  let deleting = $state(false)
   let favoritesOnly = $state(false)
   let loading = $state(true)
   /** Captura cuyo panel de detalle está abierto. */
@@ -137,7 +169,11 @@
   })
 
   const open = $derived(captures.find((capture) => capture.id === openId) ?? null)
-  const filtered = $derived(search.trim() !== '' || activeTag !== null || favoritesOnly)
+  const filtered = $derived(
+    search.trim() !== '' || activeTag !== null || activeAlbum !== null || favoritesOnly,
+  )
+  /** El álbum que se está mirando, si hay uno (HU-31). */
+  const album = $derived(albums.find((each) => each.id === activeAlbum) ?? null)
 
   // --- Traer imágenes que Snat no capturó (HU-25) ---
 
@@ -252,9 +288,10 @@
   })
 
   $effect(() => {
-    // Estas tres lecturas son las que disparan una búsqueda nueva.
+    // Estas cuatro lecturas son las que disparan una búsqueda nueva.
     void search
     void activeTag
+    void activeAlbum
     void favoritesOnly
     void reload()
   })
@@ -262,14 +299,24 @@
   async function reload() {
     loading = true
     try {
-      ;[captures, tags] = await Promise.all([
+      ;[captures, tags, albums] = await Promise.all([
         searchLibrary({
           text: search.trim() === '' ? null : search,
           tag: activeTag,
+          album: activeAlbum,
           favoritesOnly,
         }),
         listTags(),
+        listAlbums(),
       ])
+
+      // Si el álbum que se estaba mirando ya no está —lo borró esta misma
+      // pantalla, o otra ventana—, se vuelve a la biblioteca entera. Sin esto
+      // la galería se quedaría vacía filtrando por un álbum inexistente, sin
+      // nada en la interfaz que explicara por qué.
+      if (activeAlbum !== null && !albums.some((each) => each.id === activeAlbum)) {
+        activeAlbum = null
+      }
     } catch (failure) {
       onerror(toAppError(failure))
     } finally {
@@ -375,7 +422,124 @@
   function clearFilters() {
     search = ''
     activeTag = null
+    activeAlbum = null
     favoritesOnly = false
+  }
+
+  // --- Álbumes de proyecto (HU-31) ---
+
+  /** Crea el álbum que se está escribiendo y lo deja abierto. */
+  async function addAlbum() {
+    const name = (draftAlbum ?? '').trim()
+    if (name === '') {
+      draftAlbum = null
+      return
+    }
+
+    try {
+      // **No se abre** nada más crearlo, aunque la tentación sea esa.
+      //
+      // Se probó al revés y el flujo salía roto: el álbum nace vacío, así que
+      // abrirlo deja la galería sin nada justo cuando el usuario va a elegir
+      // qué meter dentro. Habría que salir del álbum para poder llenarlo.
+      //
+      // Creándolo sin abrirlo, aparece en la fila y lo siguiente que se ve son
+      // las capturas de siempre, listas para marcar y mandar al álbum nuevo.
+      await createAlbum(name)
+      draftAlbum = null
+      await reload()
+    } catch (failure) {
+      onerror(toAppError(failure))
+    }
+  }
+
+  /** Guarda el nombre que se está editando. */
+  async function saveRename(id: number) {
+    const name = renameDraft.trim()
+    if (name === '') {
+      renamingAlbum = null
+      return
+    }
+
+    try {
+      await renameAlbum(id, name)
+      renamingAlbum = null
+      await reload()
+    } catch (failure) {
+      onerror(toAppError(failure))
+    }
+  }
+
+  /**
+   * Borra el álbum abierto tras confirmarlo.
+   *
+   * La confirmación dice **lo que no va a pasar**: las capturas se quedan. Sin
+   * eso, «¿borrar el álbum?» delante de una cuadrícula de fotos se lee como si
+   * fuera a llevárselas.
+   */
+  async function removeAlbum(target: Album) {
+    const seguro = confirm(
+      `¿Borrar el álbum «${target.name}»?\n\n` +
+        `Sus ${target.total} ${target.total === 1 ? 'captura sigue' : 'capturas siguen'} ` +
+        `en la biblioteca: solo se deshace la agrupación.`,
+    )
+    if (!seguro) return
+
+    await act(() => deleteAlbum(target.id))
+  }
+
+  /** Mete lo marcado en un álbum. */
+  async function fileChosen(target: number) {
+    if (chosen.length === 0) return
+
+    await act(async () => {
+      await addToAlbum(target, chosen)
+      chosen = []
+    })
+  }
+
+  /** Saca lo marcado del álbum que se está mirando. */
+  async function unfileChosen() {
+    if (activeAlbum === null || chosen.length === 0) return
+
+    const target = activeAlbum
+    await act(async () => {
+      await removeFromAlbum(target, chosen)
+      chosen = []
+    })
+  }
+
+  /**
+   * Quita o borra lo marcado, según lo que se confirmó.
+   *
+   * `pendingDelete` guarda cuál de las dos se pidió, así que este código no
+   * tiene que volver a decidirlo: la pregunta y la acción no pueden discrepar.
+   */
+  async function confirmDelete() {
+    if (pendingDelete === null || chosen.length === 0) return
+
+    const borrarArchivos = pendingDelete === 'delete'
+    const pedidas = chosen.length
+
+    deleting = true
+    try {
+      const hechas = await forgetCaptures(chosen, borrarArchivos)
+      chosen = []
+      pendingDelete = null
+      await reload()
+
+      // Solo se avisa cuando el número no cuadra. Decir «30 de 30» cada vez
+      // sería ruido; decir «28 de 30» y callarlo sería mentir.
+      if (hechas < pedidas) {
+        importNote =
+          `${hechas} de ${pedidas} ${pedidas === 1 ? 'captura' : 'capturas'}: ` +
+          `${pedidas - hechas} no se pudieron quitar. El registro dice cuáles.`
+      }
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      deleting = false
+    }
   }
 </script>
 
@@ -426,6 +590,148 @@
         {name}<span class="count">{count}</span>
       </button>
     {/each}
+  </div>
+
+  <!--
+    Los álbumes van en su propia fila y no mezclados con las etiquetas (HU-31).
+
+    Se parecen lo bastante como para confundirlos —los dos son botones que
+    filtran— y hacen cosas distintas: la etiqueta describe una captura, el álbum
+    reúne un proyecto. En la misma fila, «Rimac» etiqueta y «Rimac» álbum serían
+    dos botones idénticos con efectos distintos.
+  -->
+  <div class="filters albums">
+    <span class="rotulo">Álbumes</span>
+
+    {#each albums as each (each.id)}
+      {#if renamingAlbum === each.id}
+        <input
+          class="new-album"
+          value={renameDraft}
+          maxlength="60"
+          aria-label="Nuevo nombre del álbum"
+          oninput={(event) => (renameDraft = event.currentTarget.value)}
+          onkeydown={(event) => {
+            if (event.key === 'Enter') void saveRename(each.id)
+            if (event.key === 'Escape') renamingAlbum = null
+          }}
+          onblur={() => void saveRename(each.id)}
+        />
+      {:else}
+        <button
+          type="button"
+          class="chip album"
+          class:active={activeAlbum === each.id}
+          aria-pressed={activeAlbum === each.id}
+          title="Ver solo las capturas de «{each.name}». Doble clic para cambiarle el nombre."
+          onclick={() => (activeAlbum = activeAlbum === each.id ? null : each.id)}
+          ondblclick={() => {
+            renamingAlbum = each.id
+            renameDraft = each.name
+          }}
+        >
+          {each.name}<span class="count">{each.total}</span>
+        </button>
+      {/if}
+    {/each}
+
+    {#if draftAlbum === null}
+      <button
+        type="button"
+        class="chip"
+        title="Agrupa capturas por proyecto para ver solo las de uno"
+        onclick={() => (draftAlbum = '')}
+      >
+        + Álbum
+      </button>
+    {:else}
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        class="new-album"
+        value={draftAlbum}
+        maxlength="60"
+        placeholder="Nombre del proyecto"
+        aria-label="Nombre del álbum nuevo"
+        autofocus
+        oninput={(event) => (draftAlbum = event.currentTarget.value)}
+        onkeydown={(event) => {
+          if (event.key === 'Enter') void addAlbum()
+          if (event.key === 'Escape') draftAlbum = null
+        }}
+        onblur={() => void addAlbum()}
+      />
+    {/if}
+
+    {#if album !== null}
+      <button
+        type="button"
+        class="clear"
+        title="Deshace la agrupación. Las capturas se quedan en la biblioteca."
+        onclick={() => void removeAlbum(album)}
+      >
+        Borrar «{album.name}»
+      </button>
+    {/if}
+  </div>
+
+  <div class="filters">
+    {#if chosen.length > 0}
+      <span class="rotulo">{chosen.length} marcada{chosen.length === 1 ? '' : 's'}</span>
+
+      {#each albums as each (each.id)}
+        {#if each.id !== activeAlbum}
+          <button
+            type="button"
+            class="chip"
+            title="Mete las marcadas en «{each.name}». Una captura puede estar en varios álbumes."
+            onclick={() => void fileChosen(each.id)}
+          >
+            → {each.name}
+          </button>
+        {/if}
+      {/each}
+
+      {#if album !== null}
+        <button
+          type="button"
+          class="chip"
+          title="Las saca de este álbum. Siguen en la biblioteca."
+          onclick={() => void unfileChosen()}
+        >
+          Sacar de «{album.name}»
+        </button>
+      {/if}
+
+      <!--
+        Las dos formas de deshacerse de una captura, cada una con su botón
+        (HU-31).
+
+        Estaban en un solo sitio con una casilla «borrar también el archivo», y
+        una casilla marcada de una vez anterior es justo lo que hace que alguien
+        borre treinta archivos creyendo que solo los descataloga. Dos botones
+        que dicen lo que hacen no tienen memoria que confundir.
+      -->
+      <button
+        type="button"
+        class="chip"
+        disabled={deleting}
+        title="Las saca de la galería y deja los archivos donde están"
+        onclick={() => (pendingDelete = 'forget')}
+      >
+        Quitar de la galería
+      </button>
+      <button
+        type="button"
+        class="chip peligro"
+        disabled={deleting}
+        title="Borra los archivos del disco. No se puede deshacer."
+        onclick={() => (pendingDelete = 'delete')}
+      >
+        Borrar del disco…
+      </button>
+
+      <button type="button" class="clear" onclick={() => (chosen = [])}>Desmarcar</button>
+    {/if}
 
     {#if filtered}
       <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
@@ -547,6 +853,53 @@
     <p class="exported" role="status">
       {nota}
       <button type="button" class="clear" onclick={() => (importNote = null)}>Entendido</button>
+    </p>
+  {/if}
+
+  <!--
+    Confirmación del borrado en lote (HU-31).
+
+    Dice cuántas y **qué le pasa al archivo**, que es lo único que distingue las
+    dos operaciones. El botón repite la acción en vez de decir «Aceptar»: quien
+    llega aquí de un clic de más lee el botón, no el párrafo.
+
+    `role="alert"` y no `alertdialog`: lo segundo promete un diálogo modal que
+    atrapa el foco, y esto no lo hace. Anunciar el mensaje en cuanto aparece es
+    verdad; decir que es un diálogo cuando se puede seguir tabulando fuera
+    dejaría a quien usa lector de pantalla peor que sin la etiqueta.
+  -->
+  {#if pendingDelete !== null}
+    {@const borrar = pendingDelete === 'delete'}
+    {@const cuantas = chosen.length}
+    <p class="exported confirmacion" role="alert">
+      {#if borrar}
+        Se van a <strong>borrar del disco</strong> {cuantas}
+        {cuantas === 1 ? 'captura' : 'capturas'}. No se puede deshacer.
+      {:else}
+        Se van a quitar {cuantas} {cuantas === 1 ? 'captura' : 'capturas'} de la galería.
+        Los archivos se quedan donde están.
+      {/if}
+      <button
+        type="button"
+        class="chip"
+        class:peligro={borrar}
+        disabled={deleting}
+        onclick={() => void confirmDelete()}
+      >
+        {#if deleting}
+          Quitando…
+        {:else}
+          {borrar ? 'Borrar del disco' : 'Quitar de la galería'}
+        {/if}
+      </button>
+      <button
+        type="button"
+        class="clear"
+        disabled={deleting}
+        onclick={() => (pendingDelete = null)}
+      >
+        Cancelar
+      </button>
     </p>
   {/if}
 
@@ -678,7 +1031,7 @@
     <ul class="grid">
       {#each captures as capture (capture.id)}
         <li class="card" class:selected={openId === capture.id}>
-          <label class="pick" title="Marcar para combinar (HU-21)">
+          <label class="pick" title="Marcar para combinar, meter en un álbum o quitar (HU-21, HU-31)">
             <input
               type="checkbox"
               checked={chosen.includes(capture.id)}
@@ -915,6 +1268,55 @@
     font-size: var(--text-sm);
     text-decoration: underline;
     text-underline-offset: 3px;
+  }
+
+  /* Álbumes de proyecto (HU-31). */
+
+  /* El rótulo dice de qué es la fila: sin él, dos filas de botones redondos
+     seguidas parecen la misma lista partida en dos. */
+  .rotulo {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  /* El álbum se distingue de la etiqueta a simple vista, porque hacen cosas
+     distintas y sin esto son el mismo botón: uno describe la captura, el otro
+     reúne un proyecto. */
+  .chip.album {
+    border-style: solid;
+    border-color: var(--line-strong);
+    font-weight: 500;
+  }
+
+  /* Borrar archivos del disco no puede parecerse a las demás acciones. */
+  .chip.peligro {
+    border-color: var(--snat-red);
+    color: var(--snat-red);
+  }
+
+  .chip.peligro:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--snat-red) 16%, transparent);
+  }
+
+  .new-album {
+    width: 18ch;
+    padding: var(--space-1) var(--space-3);
+    background: var(--surface-1);
+    border: 1px dashed var(--line-strong);
+    border-radius: 999px;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  /* La confirmación se separa de los avisos corrientes: es lo único de esta
+     pantalla que puede borrar archivos, y leerla como un mensaje más es
+     exactamente lo que no debe pasar. */
+  .confirmacion {
+    border: 1px solid var(--snat-red);
+    border-radius: var(--radius);
+    padding: var(--space-2) var(--space-3);
   }
 
   .exported {

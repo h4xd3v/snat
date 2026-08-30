@@ -452,16 +452,22 @@ HISTORIAS: list[Historia] = [
         "Una captura puede estar en varios álbumes; ver un álbum enseña solo lo "
         "suyo; marcar varias y borrarlas pide confirmación y distingue quitar "
         "del índice de borrar el archivo; vaciar un álbum no borra sus imágenes.",
-        "Pendiente", "No", "",
-        "", "", "2026-08-27", "",
+        "Completada", "Sí",
+        "Pruebas de esquema, de la API de álbumes, del filtro y del camino "
+        "feliz completo, más una prueba de uso sobre la aplicación construida",
+        "2026-08-29", "2026-08-29", "2026-08-27", "",
         "Pedida por el usuario: «de la biblioteca crear álbumes, ya que ciertas "
         "imágenes las voy a trabajar en proyectos y solo quiero tener vista de "
         "ese proyecto, además de la opción de seleccionar y eliminar». "
-        "Ojo al solape: las etiquetas de HU-26 ya permiten agrupar y filtrar, y "
-        "la galería ya sabe marcar varias capturas para combinarlas. Lo que hoy "
-        "no existe es el borrado en lote —solo se borra de una en una— ni un "
-        "álbum como objeto con nombre propio y orden. Antes de implementarla "
-        "conviene decidir si un álbum es algo más que una etiqueta.",
+        "La duda que quedaba abierta era si un álbum es algo más que una "
+        "etiqueta, y sí lo es: una etiqueta vive mientras alguien la use "
+        "—`prune_tags` borra las que se quedan sin capturas— y un álbum de "
+        "proyecto se crea vacío y sigue existiendo al vaciarse. Por eso tiene "
+        "tabla propia y no se resolvió reutilizando HU-26. "
+        "El borrado en lote se partió en dos botones en vez de una casilla "
+        "«borrar también el archivo»: una casilla que recuerda lo marcado la "
+        "vez anterior es justo lo que hace que alguien borre treinta archivos "
+        "creyendo que solo los descataloga.",
     ),
     Historia(
         "HU-32", "1 · Captura", "Marca de agua con el logo del usuario",

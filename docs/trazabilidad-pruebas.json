@@ -1,30 +1,31 @@
 {
   "fecha": "sin fecha",
-  "total": 965,
-  "pasan": 965,
+  "total": 994,
+  "pasan": 994,
   "fallan": 0,
   "ignoradas": 0,
   "uso": {
-    "total": 13,
-    "pasan": 13,
+    "total": 14,
+    "pasan": 14,
     "historias": [
       "HU-01",
       "HU-02",
       "HU-15",
       "HU-25",
+      "HU-31",
       "HU-32"
     ]
   },
   "historias": {
     "HU-01": {
-      "pasan": 89,
+      "pasan": 92,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 2
     },
     "HU-02": {
-      "pasan": 14,
+      "pasan": 15,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -38,7 +39,7 @@
       "uso": 0
     },
     "HU-04": {
-      "pasan": 50,
+      "pasan": 51,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -59,21 +60,21 @@
       "uso": 0
     },
     "HU-07": {
-      "pasan": 18,
+      "pasan": 19,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-08": {
-      "pasan": 58,
+      "pasan": 59,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-09": {
-      "pasan": 28,
+      "pasan": 29,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -122,42 +123,42 @@
       "uso": 6
     },
     "HU-16": {
-      "pasan": 22,
+      "pasan": 23,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-17": {
-      "pasan": 22,
+      "pasan": 23,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-18": {
-      "pasan": 28,
+      "pasan": 29,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-19": {
-      "pasan": 27,
+      "pasan": 28,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-20": {
-      "pasan": 13,
+      "pasan": 14,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-21": {
-      "pasan": 15,
+      "pasan": 16,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -171,28 +172,28 @@
       "uso": 0
     },
     "HU-23": {
-      "pasan": 13,
+      "pasan": 14,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-24": {
-      "pasan": 20,
+      "pasan": 21,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-25": {
-      "pasan": 64,
+      "pasan": 69,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 3
     },
     "HU-26": {
-      "pasan": 20,
+      "pasan": 22,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -213,28 +214,35 @@
       "uso": 0
     },
     "HU-29": {
-      "pasan": 43,
+      "pasan": 44,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
     "HU-30": {
-      "pasan": 2,
+      "pasan": 4,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 0
     },
+    "HU-31": {
+      "pasan": 29,
+      "fallan": 0,
+      "ignoradas": 0,
+      "veredicto": "Pasan",
+      "uso": 1
+    },
     "HU-32": {
-      "pasan": 21,
+      "pasan": 24,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 1
     },
     "—": {
-      "pasan": 141,
+      "pasan": 112,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -242,6 +250,27 @@
     }
   },
   "pruebas": [
+    {
+      "hu": "HU-01",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu01_hu06_los_ajustes_de_captura_persisten",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-01",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu01_una_captura_se_guarda_y_se_vuelve_a_leer",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-01",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu01_una_captura_se_puede_guardar_en_los_cuatro_formatos",
+      "resultado": "Pasa"
+    },
     {
       "hu": "HU-01",
       "origen": "Rust · snat",
@@ -867,6 +896,13 @@
     },
     {
       "hu": "HU-02",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu02_recortar_una_region_devuelve_esa_region",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-02",
       "origen": "Rust · snat",
       "modulo": "flow",
       "nombre": "flow::tests::region_capture_needs_the_overlay_to_resolve",
@@ -1031,6 +1067,13 @@
       "origen": "Rust · snat_capture",
       "modulo": "window",
       "nombre": "window::tests::window_at_returns_the_frontmost_window",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-04",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu04_dos_mitades_de_un_documento_se_cosen_en_una",
       "resultado": "Pasa"
     },
     {
@@ -1476,6 +1519,13 @@
     },
     {
       "hu": "HU-07",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu07_los_atajos_globales_persisten",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-07",
       "origen": "Rust · snat",
       "modulo": "hotkeys",
       "nombre": "hotkeys::tests::a_blank_accelerator_binds_nothing",
@@ -1598,6 +1648,13 @@
       "origen": "Rust · snat_core",
       "modulo": "preset",
       "nombre": "preset::tests::with_hotkey_attaches_the_shortcut",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-08",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu08_los_ajustes_de_grabacion_persisten_y_son_validos",
       "resultado": "Pasa"
     },
     {
@@ -2039,6 +2096,13 @@
       "origen": "Rust · camara",
       "modulo": "camara",
       "nombre": "sin_camara_el_video_es_solo_la_pantalla",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-09",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu09_la_camara_superpuesta_persiste",
       "resultado": "Pasa"
     },
     {
@@ -3596,6 +3660,13 @@
       "resultado": "Pasa"
     },
     {
+      "hu": "HU-16",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu16_una_marca_de_paso_y_un_sello_caben_en_una_captura",
+      "resultado": "Pasa"
+    },
+    {
       "hu": "HU-17",
       "origen": "Interfaz · model.test.ts",
       "modulo": "ocultaciones (HU-17)",
@@ -3747,6 +3818,13 @@
       "origen": "Interfaz · model.test.ts",
       "modulo": "ocultaciones (HU-17)",
       "nombre": "un rectángulo normal no es una ocultación",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-17",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu17_ocultar_una_zona_deja_la_imagen_utilizable",
       "resultado": "Pasa"
     },
     {
@@ -3946,6 +4024,13 @@
       "resultado": "Pasa"
     },
     {
+      "hu": "HU-18",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu18_recortar_al_marco_elegido_conserva_el_contenido",
+      "resultado": "Pasa"
+    },
+    {
       "hu": "HU-19",
       "origen": "Interfaz · model.test.ts",
       "modulo": "simplificar (HU-19)",
@@ -4013,6 +4098,13 @@
       "origen": "Interfaz · model.test.ts",
       "modulo": "simplificar (HU-19)",
       "nombre": "volver a simplificar sustituye el esquema anterior",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-19",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu19_simplificar_una_captura_da_fondo_y_bloques",
       "resultado": "Pasa"
     },
     {
@@ -4157,6 +4249,13 @@
     },
     {
       "hu": "HU-20",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu20_quitar_un_objeto_devuelve_la_imagen_completa",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-20",
       "origen": "Rust · snat_capture",
       "modulo": "heal",
       "nombre": "heal::tests::a_gradient_is_continued_instead_of_flattened",
@@ -4223,6 +4322,13 @@
       "origen": "Rust · snat_capture",
       "modulo": "heal",
       "nombre": "heal::tests::the_region_is_clipped_to_the_image",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-21",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu21_varias_capturas_se_combinan_en_una",
       "resultado": "Pasa"
     },
     {
@@ -4395,6 +4501,13 @@
     },
     {
       "hu": "HU-23",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu23_el_texto_reconocido_se_guarda_y_se_puede_buscar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-23",
       "origen": "Rust · library",
       "modulo": "library",
       "nombre": "searching_matches_the_recognised_text",
@@ -4482,6 +4595,13 @@
       "origen": "Rust · snat_ocr",
       "modulo": "tests",
       "nombre": "tests::the_system_offers_an_engine",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-24",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu24_cada_plantilla_produce_una_composicion",
       "resultado": "Pasa"
     },
     {
@@ -4622,6 +4742,41 @@
       "origen": "Rust · snat_capture",
       "modulo": "text",
       "nombre": "text::tests::the_line_height_does_not_depend_on_the_letters",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_el_ciclo_de_una_captura_de_principio_a_fin",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_la_biblioteca_vacia_no_es_un_error",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_la_galeria_devuelve_lo_mas_reciente_primero",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_una_biblioteca_en_disco_sobrevive_a_cerrarla_y_abrirla",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu25_volver_a_guardar_sobre_el_mismo_archivo_no_duplica_ni_pierde_etiquetas",
       "resultado": "Pasa"
     },
     {
@@ -5070,6 +5225,20 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-25: la biblioteca muestra las capturas",
       "nombre": "una imagen ajena dejada en la carpeta llega a la biblioteca y se puede anotar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-26",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu26_etiquetar_y_marcar_favorita_y_volver_a_encontrarla",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-26",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu26_quitar_una_etiqueta_no_se_lleva_las_demas",
       "resultado": "Pasa"
     },
     {
@@ -5550,6 +5719,13 @@
     },
     {
       "hu": "HU-29",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu29_varias_capturas_se_exportan_a_un_pdf",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-29",
       "origen": "Rust · snat",
       "modulo": "export",
       "nombre": "export::tests::a_plausible_body_is_accepted",
@@ -5851,6 +6027,20 @@
     },
     {
       "hu": "HU-30",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu30_la_plantilla_de_nombre_produce_un_archivo_valido",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-30",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu30_los_ajustes_de_salida_persisten",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-30",
       "origen": "Rust · snat_capture",
       "modulo": "clipboard",
       "nombre": "clipboard::tests::an_image_can_be_copied",
@@ -5861,6 +6051,230 @@
       "origen": "Rust · snat_capture",
       "modulo": "clipboard",
       "nombre": "clipboard::tests::the_copied_image_keeps_its_dimensions",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_borrar_una_captura_la_saca_de_sus_albumes_sin_tocar_el_album",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_dos_albumes_no_pueden_llamarse_igual",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_el_album_se_puede_combinar_con_la_busqueda",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_los_albumes_sobreviven_a_cerrar_y_abrir_snat",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_meter_dos_veces_la_misma_captura_no_la_duplica",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_sacar_una_captura_del_album_no_la_borra_de_la_biblioteca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_trabajar_un_proyecto_en_su_album_de_principio_a_fin",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_un_album_se_puede_reescribir_cambiando_solo_las_mayusculas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_un_album_se_renombra_sin_perder_lo_que_tiene",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_una_captura_puede_estar_en_varios_albumes_a_la_vez",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu31_una_tanda_con_un_identificador_muerto_no_deja_el_album_a_medias",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::el_largo_se_mide_en_caracteres_y_no_en_bytes",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::los_espacios_de_los_lados_se_recortan",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::los_espacios_se_recortan_antes_de_medir",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::un_nombre_corriente_se_acepta_tal_cual",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::un_nombre_del_largo_maximo_cabe",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::un_nombre_demasiado_largo_se_rechaza_diciendo_cuanto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::un_nombre_en_blanco_se_rechaza",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "album",
+      "nombre": "album::tests::un_nombre_vacio_se_rechaza",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "query",
+      "nombre": "query::tests::el_album_llega_desde_el_frontend",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "query",
+      "nombre": "query::tests::el_album_se_puede_combinar_con_los_demas_filtros",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "query",
+      "nombre": "query::tests::la_consulta_de_todo_no_filtra_por_album",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "query",
+      "nombre": "query::tests::una_consulta_puede_pedir_un_album",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::borrar_un_album_no_borra_sus_capturas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::borrar_una_captura_la_saca_de_sus_albumes",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::el_nombre_de_un_album_no_distingue_mayusculas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::migrar_desde_la_version_1_crea_las_tablas_de_albumes",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::una_captura_no_entra_dos_veces_en_el_mismo_album",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-31",
+      "origen": "Uso · aplicación construida",
+      "modulo": "HU-31: álbumes de proyecto y borrado en lote",
+      "nombre": "un álbum agrupa capturas y enseña solo las suyas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_el_logo_se_estampa_sobre_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_la_marca_de_agua_persiste",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_los_logos_retirados_se_recuerdan_entre_sesiones",
       "resultado": "Pasa"
     },
     {
@@ -6008,209 +6422,6 @@
       "origen": "Uso · aplicación construida",
       "modulo": "HU-32: el logo elegido se estampa en cada captura",
       "nombre": "la marca de agua se puede encender y sale en la captura",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu01_hu06_los_ajustes_de_captura_persisten",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu01_una_captura_se_guarda_y_se_vuelve_a_leer",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu01_una_captura_se_puede_guardar_en_los_cuatro_formatos",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu02_recortar_una_region_devuelve_esa_region",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu04_dos_mitades_de_un_documento_se_cosen_en_una",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu07_los_atajos_globales_persisten",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu08_los_ajustes_de_grabacion_persisten_y_son_validos",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu09_la_camara_superpuesta_persiste",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu16_una_marca_de_paso_y_un_sello_caben_en_una_captura",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu17_ocultar_una_zona_deja_la_imagen_utilizable",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu18_recortar_al_marco_elegido_conserva_el_contenido",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu19_simplificar_una_captura_da_fondo_y_bloques",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu20_quitar_un_objeto_devuelve_la_imagen_completa",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu21_varias_capturas_se_combinan_en_una",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu23_el_texto_reconocido_se_guarda_y_se_puede_buscar",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu24_cada_plantilla_produce_una_composicion",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu25_el_ciclo_de_una_captura_de_principio_a_fin",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu25_la_biblioteca_vacia_no_es_un_error",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu25_la_galeria_devuelve_lo_mas_reciente_primero",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu25_una_biblioteca_en_disco_sobrevive_a_cerrarla_y_abrirla",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu25_volver_a_guardar_sobre_el_mismo_archivo_no_duplica_ni_pierde_etiquetas",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu26_etiquetar_y_marcar_favorita_y_volver_a_encontrarla",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu26_quitar_una_etiqueta_no_se_lleva_las_demas",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu29_varias_capturas_se_exportan_a_un_pdf",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu30_la_plantilla_de_nombre_produce_un_archivo_valido",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu30_los_ajustes_de_salida_persisten",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu32_el_logo_se_estampa_sobre_la_captura",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu32_la_marca_de_agua_persiste",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "—",
-      "origen": "Rust · caminos_felices",
-      "modulo": "caminos_felices",
-      "nombre": "hu32_los_logos_retirados_se_recuerdan_entre_sesiones",
       "resultado": "Pasa"
     },
     {

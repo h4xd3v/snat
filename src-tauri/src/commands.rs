@@ -427,6 +427,96 @@ pub fn forget_capture(id: i64, delete_file: bool, app: AppHandle) -> Result<()> 
     Ok(())
 }
 
+/// Quita varias capturas de una vez (HU-31).
+///
+/// Es lo mismo que [`forget_capture`] repetido, con una diferencia que importa:
+/// **un fallo con una no detiene las demás**. Borrar treinta capturas y que la
+/// séptima falle no puede dejar veintitrés sin tocar y al usuario sin saber
+/// cuáles; se intentan todas y se devuelve cuántas salieron.
+///
+/// # Errors
+///
+/// Igual que [`search_library`] si la biblioteca no se puede abrir. Los fallos
+/// de una captura concreta van al registro y no cortan la tanda.
+#[tauri::command]
+pub fn forget_captures(ids: Vec<i64>, delete_file: bool, app: AppHandle) -> Result<usize> {
+    let mut quitadas = 0;
+
+    for id in ids {
+        match forget_capture(id, delete_file, app.clone()) {
+            Ok(()) => quitadas += 1,
+            Err(err) => tracing::warn!(?err, id, "no se pudo quitar la captura de la tanda"),
+        }
+    }
+
+    Ok(quitadas)
+}
+
+/// Los álbumes de la biblioteca, con cuántas capturas tiene cada uno (HU-31).
+///
+/// # Errors
+///
+/// Igual que [`search_library`].
+#[tauri::command]
+pub fn list_albums(app: AppHandle) -> Result<Vec<snat_library::Album>> {
+    with_library(&app, snat_library::Library::albums)
+}
+
+/// Crea un álbum vacío y devuelve su identificador (HU-31).
+///
+/// # Errors
+///
+/// Igual que [`search_library`], más el nombre en blanco, demasiado largo o ya
+/// usado por otro álbum.
+#[tauri::command]
+pub fn create_album(name: String, app: AppHandle) -> Result<i64> {
+    with_library(&app, |library| library.create_album(&name))
+}
+
+/// Cambia el nombre de un álbum (HU-31).
+///
+/// # Errors
+///
+/// Igual que [`create_album`], más el álbum inexistente.
+#[tauri::command]
+pub fn rename_album(id: i64, name: String, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.rename_album(id, &name))
+}
+
+/// Borra un álbum sin tocar sus capturas (HU-31).
+///
+/// Cerrar un proyecto no es tirar sus imágenes: siguen en la biblioteca y en
+/// los demás álbumes donde estuvieran.
+///
+/// # Errors
+///
+/// Igual que [`search_library`], más el álbum inexistente.
+#[tauri::command]
+pub fn delete_album(id: i64, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.delete_album(id))
+}
+
+/// Mete capturas en un álbum y dice cuántas entraron de verdad (HU-31).
+///
+/// # Errors
+///
+/// Igual que [`search_library`]. Si alguna captura ya no está indexada no entra
+/// ninguna, para no dejar el álbum a medias.
+#[tauri::command]
+pub fn add_to_album(album: i64, ids: Vec<i64>, app: AppHandle) -> Result<usize> {
+    with_library(&app, |library| library.add_to_album(album, &ids))
+}
+
+/// Saca capturas de un álbum sin borrarlas de la biblioteca (HU-31).
+///
+/// # Errors
+///
+/// Igual que [`search_library`], más el álbum inexistente.
+#[tauri::command]
+pub fn remove_from_album(album: i64, ids: Vec<i64>, app: AppHandle) -> Result<usize> {
+    with_library(&app, |library| library.remove_from_album(album, &ids))
+}
+
 /// Trae a la biblioteca las imágenes indicadas (HU-25).
 ///
 /// Es lo que hay detrás del botón «Importar imágenes…» y de soltar archivos

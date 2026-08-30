@@ -17,6 +17,13 @@ pub struct Query {
     pub text: Option<String>,
     /// Solo capturas con esta etiqueta.
     pub tag: Option<String>,
+    /// Solo capturas de este álbum (HU-31).
+    ///
+    /// Se filtra por identificador y no por nombre, al revés que la etiqueta:
+    /// un álbum se puede renombrar, y una vista guardada por nombre dejaría de
+    /// encontrarlo. La etiqueta *es* su nombre, así que ahí no hay nada que
+    /// desincronizar.
+    pub album: Option<i64>,
     /// Solo favoritas.
     pub favorites_only: bool,
     /// Cuántas devolver.
@@ -27,7 +34,14 @@ pub struct Query {
 
 impl Default for Query {
     fn default() -> Self {
-        Self { text: None, tag: None, favorites_only: false, limit: DEFAULT_LIMIT, offset: 0 }
+        Self {
+            text: None,
+            tag: None,
+            album: None,
+            favorites_only: false,
+            limit: DEFAULT_LIMIT,
+            offset: 0,
+        }
     }
 }
 
@@ -48,6 +62,12 @@ impl Query {
     #[must_use]
     pub fn tagged(tag: impl Into<String>) -> Self {
         Self { tag: Some(tag.into()), ..Self::default() }
+    }
+
+    /// Consulta filtrada por álbum (HU-31).
+    #[must_use]
+    pub fn in_album(album: i64) -> Self {
+        Self { album: Some(album), ..Self::default() }
     }
 
     /// Solo las favoritas.
@@ -163,5 +183,35 @@ mod tests {
         assert_eq!(query.search_term(), Some("factura"));
         assert!(query.favorites_only);
         assert_eq!(query.limit, DEFAULT_LIMIT, "los campos ausentes toman su valor por defecto");
+    }
+
+    #[test]
+    fn la_consulta_de_todo_no_filtra_por_album() {
+        assert_eq!(Query::all().album, None);
+    }
+
+    #[test]
+    fn una_consulta_puede_pedir_un_album() {
+        assert_eq!(Query::in_album(7).album, Some(7));
+    }
+
+    #[test]
+    fn el_album_llega_desde_el_frontend() {
+        // La galería manda `album` en camelCase junto al resto del filtro; sin
+        // esto el panel de proyecto pediría el álbum y recibiría la biblioteca
+        // entera, que es justo lo que la historia quiere evitar.
+        let query: Query = serde_json::from_str(r#"{"album":3,"favoritesOnly":false}"#).unwrap();
+
+        assert_eq!(query.album, Some(3));
+    }
+
+    #[test]
+    fn el_album_se_puede_combinar_con_los_demas_filtros() {
+        // Buscar dentro de un proyecto es lo normal: el álbum acota y el texto
+        // busca dentro de lo acotado.
+        let query: Query = serde_json::from_str(r#"{"album":3,"text":"error"}"#).unwrap();
+
+        assert_eq!(query.album, Some(3));
+        assert_eq!(query.search_term(), Some("error"));
     }
 }

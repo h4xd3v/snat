@@ -186,3 +186,187 @@ fn hu32_los_logos_retirados_se_recuerdan_entre_sesiones() {
     let library = Library::open(&path).unwrap();
     assert!(library.is_dismissed(&retirada).unwrap());
 }
+
+#[test]
+fn hu31_trabajar_un_proyecto_en_su_album_de_principio_a_fin() {
+    // El recorrido que describió el usuario: abre un proyecto, mete lo suyo,
+    // mira solo eso, y al terminar cierra el proyecto sin perder las imágenes.
+    let library = Library::open_in_memory().unwrap();
+    let rimac = library.record(&ficha("rimac-login", 9)).unwrap();
+    let otra = library.record(&ficha("nota-suelta", 10)).unwrap();
+
+    // Se crea vacío: el proyecto existe antes de tener nada dentro.
+    let album = library.create_album("Proyecto Rimac").unwrap();
+    assert_eq!(library.album(album).unwrap().total, 0);
+    assert!(
+        library.albums().unwrap().iter().any(|each| each.id == album),
+        "un álbum recién creado tiene que salir en la lista aunque esté vacío"
+    );
+
+    assert_eq!(library.add_to_album(album, &[rimac]).unwrap(), 1);
+
+    // Ver el álbum enseña solo lo suyo.
+    let dentro = library.list(&Query::in_album(album)).unwrap();
+    assert_eq!(dentro.len(), 1, "el álbum enseñó algo que no era suyo");
+    assert_eq!(dentro[0].id, rimac);
+
+    // Y la biblioteca entera sigue teniendo las dos.
+    assert_eq!(library.list(&Query::all()).unwrap().len(), 2);
+
+    // Cerrar el proyecto no se lleva las capturas por delante.
+    library.delete_album(album).unwrap();
+    let quedan = library.list(&Query::all()).unwrap();
+    assert_eq!(quedan.len(), 2, "borrar el álbum se llevó capturas");
+    assert!(quedan.iter().any(|c| c.id == otra));
+}
+
+#[test]
+fn hu31_una_captura_puede_estar_en_varios_albumes_a_la_vez() {
+    // El criterio dice «una captura puede estar en varios álbumes». Es lo que
+    // separa un álbum de una carpeta: la imagen no se mueve a ningún sitio.
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("compartida", 9)).unwrap();
+    let uno = library.create_album("Rimac").unwrap();
+    let dos = library.create_album("Stefanini").unwrap();
+
+    library.add_to_album(uno, &[id]).unwrap();
+    library.add_to_album(dos, &[id]).unwrap();
+
+    assert_eq!(library.list(&Query::in_album(uno)).unwrap().len(), 1);
+    assert_eq!(library.list(&Query::in_album(dos)).unwrap().len(), 1);
+    assert_eq!(library.albums_of(id).unwrap(), vec!["Rimac".to_owned(), "Stefanini".to_owned()]);
+}
+
+#[test]
+fn hu31_sacar_una_captura_del_album_no_la_borra_de_la_biblioteca() {
+    // La distinción que más fácil sería equivocar: quitar del álbum, quitar
+    // del índice y borrar el archivo son tres cosas distintas.
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("una", 9)).unwrap();
+    let album = library.create_album("Rimac").unwrap();
+    library.add_to_album(album, &[id]).unwrap();
+
+    assert_eq!(library.remove_from_album(album, &[id]).unwrap(), 1);
+
+    assert!(library.list(&Query::in_album(album)).unwrap().is_empty());
+    assert_eq!(library.list(&Query::all()).unwrap().len(), 1, "la captura se fue de la biblioteca");
+    assert_eq!(library.album(album).unwrap().total, 0, "el álbum tiene que seguir existiendo");
+}
+
+#[test]
+fn hu31_borrar_una_captura_la_saca_de_sus_albumes_sin_tocar_el_album() {
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("una", 9)).unwrap();
+    let album = library.create_album("Rimac").unwrap();
+    library.add_to_album(album, &[id]).unwrap();
+
+    library.forget(id).unwrap();
+
+    assert_eq!(library.album(album).unwrap().total, 0);
+    assert!(library.list(&Query::in_album(album)).unwrap().is_empty());
+}
+
+#[test]
+fn hu31_el_album_se_puede_combinar_con_la_busqueda() {
+    // Buscar dentro de un proyecto: el álbum acota y el texto busca dentro.
+    let library = Library::open_in_memory().unwrap();
+    let login = library.record(&ficha("rimac-login", 9)).unwrap();
+    let pago = library.record(&ficha("rimac-pago", 10)).unwrap();
+    let album = library.create_album("Rimac").unwrap();
+    library.add_to_album(album, &[login, pago]).unwrap();
+
+    let filtrado = library.list(&Query { album: Some(album), ..Query::matching("login") }).unwrap();
+
+    assert_eq!(filtrado.len(), 1);
+    assert_eq!(filtrado[0].id, login);
+}
+
+#[test]
+fn hu31_meter_dos_veces_la_misma_captura_no_la_duplica() {
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("una", 9)).unwrap();
+    let album = library.create_album("Rimac").unwrap();
+
+    assert_eq!(library.add_to_album(album, &[id]).unwrap(), 1);
+    assert_eq!(library.add_to_album(album, &[id]).unwrap(), 0, "la segunda vez no añade nada");
+
+    assert_eq!(library.list(&Query::in_album(album)).unwrap().len(), 1);
+}
+
+#[test]
+fn hu31_una_tanda_con_un_identificador_muerto_no_deja_el_album_a_medias() {
+    // Si se añadieran una a una sin comprobar antes, la primera entraría y la
+    // segunda fallaría: el usuario vería un error y el álbum a medio llenar,
+    // sin saber qué llegó a entrar.
+    let library = Library::open_in_memory().unwrap();
+    let buena = library.record(&ficha("buena", 9)).unwrap();
+    let album = library.create_album("Rimac").unwrap();
+
+    let error = library.add_to_album(album, &[buena, 9_999]).unwrap_err();
+
+    assert!(matches!(error, snat_library::LibraryError::NotFound { id } if id == 9_999));
+    assert!(
+        library.list(&Query::in_album(album)).unwrap().is_empty(),
+        "no debería haber entrado ninguna"
+    );
+}
+
+#[test]
+fn hu31_un_album_se_renombra_sin_perder_lo_que_tiene() {
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("una", 9)).unwrap();
+    let album = library.create_album("Proyecto sin nombre").unwrap();
+    library.add_to_album(album, &[id]).unwrap();
+
+    library.rename_album(album, "Proyecto Rimac").unwrap();
+
+    let renombrado = library.album(album).unwrap();
+    assert_eq!(renombrado.name, "Proyecto Rimac");
+    assert_eq!(renombrado.total, 1, "renombrar vació el álbum");
+}
+
+#[test]
+fn hu31_dos_albumes_no_pueden_llamarse_igual() {
+    let library = Library::open_in_memory().unwrap();
+    library.create_album("Rimac").unwrap();
+
+    // Ni escribiéndolo distinto: nadie recuerda cómo lo puso la primera vez, y
+    // dos «Rimac» en la lista no se distinguen mirándolos.
+    let repetido = library.create_album("rimac").unwrap_err();
+
+    assert!(matches!(repetido, snat_library::LibraryError::DuplicateAlbum { .. }));
+    assert_eq!(library.albums().unwrap().len(), 1);
+}
+
+#[test]
+fn hu31_un_album_se_puede_reescribir_cambiando_solo_las_mayusculas() {
+    // El caso que el control de duplicados podría romper sin querer: el álbum
+    // chocaría consigo mismo y no habría forma de corregir la mayúscula.
+    let library = Library::open_in_memory().unwrap();
+    let album = library.create_album("proyecto rimac").unwrap();
+
+    library.rename_album(album, "Proyecto Rimac").unwrap();
+
+    assert_eq!(library.album(album).unwrap().name, "Proyecto Rimac");
+}
+
+#[test]
+fn hu31_los_albumes_sobreviven_a_cerrar_y_abrir_snat() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("biblioteca.sqlite");
+
+    let album = {
+        let library = Library::open(&path).unwrap();
+        let id = library.record(&ficha("una", 9)).unwrap();
+        let album = library.create_album("Proyecto Rimac").unwrap();
+        library.add_to_album(album, &[id]).unwrap();
+        album
+    };
+
+    let library = Library::open(&path).unwrap();
+    let recuperado = library.album(album).unwrap();
+
+    assert_eq!(recuperado.name, "Proyecto Rimac");
+    assert_eq!(recuperado.total, 1);
+    assert_eq!(library.list(&Query::in_album(album)).unwrap().len(), 1);
+}

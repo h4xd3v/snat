@@ -97,6 +97,7 @@ POR_MODULO: dict[str, str] = {
     "query": "HU-25",
     "schema": "HU-25",
     "library": "HU-25",
+    "album": "HU-31",
     "ocr": "HU-23",
     # El crate del OCR tiene sus pruebas en el módulo raíz, que se llama `tests`
     # como el de todos los demás; se resuelve por el nombre del binario.
@@ -164,6 +165,15 @@ POR_NOMBRE: tuple[tuple[str | None, str, str], ...] = (
     ("query", "tag", "HU-26"),
     ("schema", "tag", "HU-26"),
     ("entry", "tag", "HU-26"),
+    # HU-31 · Álbumes de proyecto
+    #
+    # Las tablas y el filtro de los álbumes viven en los módulos de la
+    # biblioteca, que son de la HU-25. Sin estas líneas, las pruebas que
+    # comprueban que un álbum no se lleva sus capturas contarían como cobertura
+    # de la galería.
+    ("schema", "album", "HU-31"),
+    ("query", "album", "HU-31"),
+    ("library", "album", "HU-31"),
 )
 
 # --- Mapeo de grupo de pruebas del frontend a historia ---
@@ -182,6 +192,15 @@ POR_GRUPO: dict[str, str] = {
 }
 
 ETIQUETA_HU = re.compile(r"\((HU-\d{2})\)")
+
+# Una prueba que empieza por `hu31_` dice de qué historia es, y eso vale más que
+# cualquier tabla: lo escribió quien la escribió, sabiendo qué comprobaba.
+#
+# Los caminos felices siguen esa costumbre desde que existen, pero nadie leía el
+# prefijo: las veinte pruebas de `caminos_felices.rs` caían en «transversales» y
+# las historias que recorren aparecían en el libro con menos cobertura de la que
+# tenían. Era un defecto del informe, no de las pruebas.
+PREFIJO_HU = re.compile(r"(?:^|::)hu(?P<numero>\d{2})_")
 LINEA_RUST = re.compile(r"^test (?P<nombre>\S+) \.\.\. (?P<estado>ok|FAILED|ignored)")
 BINARIO_RUST = re.compile(r"^\s+Running (?:unittests )?(?P<ruta>\S+) \((?P<binario>.+)\)")
 
@@ -225,6 +244,11 @@ def _hu_de_modulo(nombre: str, binario: str) -> tuple[str, str]:
     # En una prueba de integración el módulo es el nombre del archivo; en una
     # unitaria, el primer segmento de la ruta del módulo.
     modulo = nombre.split("::", 1)[0] if "::" in nombre else binario
+
+    # Un prefijo `huNN_` es la propia prueba diciendo de qué historia es, así
+    # que gana a todo lo demás: ver [`PREFIJO_HU`].
+    if hallazgo := PREFIJO_HU.search(nombre.lower()):
+        return f"HU-{hallazgo.group('numero')}", modulo
 
     # Lo que dice el nombre manda sobre el módulo: ver [`POR_NOMBRE`].
     minusculas = nombre.lower()

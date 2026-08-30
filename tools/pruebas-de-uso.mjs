@@ -761,6 +761,108 @@ prueba(
 )
 
 prueba(
+  'un álbum agrupa capturas y enseña solo las suyas',
+  'HU-31: álbumes de proyecto y borrado en lote',
+  async (app) => {
+    // El recorrido que describió el usuario: abre un proyecto, marca lo que es
+    // suyo, lo mete, y ve solo eso.
+    //
+    // Se hace por la interfaz y no llamando al backend: los comandos ya tienen
+    // sus pruebas, y lo que aquí puede romperse es la costura —que el filtro
+    // llegue con el álbum puesto, que la lista se refresque, que la selección
+    // se vacíe— que ninguna prueba de módulo alcanza.
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li').length > 0"))))
+      throw new Error('la biblioteca salió vacía; haz alguna captura antes')
+
+    const nombre = `Prueba de uso ${process.pid}`
+
+    // Crear el álbum. El campo aparece al pulsar «+ Álbum».
+    if (!(await app.evalua(pulsa('+ Álbum')))) throw new Error('no hay botón para crear un álbum')
+    if (!(await app.evalua(espera("document.querySelector('.new-album') !== null", 5))))
+      throw new Error('no apareció el campo del nombre del álbum')
+
+    await app.evalua(`(() => {
+      const campo = document.querySelector('.new-album')
+      campo.focus()
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+      set.call(campo, ${JSON.stringify(nombre)})
+      campo.dispatchEvent(new Event('input', { bubbles: true }))
+      campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      return true
+    })()`)
+
+    const existe = `[...document.querySelectorAll('.albums .chip')]
+      .some((b) => b.textContent.includes(${JSON.stringify(nombre)}))`
+    if (!(await app.evalua(espera(existe, 8)))) {
+      const hay = await app.evalua(
+        `JSON.stringify([...document.querySelectorAll('.albums .chip')].map((b) => b.textContent.trim()))`,
+      )
+      throw new Error(`el álbum no llegó a crearse; en la fila hay: ${hay}`)
+    }
+
+    try {
+      // Marcar la primera captura y meterla. El botón lleva el nombre del
+      // álbum, así que buscarlo por texto comprueba de paso que la fila de
+      // acciones se rellena con los álbumes que hay.
+      const total = await app.evalua(`document.querySelectorAll('.grid > li').length`)
+      await app.evalua(`(() => {
+        const casilla = document.querySelector('.grid > li .pick input[type=checkbox]')
+        casilla.click()
+        return true
+      })()`)
+
+      const meter = `[...document.querySelectorAll('.filters button')]
+        .find((b) => b.textContent.trim() === ${JSON.stringify(`→ ${nombre}`)})`
+      if (!(await app.evalua(espera(`${meter} !== undefined`, 5))))
+        throw new Error('marcar una captura no ofrece meterla en el álbum')
+      await app.evalua(`(${meter})?.click()`)
+
+      // Ver el álbum: tiene que quedarse con menos de las que había.
+      //
+      // El contador se lee del `<span class="count">` y no del texto del botón
+      // entero: el nombre lleva el número de proceso, así que buscar «1» en
+      // todo el texto se cumpliría solo, sin comprobar nada.
+      const chip = `[...document.querySelectorAll('.albums .chip')]
+        .find((b) => b.textContent.includes(${JSON.stringify(nombre)}))`
+      const cuenta = `(${chip})?.querySelector('.count')?.textContent.trim()`
+      if (!(await app.evalua(espera(`${cuenta} === '1'`, 8)))) {
+        const dice = await app.evalua(`String(${cuenta})`)
+        throw new Error(`el álbum tenía que contar 1 captura y cuenta ${dice}`)
+      }
+
+      await app.evalua(`(${chip})?.click()`)
+      if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li').length === 1`, 8)))) {
+        const ahora = await app.evalua(`document.querySelectorAll('.grid > li').length`)
+        throw new Error(
+          `ver el álbum tenía que enseñar 1 captura de las ${total} y enseña ${ahora}`,
+        )
+      }
+    } finally {
+      // El álbum se borra pase lo que pase: una prueba que deja rastro en la
+      // biblioteca del usuario ensucia su pantalla en cada pasada.
+      await app.evalua(`(() => {
+        const chip = [...document.querySelectorAll('.albums .chip')]
+          .find((b) => b.textContent.includes(${JSON.stringify(nombre)}))
+        if (chip && chip.getAttribute('aria-pressed') !== 'true') chip.click()
+        return true
+      })()`)
+      await app.evalua(espera('true', 1))
+      // `confirm` se responde que sí antes de pulsar: el diálogo del navegador
+      // bloquea el hilo y desde aquí no se puede contestar.
+      await app.evalua(`window.confirm = () => true`)
+      await app.evalua(`(() => {
+        const borrar = [...document.querySelectorAll('.albums button')]
+          .find((b) => b.textContent.trim().startsWith('Borrar «'))
+        if (borrar) borrar.click()
+        return true
+      })()`)
+      await app.evalua(espera(`!(${existe})`, 8))
+    }
+  },
+)
+
+prueba(
   'la marca de agua se puede encender y sale en la captura',
   'HU-32: el logo elegido se estampa en cada captura',
   async (app) => {

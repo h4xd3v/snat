@@ -27,6 +27,7 @@
 //! # Ok::<(), snat_library::LibraryError>(())
 //! ```
 
+pub mod album;
 pub mod entry;
 pub mod error;
 pub mod query;
@@ -38,6 +39,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension as _, params, params_from_iter};
 
+pub use album::{Album, MAX_ALBUM_NAME};
 pub use entry::{Capture, NewCapture};
 pub use error::{LibraryError, Result};
 pub use query::{DEFAULT_LIMIT, Query};
@@ -250,6 +252,15 @@ impl Library {
             ));
         }
 
+        if let Some(album) = query.album {
+            bindings.push(Value::Integer(album));
+            let slot = bindings.len();
+            clauses.push(format!(
+                "EXISTS (SELECT 1 FROM album_captures ac
+                         WHERE ac.capture_id = c.id AND ac.album_id = ?{slot})"
+            ));
+        }
+
         if query.favorites_only {
             clauses.push("c.favorite = 1".to_owned());
         }
@@ -414,6 +425,209 @@ impl Library {
              WHERE id NOT IN (SELECT tag_id FROM capture_tags)",
             [],
         )?)
+    }
+
+    // --- Álbumes de proyecto (HU-31) ---
+
+    /// Crea un álbum vacío y devuelve su identificador.
+    ///
+    /// Nace sin ninguna captura a propósito: un proyecto se abre antes de tener
+    /// nada dentro. Esa es la diferencia con una etiqueta, que solo existe
+    /// mientras algo la lleve.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::BlankAlbum`] o
+    /// [`LibraryError::AlbumNameTooLong`] si el nombre no vale, y
+    /// [`LibraryError::DuplicateAlbum`] si ya hay uno así llamado.
+    pub fn create_album(&self, name: &str) -> Result<i64> {
+        let name = album::clean_name(name)?;
+
+        // La fecha la pone la biblioteca y no quien llama: dos capturas creadas
+        // en el mismo segundo desde sitios distintos tendrían formatos
+        // distintos, y la lista se ordenaría mal.
+        let created_at = chrono::Local::now().to_rfc3339();
+
+        let inserted = self.connection.execute(
+            "INSERT OR IGNORE INTO albums (name, created_at) VALUES (?1, ?2)",
+            params![name, created_at],
+        )?;
+
+        if inserted == 0 {
+            return Err(LibraryError::DuplicateAlbum { name });
+        }
+
+        Ok(self.connection.last_insert_rowid())
+    }
+
+    /// Cambia el nombre de un álbum.
+    ///
+    /// # Errors
+    ///
+    /// Las mismas que [`Library::create_album`] para el nombre, y
+    /// [`LibraryError::AlbumNotFound`] si el álbum ya no existe.
+    pub fn rename_album(&self, id: i64, name: &str) -> Result<()> {
+        let name = album::clean_name(name)?;
+        self.ensure_album_exists(id)?;
+
+        // Se mira el choque antes de escribir para poder decir de quién es el
+        // nombre. Con la restricción de la tabla a secas saldría un error de
+        // SQLite, que no distingue este caso de una avería.
+        //
+        // El propio álbum no cuenta como choque: renombrar «rimac» a «Rimac»
+        // —solo cambiando mayúsculas— es legítimo, y `NOCASE` haría que
+        // chocara consigo mismo.
+        let ocupado: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT id FROM albums WHERE name = ?1 AND id <> ?2",
+                params![name, id],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        if ocupado.is_some() {
+            return Err(LibraryError::DuplicateAlbum { name });
+        }
+
+        self.connection.execute("UPDATE albums SET name = ?1 WHERE id = ?2", params![name, id])?;
+
+        Ok(())
+    }
+
+    /// Borra un álbum. **No borra sus capturas.**
+    ///
+    /// El `ON DELETE CASCADE` de `album_captures` suelta los vínculos y las
+    /// imágenes se quedan en la biblioteca, que es lo que pide la historia:
+    /// cerrar un proyecto no es tirar sus capturas.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::AlbumNotFound`] si ya no existía.
+    pub fn delete_album(&self, id: i64) -> Result<()> {
+        let changed = self.connection.execute("DELETE FROM albums WHERE id = ?1", params![id])?;
+
+        if changed == 0 { Err(LibraryError::AlbumNotFound { id }) } else { Ok(()) }
+    }
+
+    /// Todos los álbumes, con cuántas capturas tiene cada uno.
+    ///
+    /// Ordenados por nombre. Un `LEFT JOIN` y no un `JOIN`: con el segundo, un
+    /// álbum recién creado no saldría en la lista hasta meterle algo, y el
+    /// usuario no encontraría el proyecto que acaba de abrir.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn albums(&self) -> Result<Vec<Album>> {
+        let mut statement = self.connection.prepare(
+            "SELECT a.id, a.name, a.created_at, COUNT(ac.capture_id) AS total
+             FROM albums a
+             LEFT JOIN album_captures ac ON ac.album_id = a.id
+             GROUP BY a.id
+             ORDER BY a.name COLLATE NOCASE",
+        )?;
+
+        let rows = statement.query_map([], |row| {
+            let total: i64 = row.get(3)?;
+            Ok(Album {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                created_at: row.get(2)?,
+                total: u32::try_from(total).unwrap_or(u32::MAX),
+            })
+        })?;
+
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Un álbum por su identificador.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::AlbumNotFound`] si no existe.
+    pub fn album(&self, id: i64) -> Result<Album> {
+        self.albums()?
+            .into_iter()
+            .find(|each| each.id == id)
+            .ok_or(LibraryError::AlbumNotFound { id })
+    }
+
+    /// Mete capturas en un álbum. Las que ya estuvieran se quedan como están.
+    ///
+    /// Devuelve cuántas se añadieron de verdad, que es lo que la interfaz
+    /// necesita para decir «3 añadidas» en vez de repetir el total marcado.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::AlbumNotFound`] si el álbum no existe y
+    /// [`LibraryError::NotFound`] si alguna captura no está indexada. En ese
+    /// caso **no se añade ninguna**: se comprueban todas antes de escribir, y
+    /// así una lista con un identificador viejo no deja el álbum a medias.
+    pub fn add_to_album(&self, album: i64, captures: &[i64]) -> Result<usize> {
+        self.ensure_album_exists(album)?;
+        for id in captures {
+            self.ensure_exists(*id)?;
+        }
+
+        let mut added = 0;
+        for id in captures {
+            added += self.connection.execute(
+                "INSERT OR IGNORE INTO album_captures (album_id, capture_id) VALUES (?1, ?2)",
+                params![album, id],
+            )?;
+        }
+
+        Ok(added)
+    }
+
+    /// Saca capturas de un álbum. **No las borra de la biblioteca.**
+    ///
+    /// Devuelve cuántas se sacaron. Que alguna no estuviera dentro no es un
+    /// error: el resultado que el usuario pidió —que no esté— ya se cumple.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::AlbumNotFound`] si el álbum no existe.
+    pub fn remove_from_album(&self, album: i64, captures: &[i64]) -> Result<usize> {
+        self.ensure_album_exists(album)?;
+
+        let mut removed = 0;
+        for id in captures {
+            removed += self.connection.execute(
+                "DELETE FROM album_captures WHERE album_id = ?1 AND capture_id = ?2",
+                params![album, id],
+            )?;
+        }
+
+        Ok(removed)
+    }
+
+    /// Álbumes en los que está una captura, en orden alfabético.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn albums_of(&self, capture: i64) -> Result<Vec<String>> {
+        let mut statement = self.connection.prepare(
+            "SELECT a.name FROM albums a
+             JOIN album_captures ac ON ac.album_id = a.id
+             WHERE ac.capture_id = ?1
+             ORDER BY a.name COLLATE NOCASE",
+        )?;
+
+        let names = statement.query_map(params![capture], |row| row.get(0))?;
+        Ok(names.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Falla si el álbum no existe.
+    fn ensure_album_exists(&self, id: i64) -> Result<()> {
+        let found: Option<i64> = self
+            .connection
+            .query_row("SELECT id FROM albums WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()?;
+
+        found.map(|_| ()).ok_or(LibraryError::AlbumNotFound { id })
     }
 
     /// Quita una captura del índice. No toca el archivo en disco.

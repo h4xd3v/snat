@@ -61,6 +61,44 @@ const STEPS: &[&str] = &[
         path TEXT PRIMARY KEY
     );
     ",
+    // v3 — álbumes de proyecto (HU-31).
+    //
+    // # Por qué un álbum no es una etiqueta
+    //
+    // Se parecen: las dos agrupan capturas y las dos filtran la galería. La
+    // diferencia está en quién manda sobre su existencia. Una etiqueta vive
+    // mientras alguien la use —`prune_tags` borra las que se quedan sin
+    // capturas— porque una etiqueta sin nada etiquetado no significa nada.
+    //
+    // Un álbum de proyecto es al revés: se crea **antes** de tener nada dentro
+    // y sigue estando ahí cuando se vacía. «Proyecto Rimac» existe porque el
+    // usuario dijo que existe, no porque tenga fotos hoy. Por eso tiene tabla
+    // propia con su nombre y su fecha, y por eso vaciarlo no lo borra.
+    //
+    // `NOCASE` por el mismo motivo que en `tags`: nadie recuerda si lo escribió
+    // con mayúscula la primera vez.
+    "
+    CREATE TABLE albums (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        created_at TEXT NOT NULL
+    );
+
+    -- Una captura puede estar en varios álbumes, y un álbum tiene varias
+    -- capturas: la clave primaria compuesta es lo que impide meter la misma
+    -- dos veces en el mismo álbum.
+    --
+    -- El `CASCADE` va en los dos lados y significa cosas distintas: borrar un
+    -- álbum suelta sus capturas (que siguen en la biblioteca), y borrar una
+    -- captura la saca de los álbumes donde estuviera.
+    CREATE TABLE album_captures (
+        album_id   INTEGER NOT NULL REFERENCES albums   (id) ON DELETE CASCADE,
+        capture_id INTEGER NOT NULL REFERENCES captures (id) ON DELETE CASCADE,
+        PRIMARY KEY (album_id, capture_id)
+    );
+
+    CREATE INDEX album_captures_by_capture ON album_captures (capture_id);
+    ",
 ];
 
 /// Versión del esquema que entiende este binario.
@@ -247,6 +285,130 @@ mod tests {
 
         connection.execute(insert, []).unwrap();
         assert!(connection.execute(insert, []).is_err(), "la ruta retirada debe ser única");
+    }
+
+    #[test]
+    fn migrar_desde_la_version_1_crea_las_tablas_de_albumes() {
+        let connection = en_la_version_1();
+        assert!(
+            connection.execute("SELECT id FROM albums", []).is_err(),
+            "la v1 no debería tener la tabla todavía"
+        );
+
+        prepare(&connection).unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                [],
+            )
+            .expect("la tabla debería existir tras migrar");
+    }
+
+    #[test]
+    fn el_nombre_de_un_album_no_distingue_mayusculas() {
+        let connection = migrated();
+        connection
+            .execute(
+                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                [],
+            )
+            .unwrap();
+
+        let duplicado = connection.execute(
+            "INSERT INTO albums (name, created_at) VALUES ('rimac', '2026-08-29T00:00:00+00:00')",
+            [],
+        );
+
+        assert!(duplicado.is_err(), "«rimac» y «Rimac» deben ser el mismo álbum");
+    }
+
+    #[test]
+    fn borrar_un_album_no_borra_sus_capturas() {
+        // El criterio de la HU-31 que más fácil sería incumplir: vaciar o
+        // borrar un álbum es una operación sobre el álbum, no sobre las
+        // imágenes que contiene.
+        let connection = migrated();
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
+                 VALUES ('C:\\Capturas\\a.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute("INSERT INTO album_captures (album_id, capture_id) VALUES (1, 1)", [])
+            .unwrap();
+
+        connection.execute("DELETE FROM albums WHERE id = 1", []).unwrap();
+
+        let capturas: i64 =
+            connection.query_row("SELECT COUNT(*) FROM captures", [], |r| r.get(0)).unwrap();
+        let vinculos: i64 =
+            connection.query_row("SELECT COUNT(*) FROM album_captures", [], |r| r.get(0)).unwrap();
+
+        assert_eq!(capturas, 1, "borrar el álbum se llevó por delante la captura");
+        assert_eq!(vinculos, 0, "el vínculo debería haberse ido con el álbum");
+    }
+
+    #[test]
+    fn borrar_una_captura_la_saca_de_sus_albumes() {
+        let connection = migrated();
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
+                 VALUES ('C:\\Capturas\\a.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute("INSERT INTO album_captures (album_id, capture_id) VALUES (1, 1)", [])
+            .unwrap();
+
+        connection.execute("DELETE FROM captures WHERE id = 1", []).unwrap();
+
+        let vinculos: i64 =
+            connection.query_row("SELECT COUNT(*) FROM album_captures", [], |r| r.get(0)).unwrap();
+        let albumes: i64 =
+            connection.query_row("SELECT COUNT(*) FROM albums", [], |r| r.get(0)).unwrap();
+
+        assert_eq!(vinculos, 0, "el vínculo debería haberse ido con la captura");
+        assert_eq!(albumes, 1, "el álbum tiene que sobrevivir a quedarse vacío");
+    }
+
+    #[test]
+    fn una_captura_no_entra_dos_veces_en_el_mismo_album() {
+        let connection = migrated();
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
+                 VALUES ('C:\\Capturas\\a.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
+                [],
+            )
+            .unwrap();
+        connection
+            .execute(
+                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                [],
+            )
+            .unwrap();
+        let insert = "INSERT INTO album_captures (album_id, capture_id) VALUES (1, 1)";
+
+        connection.execute(insert, []).unwrap();
+
+        assert!(connection.execute(insert, []).is_err(), "la pareja debe ser única");
     }
 
     #[test]

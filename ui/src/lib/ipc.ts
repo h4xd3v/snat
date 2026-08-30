@@ -10,6 +10,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 
 import {
   toAppError,
+  type Album,
   type AppError,
   type Capture,
   type CaptureKind,
@@ -509,6 +510,52 @@ export function removeTag(id: number, tag: string): Promise<void> {
  */
 export function forgetCapture(id: number, deleteFile: boolean): Promise<void> {
   return call<void>('forget_capture', { id, deleteFile })
+}
+
+// --- Álbumes de proyecto (HU-31) ---
+
+/**
+ * Quita varias capturas de una vez y devuelve cuántas salieron.
+ *
+ * El número vuelve porque puede no coincidir con lo que se pidió: un fallo con
+ * una no detiene las demás, y decir «28 de 30» es lo único honesto cuando dos
+ * se resistieron.
+ *
+ * @param deleteFile igual que en {@link forgetCapture}: borrar el archivo o
+ * solo sacarlo del índice.
+ */
+export function forgetCaptures(ids: number[], deleteFile: boolean): Promise<number> {
+  return call<number>('forget_captures', { ids, deleteFile })
+}
+
+/** Los álbumes guardados, con cuántas capturas tiene cada uno. */
+export function listAlbums(): Promise<Album[]> {
+  return call<Album[]>('list_albums')
+}
+
+/** Crea un álbum vacío y devuelve su identificador. */
+export function createAlbum(name: string): Promise<number> {
+  return call<number>('create_album', { name })
+}
+
+/** Cambia el nombre de un álbum. */
+export function renameAlbum(id: number, name: string): Promise<void> {
+  return call<void>('rename_album', { id, name })
+}
+
+/** Borra un álbum. Sus capturas se quedan en la biblioteca. */
+export function deleteAlbum(id: number): Promise<void> {
+  return call<void>('delete_album', { id })
+}
+
+/** Mete capturas en un álbum y devuelve cuántas entraron de verdad. */
+export function addToAlbum(album: number, ids: number[]): Promise<number> {
+  return call<number>('add_to_album', { album, ids })
+}
+
+/** Saca capturas de un álbum sin borrarlas de la biblioteca. */
+export function removeFromAlbum(album: number, ids: number[]): Promise<number> {
+  return call<number>('remove_from_album', { album, ids })
 }
 
 /** Los logos guardados para la marca de agua (HU-32). */
