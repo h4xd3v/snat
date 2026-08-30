@@ -99,25 +99,44 @@ const STEPS: &[&str] = &[
 
     CREATE INDEX album_captures_by_capture ON album_captures (capture_id);
     ",
-    // v4 — qué capturas llevan ya la marca de agua (HU-32).
+    // v4 — qué capturas tienen una marca **quemada dentro del archivo** (HU-32).
     //
-    // # Por qué hay que anotarlo y no se puede mirar la imagen
+    // # Esta columna quedó con otro significado del que nació
     //
-    // La marca se puede aplicar a capturas que ya estaban guardadas, y eso se
-    // hace reescribiendo el archivo. Sin llevar la cuenta, aplicarla dos veces
-    // estamparía dos logos, uno encima de otro y un poco desplazados, y no
-    // habría forma de deshacerlo: el original ya no está.
+    // Se creó para llevar la cuenta de a cuáles se les había aplicado la marca
+    // reescribiendo el archivo. Esa función se retiró: la marca pasó a ser una
+    // capa que se compone al enseñar y al compartir, y no toca la imagen.
     //
-    // Mirar el PNG no responde a la pregunta. Un logo translúcido sobre una
-    // captura cualquiera no deja nada que se pueda reconocer con seguridad, y
-    // equivocarse significa o estampar dos veces o negarse a marcar una imagen
-    // que no lo estaba.
+    // Pero lo que aquella función dejó hecho **no se puede deshacer**, y en una
+    // biblioteca real quedaron 599 capturas con el logo estampado encima. La
+    // columna se queda para saber cuáles son, y sirve para dos cosas concretas:
     //
-    // Guarda **qué logo** se puso, no solo que se puso: cambiar de logo y
-    // volver a aplicar es una petición razonable, y con un booleano no se
-    // podría distinguir de la que ya está marcada con el mismo.
+    //   - no pintarles la capa, que se vería como una segunda marca encima de
+    //     la que ya llevan dentro;
+    //   - poder decírselo al usuario, porque es lo único que explica por qué
+    //     esas capturas no se quedan limpias al apagar la marca.
+    //
+    // Guarda el nombre del logo, que es lo que permite decir cuál se estampó.
     "
     ALTER TABLE captures ADD COLUMN watermark TEXT;
+    ",
+    // v5 — la edición como documento, no como imagen aplanada (HU-15).
+    //
+    // # Por qué el JSON del editor y no un PNG
+    //
+    // Hasta ahora editar una captura producía una imagen nueva y ahí acababa
+    // todo: las anotaciones quedaban horneadas en los píxeles y no había forma
+    // de volver al original ni de retocar lo que se hizo. Guardar el documento
+    // —las anotaciones, el recorte, los giros— deja las tres cosas resueltas a
+    // la vez: el archivo sigue siendo el original, se puede volver a él
+    // borrando esta columna, y se puede seguir editando donde se dejó.
+    //
+    // Es texto y no una tabla de anotaciones porque el editor ya tiene su
+    // propio formato y lo entiende entero. Partirlo en filas obligaría a
+    // mantener dos modelos en paralelo —el del editor y el de la base— y a
+    // migrarlos juntos cada vez que aparezca una herramienta nueva.
+    "
+    ALTER TABLE captures ADD COLUMN edits TEXT;
     ",
 ];
 

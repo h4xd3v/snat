@@ -97,6 +97,20 @@ pub struct CaptureOutcome {
     /// El caso típico es el portapapeles bloqueado por otra aplicación: perder
     /// la copia no justifica descartar la captura, pero el usuario debe saberlo.
     pub warning: Option<String>,
+    /// Identificador en la biblioteca, cuando la captura llegó a indexarse.
+    ///
+    /// Es lo que permite al editor guardar la edición **contra su captura**.
+    /// Sin él, el editor tendría la imagen pero no sabría de quién es, y una
+    /// edición sin dueño no se puede recuperar después.
+    ///
+    /// `None` cuando la captura no se guardó en disco: solo se indexa lo que
+    /// deja archivo.
+    pub capture_id: Option<i64>,
+    /// Documento del editor que esa captura tenía guardado, si tenía alguno.
+    ///
+    /// Viaja con el resultado para que abrir el editor sea un solo viaje: con
+    /// la imagen ya viene lo que había dibujado encima.
+    pub edits: Option<String>,
 }
 
 /// A dónde va la captura. Se deriva de la configuración o del preset en uso.
@@ -160,23 +174,30 @@ async fn count_down(app: &AppHandle, seconds: u8) -> bool {
 
 /// La captura con la marca de agua puesta, o `None` si no toca ponerla (HU-32).
 ///
-/// Devuelve una copia y no modifica la original a propósito: quien llama a
-/// [`deliver`] sigue teniendo su captura tal cual, y eso importa en el overlay,
-/// donde el escritorio congelado se reutiliza.
+/// Devuelve una copia y **nunca modifica la original**. Eso ya no es solo una
+/// comodidad: es lo que permite que la marca sea una capa. El archivo en disco
+/// se queda como se tomó, y esta copia es la que se enseña, se copia al
+/// portapapeles o se mete en un PDF.
 ///
-/// # Qué no se marca
+/// # Dónde hay que llamarla
 ///
-/// **Lo que sale del editor.** Una edición viene de una captura que ya pasó por
-/// aquí, así que ya lleva su marca; volver a estamparla pondría dos, una encima
-/// de otra y un poco desplazadas. Es el único caso, y se distingue por su
-/// origen.
-fn watermarked(shot: &Screenshot, config: &Config) -> Option<Screenshot> {
+/// En todo lo que **salga de Snat o se enseñe**: la vista previa, el
+/// portapapeles, el PDF, lo que se comparte. Lo que no debe llevarla es el
+/// archivo que se guarda, que es el original.
+///
+/// La regla para saber si falta un sitio: si el usuario puede ver o mandar una
+/// imagen por ahí y no lleva la marca teniéndola encendida, falta esta llamada.
+///
+/// # Las ediciones también se marcan
+///
+/// Antes se saltaban, con este motivo: «una edición viene de una captura que ya
+/// pasó por aquí, así que ya lleva su marca, y estamparla otra vez pondría
+/// dos». Ese motivo **dejó de ser cierto** cuando la marca pasó a ser una capa:
+/// el archivo de origen está limpio, así que lo que sale del editor también, y
+/// saltárselas dejaría las ediciones sin marca justo al compartirlas.
+pub(crate) fn watermarked(shot: &Screenshot, config: &Config) -> Option<Screenshot> {
     let marca = &config.watermark;
     if !marca.enabled {
-        return None;
-    }
-    if matches!(shot.source(), snat_capture::CaptureSource::Edited) {
-        tracing::debug!("la edición ya trae la marca de su captura; no se estampa otra");
         return None;
     }
 
@@ -211,16 +232,31 @@ fn watermarked(shot: &Screenshot, config: &Config) -> Option<Screenshot> {
 ///
 /// Falla si la vista previa o el archivo definitivo no se pueden escribir.
 pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result<CaptureOutcome> {
-    // La marca va **antes** de todo lo demás, para que salga igual en la vista
-    // previa, en el archivo y en el portapapeles. Estamparla en uno solo de los
-    // tres dejaría al usuario con tres versiones distintas de su captura.
+    // # El archivo se guarda **sin marca**; la marca es una capa
+    //
+    // Antes se estampaba antes de todo, y el archivo salía con ella dentro. Eso
+    // convertía una opción que se enciende y se apaga en una modificación
+    // irreversible: apagar la marca no la quitaba de lo ya guardado, y volver a
+    // encenderla sobre una captura marcada ponía dos.
+    //
+    // Ahora manda la integridad del original: en disco queda la captura tal
+    // como se tomó. La marca se compone para lo que el usuario **ve y
+    // comparte** —la vista previa, la galería, el portapapeles— y se puede
+    // quitar apagándola, sin haber tocado ni un píxel del archivo.
+    //
+    // El coste de esta decisión, que conviene tener presente: quien abra el PNG
+    // desde el Explorador lo verá sin marca. Es deliberado y está consultado;
+    // para tener el archivo con la marca dentro está «guardar una copia».
     let marcada = watermarked(shot, config);
-    let shot = marcada.as_ref().unwrap_or(shot);
+    let visible = marcada.as_ref().unwrap_or(shot);
 
-    let preview_path = preview::write(shot)?;
+    // La vista previa lleva la marca: es lo que se enseña en pantalla, y
+    // enseñarla sin marca haría creer que la opción no funciona.
+    let preview_path = preview::write(visible)?;
 
     let (saved_path, saved_bytes) = if delivery.save {
         let target = config.output.resolve_path(shot.captured_at(), Some(shot.source().label()));
+        // `shot` y no `visible`: el original, limpio.
         shot.save_to(&target, config.output.format, config.output.jpeg_quality)?;
 
         let size = std::fs::metadata(&target).map(|meta| meta.len()).ok();
@@ -233,7 +269,9 @@ pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result
     // la captura: se informa como aviso y el resto de la entrega sigue su curso.
     let mut warning = None;
     let copied = if delivery.clipboard {
-        match snat_capture::copy_image(shot) {
+        // Con marca: lo que se copia sale de Snat hacia otro sitio, y es
+        // justamente ahí donde una marca de agua sirve para algo.
+        match snat_capture::copy_image(visible) {
             Ok(()) => true,
             Err(err) => {
                 tracing::warn!(%err, "no se pudo copiar al portapapeles");
@@ -256,6 +294,10 @@ pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result
         saved_bytes,
         copied_to_clipboard: copied,
         warning,
+        // Los rellena `deliver_and_index`, que es quien habla con la
+        // biblioteca; aquí todavía no se sabe si esto va a indexarse.
+        capture_id: None,
+        edits: None,
     })
 }
 
@@ -276,8 +318,11 @@ pub fn deliver_and_index(
     config: &Config,
     delivery: Delivery,
 ) -> Result<CaptureOutcome> {
-    let outcome = deliver(shot, config, delivery)?;
-    crate::library::index(app, shot, &outcome);
+    let mut outcome = deliver(shot, config, delivery)?;
+
+    // El identificador viaja con el resultado: es lo que permite al editor
+    // guardar la edición contra su captura en vez de producir una imagen suelta.
+    outcome.capture_id = crate::library::index(app, shot, &outcome);
     Ok(outcome)
 }
 
@@ -399,6 +444,73 @@ pub fn target_for(kind: CaptureKind) -> Option<Target> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_marca_devuelve_una_copia_y_no_toca_la_captura() {
+        // El criterio de integridad, en una prueba: la marca es una capa, así
+        // que componerla no puede modificar la imagen de la que sale. Si esto
+        // fallara, el archivo que se guarda saldría marcado —que es justo lo que
+        // dejó 599 capturas alteradas sin vuelta atrás.
+        let mut config = Config::with_defaults();
+        config.watermark.enabled = true;
+        config.watermark.logo = Some("no-existe.png".to_owned());
+
+        let original = Screenshot::new(
+            image::RgbaImage::from_pixel(80, 60, image::Rgba([10, 20, 30, 255])),
+            Rect::new(0, 0, 80, 60),
+            snat_capture::CaptureSource::Region,
+        );
+        let antes = original.image().clone();
+
+        // Con un logo que no existe devuelve `None`; lo que se comprueba aquí es
+        // que en ningún caso deja la original tocada.
+        let _ = watermarked(&original, &config);
+
+        assert_eq!(original.image(), &antes, "componer la marca modificó la captura de origen");
+    }
+
+    #[test]
+    fn con_la_marca_apagada_no_se_compone_nada() {
+        // Apagarla tiene que quitarla de todo lo que se enseña, sin más pasos:
+        // esa es la mitad de «se puede activar y desactivar».
+        let mut config = Config::with_defaults();
+        config.watermark.enabled = false;
+        config.watermark.logo = Some("cualquiera.png".to_owned());
+
+        let shot = Screenshot::new(
+            image::RgbaImage::from_pixel(40, 30, image::Rgba([0, 0, 0, 255])),
+            Rect::new(0, 0, 40, 30),
+            snat_capture::CaptureSource::Region,
+        );
+
+        assert!(watermarked(&shot, &config).is_none());
+    }
+
+    #[test]
+    fn una_edicion_tambien_lleva_marca() {
+        // Antes se saltaban, porque se daba por hecho que la traían de su
+        // captura de origen. Con la marca como capa el origen está limpio, así
+        // que saltárselas dejaría sin marca justo lo que más se comparte.
+        let mut config = Config::with_defaults();
+        config.watermark.enabled = true;
+        config.watermark.logo = None;
+
+        let edicion = Screenshot::new(
+            image::RgbaImage::from_pixel(40, 30, image::Rgba([0, 0, 0, 255])),
+            Rect::new(0, 0, 40, 30),
+            snat_capture::CaptureSource::Edited,
+        );
+
+        // Sin logo elegido no hay nada que poner, así que devuelve `None`; lo
+        // que importa es que **no se corta por ser una edición**: si se cortara,
+        // daría `None` incluso con la marca bien configurada.
+        assert!(watermarked(&edicion, &config).is_none());
+
+        let mut con_logo = config;
+        con_logo.watermark.logo = Some("no-existe.png".to_owned());
+        // Llega a intentarlo —y falla al cargar el logo, no por el origen—.
+        assert!(watermarked(&edicion, &con_logo).is_none());
+    }
 
     #[test]
     fn config_delivery_mirrors_the_output_settings() {

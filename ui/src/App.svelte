@@ -291,6 +291,7 @@
   {:else if view === 'library'}
     <section class="panel">
       <Library
+        marca={config?.watermark ?? null}
         onerror={(failure) => (error = failure)}
         onedit={(result) => {
           // Anotar una captura vieja pasa por el mismo sitio que anotar una

@@ -14,7 +14,9 @@
 
   import {
     assetUrl,
+    discardEdits,
     exportEdited,
+    saveEdits,
     healCapture,
     simplifyCapture,
     type ExportTargets,
@@ -40,7 +42,61 @@
 
   let { outcome, onexported, onerror, onclose }: Props = $props()
 
-  let history = $state<model.History>(model.startHistory())
+  /**
+   * El documento con el que se arranca: el que la captura tuviera guardado.
+   *
+   * Editar no toca el archivo —eso es lo que da la integridad—, así que lo que
+   * se dibujó vive en la biblioteca y llega aquí con la captura. Abrir una que
+   * ya se editó tiene que devolver el editor donde se dejó, no en blanco.
+   *
+   * Si el documento guardado no se puede leer se empieza de cero y se dice en
+   * la consola: un JSON roto no puede impedir abrir el editor, porque entonces
+   * la captura quedaría inaccesible por culpa de una edición.
+   */
+  function documentoDeEntrada(): model.History {
+    if (outcome.edits === null) return model.startHistory()
+
+    try {
+      return model.startHistory(JSON.parse(outcome.edits) as model.Doc)
+    } catch (failure) {
+      console.warn('la edición guardada no se pudo leer; se empieza de cero', failure)
+      return model.startHistory()
+    }
+  }
+
+  let history = $state<model.History>(documentoDeEntrada())
+  /**
+   * Lo que la captura tenía guardado, para poder volver a ello.
+   *
+   * Leer `outcome` aquí es a propósito: es el valor **de partida**, y de los
+   * cambios posteriores se encarga el efecto de abajo. Un `$derived` no sirve
+   * porque esto también se escribe al guardar.
+   */
+  // svelte-ignore state_referenced_locally
+  let guardado = $state<string | null>(outcome.edits)
+  /** `true` mientras se guarda o se descarta la edición. */
+  let guardando = $state(false)
+  /** De qué captura es lo que hay cargado ahora mismo. */
+  // svelte-ignore state_referenced_locally
+  let cargadaDe = $state<number | null>(outcome.captureId)
+
+  /**
+   * Al cambiar de captura, el editor arranca con lo suyo.
+   *
+   * Hoy `App` monta el editor de nuevo por cada captura, así que esto no se
+   * dispara casi nunca. Está porque la alternativa —leer `outcome` una sola vez
+   * al construir— deja una trampa esperando: el día que el editor se reutilice
+   * sin remontarse, aparecería con las anotaciones de la captura anterior y
+   * guardarlas las escribiría en la que no es.
+   */
+  $effect(() => {
+    if (outcome.captureId === cargadaDe) return
+
+    cargadaDe = outcome.captureId
+    guardado = outcome.edits
+    history = documentoDeEntrada()
+    selectedId = null
+  })
   let tool = $state<model.Tool>('select')
   let style = $state<model.Style>(model.defaultStyle())
   let selectedId = $state<string | null>(null)
@@ -111,6 +167,82 @@
   /** Registra un documento nuevo en el historial. */
   function commit(next: model.Doc) {
     history = model.commit(history, next)
+  }
+
+  // --- La edición se guarda aparte, no dentro de la imagen (HU-15) ---
+
+  /** `true` si esta captura viene de la biblioteca y se le puede guardar la edición. */
+  const sePuedeGuardar = $derived(outcome.captureId !== null)
+  /** `true` si hay una edición guardada distinta de lo que se ve ahora. */
+  const hayGuardadoDistinto = $derived(guardado !== null && guardado !== JSON.stringify(doc))
+
+  /**
+   * Guarda lo dibujado **sin tocar el archivo**.
+   *
+   * Se manda el documento del editor, no la imagen. El archivo de la carpeta
+   * sigue siendo el original, y por eso volver a él después es posible.
+   */
+  async function guardaLaEdicion() {
+    const id = outcome.captureId
+    if (id === null) return
+
+    guardando = true
+    try {
+      const json = JSON.stringify(doc)
+      await saveEdits(id, json)
+      guardado = json
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      guardando = false
+    }
+  }
+
+  /**
+   * Deja la captura como se tomó.
+   *
+   * No restaura una copia: el original nunca dejó de estar ahí, así que esto es
+   * olvidar lo dibujado. Se vacía también el historial, porque deshacer después
+   * de volver al original devolvería justo lo que se acaba de descartar.
+   */
+  async function vuelveAlOriginal() {
+    const id = outcome.captureId
+    if (id === null) return
+
+    const seguro = confirm(
+      '¿Quitar todo lo dibujado y dejar la captura como se tomó?\n\n' +
+        'La imagen no se ha modificado en ningún momento, así que no se pierde nada de ella.',
+    )
+    if (!seguro) return
+
+    guardando = true
+    try {
+      await discardEdits(id)
+      guardado = null
+      history = model.startHistory()
+      selectedId = null
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      guardando = false
+    }
+  }
+
+  /**
+   * Vuelve a la última edición guardada, descartando lo hecho desde entonces.
+   *
+   * Es la otra mitad de poder volver: se puede ir al original y se puede
+   * regresar a donde se había dejado.
+   */
+  function recuperaLaEdicion() {
+    if (guardado === null) return
+
+    try {
+      history = model.startHistory(JSON.parse(guardado) as model.Doc)
+      selectedId = null
+    } catch (failure) {
+      onerror(toAppError(failure))
+    }
   }
 
   // --- Montaje del escenario ---
@@ -936,6 +1068,56 @@
     {onclose}
   />
 
+  <!--
+    La edición como algo que se guarda y se deshace, no como una imagen nueva
+    (HU-15).
+
+    Va fuera de la barra de herramientas a propósito: aquello son formas de
+    dibujar y esto son cosas que le pasan a la captura. Mezclarlas haría que
+    «volver al original» pareciera otro lápiz.
+
+    Solo aparece cuando la captura viene de la biblioteca: una recién hecha que
+    todavía no se ha guardado no tiene contra qué guardar la edición.
+  -->
+  {#if sePuedeGuardar}
+    <div class="version">
+      <span class="rotulo">Esta captura</span>
+
+      <button type="button" disabled={guardando || empty} onclick={() => void guardaLaEdicion()}>
+        {guardando ? 'Guardando…' : 'Guardar edición'}
+      </button>
+
+      {#if hayGuardadoDistinto}
+        <button
+          type="button"
+          disabled={guardando}
+          title="Descarta lo hecho desde la última vez que guardaste"
+          onclick={recuperaLaEdicion}
+        >
+          Volver a la última edición
+        </button>
+      {/if}
+
+      {#if guardado !== null || !empty}
+        <button
+          type="button"
+          class="peligro"
+          disabled={guardando}
+          title="Quita todo lo dibujado. El archivo nunca se modificó."
+          onclick={() => void vuelveAlOriginal()}
+        >
+          Volver al original
+        </button>
+      {/if}
+
+      <span class="nota">
+        {guardado === null
+          ? 'Lo que dibujes se guarda aparte: el archivo no se modifica.'
+          : 'Hay una edición guardada. El archivo sigue siendo el original.'}
+      </span>
+    </div>
+  {/if}
+
   <div class="canvas" class:drawing={tool !== 'select' || picking}>
     <div class="stage" bind:this={host}></div>
 
@@ -966,6 +1148,33 @@
     gap: var(--space-3);
     flex: 1;
     min-height: 0;
+  }
+
+  /* La fila de la edición guardada (HU-15). */
+  .version {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .version .rotulo {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  /* La nota explica que el archivo no se toca; es lo que quita el miedo a
+     pulsar «Volver al original», así que no puede quedar escondida. */
+  .version .nota {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+
+  .version .peligro {
+    border-color: var(--snat-red);
+    color: var(--snat-red);
   }
 
   .canvas {

@@ -46,7 +46,8 @@ pub use query::{DEFAULT_LIMIT, Query};
 
 /// Columnas de una captura, en el orden en que las lee [`read_capture`].
 const COLUMNS: &str = "c.id, c.path, c.thumbnail, c.captured_at, c.source,
-                       c.width, c.height, c.bytes, c.favorite, c.text, c.watermark";
+                       c.width, c.height, c.bytes, c.favorite, c.text, c.watermark,
+                       c.edits";
 
 /// El índice de capturas.
 pub struct Library {
@@ -440,6 +441,35 @@ impl Library {
         if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
     }
 
+    /// Guarda el documento del editor de una captura, o lo borra (HU-15).
+    ///
+    /// Pasar `None` es **volver al original**: la captura se queda como se
+    /// tomó, porque el archivo nunca dejó de serlo. No hay nada que restaurar,
+    /// solo que olvidar.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada.
+    pub fn set_edits(&self, id: i64, edits: Option<&str>) -> Result<()> {
+        let changed = self
+            .connection
+            .execute("UPDATE captures SET edits = ?1 WHERE id = ?2", params![edits, id])?;
+
+        if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
+    }
+
+    /// El documento del editor de una captura, si tiene uno guardado (HU-15).
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada.
+    pub fn edits_of(&self, id: i64) -> Result<Option<String>> {
+        self.connection
+            .query_row("SELECT edits FROM captures WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()?
+            .ok_or(LibraryError::NotFound { id })
+    }
+
     /// Capturas que **no** llevan todavía el logo indicado (HU-32).
     ///
     /// Es la lista que hay que recorrer al aplicar la marca a lo que ya estaba
@@ -759,6 +789,7 @@ fn read_capture(row: &rusqlite::Row<'_>) -> rusqlite::Result<Capture> {
         favorite: row.get::<_, i64>(8)? != 0,
         text: row.get(9)?,
         watermark: row.get(10)?,
+        edits: row.get(11)?,
         tags: Vec::new(),
     })
 }

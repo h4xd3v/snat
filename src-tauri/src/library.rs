@@ -44,15 +44,15 @@ pub fn install(app: &AppHandle) {
 /// Las capturas que no llegaron a disco —solo portapapeles— no se indexan: no
 /// hay archivo al que apuntar, y una ficha que lleva a la nada es peor que no
 /// tenerla.
-pub fn index(app: &AppHandle, shot: &Screenshot, outcome: &CaptureOutcome) {
-    let Some(path) = outcome.saved_path.clone() else {
+pub fn index(app: &AppHandle, shot: &Screenshot, outcome: &CaptureOutcome) -> Option<i64> {
+    let path = outcome.saved_path.clone().or_else(|| {
         tracing::debug!("la captura no se guardó en disco; no se indexa");
-        return;
-    };
+        None
+    })?;
 
     let state = app.state::<AppState>();
     if !state.has_library() {
-        return;
+        return None;
     }
 
     let entry = NewCapture {
@@ -66,9 +66,15 @@ pub fn index(app: &AppHandle, shot: &Screenshot, outcome: &CaptureOutcome) {
     };
 
     match state.with_library(|library| library.record(&entry)) {
-        Some(Ok(id)) => tracing::debug!(id, "captura añadida a la biblioteca"),
-        Some(Err(err)) => tracing::warn!(?err, "no se pudo indexar la captura"),
-        None => {}
+        Some(Ok(id)) => {
+            tracing::debug!(id, "captura añadida a la biblioteca");
+            Some(id)
+        }
+        Some(Err(err)) => {
+            tracing::warn!(?err, "no se pudo indexar la captura");
+            None
+        }
+        None => None,
     }
 }
 

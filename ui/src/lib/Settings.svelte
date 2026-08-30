@@ -6,10 +6,8 @@
   import HotkeyField from './HotkeyField.svelte'
   import {
     addLogo,
-    applyWatermarkToLibrary,
     assetUrl,
     cameras,
-    countWithoutWatermark,
     listLogos,
     removeLogo,
   } from './ipc'
@@ -145,66 +143,6 @@
         scale: elegido.scale,
       },
     })
-  }
-
-  // --- Aplicar la marca a lo que ya estaba guardado (HU-32) ---
-
-  /** Cuántas capturas guardadas no llevan la marca actual. */
-  let sinMarca = $state<number | null>(null)
-  let aplicando = $state(false)
-  /** Qué pasó en la última aplicación, para decirlo sin un diálogo. */
-  let notaMarca = $state<string | null>(null)
-
-  /**
-   * Relee cuántas faltan.
-   *
-   * Se pregunta al backend en vez de contar en la interfaz porque la respuesta
-   * depende de qué logo está elegido ahora, y esa comparación vive en la
-   * biblioteca.
-   */
-  async function cuentaPendientes() {
-    try {
-      sinMarca = await countWithoutWatermark()
-    } catch {
-      // Que no se pueda contar no es motivo para romper la pantalla de
-      // ajustes; simplemente no se ofrece el botón.
-      sinMarca = null
-    }
-  }
-
-  $effect(() => {
-    // Cambiar de logo cambia la cuenta: lo que ya llevaba el logo anterior
-    // vuelve a estar pendiente.
-    void config.watermark.logo
-    void config.watermark.enabled
-    void cuentaPendientes()
-  })
-
-  /** Estampa la marca en las capturas ya guardadas, tras confirmarlo. */
-  async function aplicaALoGuardado() {
-    const total = sinMarca ?? 0
-    if (total === 0) return
-
-    const seguro = confirm(
-      `Se va a estampar la marca en ${total} ${total === 1 ? 'captura ya guardada' : 'capturas ya guardadas'}.\n\n` +
-        'Se modifican los archivos en disco y no se puede deshacer: la imagen sin marca deja de existir.',
-    )
-    if (!seguro) return
-
-    aplicando = true
-    notaMarca = null
-    try {
-      const hechas = await applyWatermarkToLibrary()
-      notaMarca =
-        hechas === total
-          ? `Marca aplicada a ${hechas} ${hechas === 1 ? 'captura' : 'capturas'}.`
-          : `Marca aplicada a ${hechas} de ${total}. El resto no se pudo abrir o el logo no cabía; el registro dice cuáles.`
-      await cuentaPendientes()
-    } catch (failure) {
-      logoError = toAppError(failure).message
-    } finally {
-      aplicando = false
-    }
   }
 
   // --- Logos de la marca de agua (HU-32) ---
@@ -566,39 +504,6 @@
       </span>
     </label>
 
-    <!--
-      Aplicar la marca a lo que ya estaba guardado (HU-32).
-
-      Se reportó que la marca «solo se muestra para las imágenes en adelante» y
-      que al ser una configuración debería valer también para las que ya
-      estaban. Vale, pero no puede pasar solo al activar la casilla: reescribe
-      los archivos del usuario y no hay vuelta atrás. Por eso es un botón
-      aparte, que dice cuántas va a tocar antes de tocarlas.
-    -->
-    {#if config.watermark.enabled && config.watermark.logo !== null}
-      <div class="row">
-        <span class="name">Capturas ya guardadas</span>
-        <span class="control">
-          {#if sinMarca === null}
-            <span class="hint">No se pudo consultar la biblioteca.</span>
-          {:else if sinMarca === 0}
-            <span class="hint">Todas llevan ya esta marca.</span>
-          {:else}
-            <button type="button" disabled={aplicando} onclick={() => void aplicaALoGuardado()}>
-              {aplicando ? 'Aplicando…' : `Aplicar a ${sinMarca}`}
-            </button>
-          {/if}
-        </span>
-      </div>
-      {#if sinMarca !== null && sinMarca > 0}
-        <p class="hint">
-          Modifica los archivos en disco y no se puede deshacer. Las nuevas se marcan solas.
-        </p>
-      {/if}
-      {#if notaMarca !== null}
-        <p class="hint" role="status">{notaMarca}</p>
-      {/if}
-    {/if}
   </section>
 
   <section>

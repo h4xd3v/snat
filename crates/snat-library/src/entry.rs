@@ -50,13 +50,20 @@ pub struct Capture {
     pub favorite: bool,
     /// Texto reconocido por OCR, si se ha extraído (HU-23).
     pub text: Option<String>,
-    /// Nombre del logo que ya lleva estampado, si lleva alguno (HU-32).
+    /// Logo que esta captura lleva **quemado dentro del archivo** (HU-32).
     ///
-    /// Es lo que impide marcar dos veces la misma imagen al aplicar la marca a
-    /// las capturas antiguas. Guarda el nombre y no un `bool` para poder
-    /// distinguir «ya tiene esta marca» de «tiene otra», que es una petición
-    /// razonable cuando el usuario cambia de logo.
+    /// Solo lo tienen las capturas a las que una versión anterior de Snat les
+    /// estampó la marca reescribiendo el archivo. Eso ya no se hace —la marca
+    /// es una capa— pero lo hecho no se puede deshacer, así que se recuerda:
+    /// sirve para no pintarles una segunda marca encima y para poder decir por
+    /// qué esas no se quedan limpias al apagarla.
     pub watermark: Option<String>,
+    /// Documento del editor guardado para esta captura, en JSON (HU-15).
+    ///
+    /// `None` cuando nunca se ha editado, o cuando se volvió al original. Es lo
+    /// que permite abrir el editor donde se dejó sin haber tocado el archivo:
+    /// las anotaciones viven aquí y la imagen sigue siendo la que se capturó.
+    pub edits: Option<String>,
     /// Etiquetas del usuario, en orden alfabético (HU-26).
     pub tags: Vec<String>,
 }
@@ -141,6 +148,7 @@ mod tests {
             favorite: false,
             text: None,
             watermark: None,
+            edits: None,
             tags: Vec::new(),
         };
 

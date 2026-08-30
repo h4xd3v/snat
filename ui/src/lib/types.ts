@@ -46,6 +46,15 @@ export interface CaptureOutcome {
   copiedToClipboard: boolean
   /** La captura salió bien pero algo de la entrega falló (portapapeles ocupado). */
   warning: string | null
+  /**
+   * Identificador en la biblioteca, si llegó a indexarse (HU-15).
+   *
+   * Es lo que permite al editor guardar la edición **contra su captura**. Sin
+   * él, la edición no tendría dueño y no se podría recuperar después.
+   */
+  captureId: number | null
+  /** Documento del editor que esa captura tenía guardado, en JSON (HU-15). */
+  edits: string | null
 }
 
 /** Qué se captura. Refleja `snat_core::CaptureKind`. */
@@ -262,6 +271,16 @@ export interface Capture {
   favorite: boolean
   /** Texto reconocido por OCR, cuando lo haya (HU-23). */
   text: string | null
+  /**
+   * Logo que esta captura lleva **quemado dentro del archivo** (HU-32).
+   *
+   * Solo lo tienen las que pasaron por la versión de Snat que estampaba la
+   * marca reescribiendo el archivo. Eso ya no se hace, pero lo hecho no se
+   * puede deshacer, y sirve para no pintarles una segunda marca encima.
+   */
+  watermark: string | null
+  /** Documento del editor guardado para esta captura, en JSON (HU-15). */
+  edits: string | null
   /** Etiquetas del usuario, en orden alfabético. */
   tags: string[]
 }

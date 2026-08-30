@@ -929,6 +929,22 @@ prueba(
     // Un cuadrado azul opaco: se distingue de cualquier escritorio.
     writeFileSync(join(carpeta, nombre), Buffer.from(PNG_AZUL_16, 'base64'))
 
+    // La marca del usuario, entera y **antes de tocar nada**.
+    //
+    // Esta prueba cambia el estilo y la opacidad para poder medir, y hasta ahora
+    // solo devolvía `enabled` a su sitio. El resto se quedaba puesto: la
+    // configuración terminaba con el estilo a color al 70 %, que no es lo que el
+    // usuario tenía. No fue inofensivo —una tanda dejó ese estilo y lo que vino
+    // después se aplicó con él—, así que se guarda el objeto completo y se
+    // devuelve tal cual, sin ir campo por campo: campo por campo es exactamente
+    // como se olvidaron los tres que faltaban.
+    const marcaOriginal = await app.evalua(`(async () => {
+      try {
+        const c = await window.__TAURI_INTERNALS__.invoke('get_config', {})
+        return JSON.stringify(c.watermark)
+      } catch { return null }
+    })()`)
+
     let antes = null
     try {
       // Salir de Ajustes y volver, para que el panel se vuelva a montar.
@@ -1162,6 +1178,74 @@ prueba(
             `en el cuarto inferior derecho de una captura de ${antes.ancho} px`,
         )
       }
+
+      // Y ahora la otra mitad, que es la que importa para la integridad: **el
+      // archivo guardado no lleva la marca**.
+      //
+      // La marca es una opción que se enciende y se apaga, así que no puede
+      // quedarse dentro del archivo: apagarla no la quitaría de lo ya guardado.
+      // Esto no es hipotético —hubo 599 capturas marcadas sin vuelta atrás— y
+      // por eso la comprobación vive aquí, donde se mira el archivo de verdad.
+      //
+      // Se llega a él por `edit_capture`, que copia la captura guardada a la
+      // carpeta de vistas previas para que el WebView pueda leerla. Es el mismo
+      // camino que usa «Anotar», así que se mira exactamente lo que hay en
+      // disco.
+      const enDisco = JSON.parse(
+        await app.evalua(`(async () => {
+          try {
+            const recientes = await window.__TAURI_INTERNALS__.invoke('search_library', {
+              query: { limit: 1 },
+            })
+            const ultima = recientes[0]
+            if (!ultima) return JSON.stringify({ error: 'la biblioteca no devolvió ninguna captura' })
+
+            const copia = await window.__TAURI_INTERNALS__.invoke('edit_capture', { id: ultima.id })
+            const img = new Image()
+            img.crossOrigin = 'anonymous'
+            const cargada = new Promise((ok, mal) => {
+              img.onload = ok
+              img.onerror = () => mal(new Error('no se pudo leer el archivo guardado'))
+            })
+            img.src = window.__TAURI_INTERNALS__.convertFileSrc(copia.previewPath)
+            await cargada
+
+            const lienzo = document.createElement('canvas')
+            lienzo.width = img.naturalWidth
+            lienzo.height = img.naturalHeight
+            const ctx = lienzo.getContext('2d')
+            ctx.drawImage(img, 0, 0)
+
+            let azules = 0
+            for (let x = Math.floor(img.naturalWidth * 0.75); x < img.naturalWidth; x += 4) {
+              for (let y = Math.floor(img.naturalHeight * 0.75); y < img.naturalHeight; y += 4) {
+                const [r, g, b] = ctx.getImageData(x, y, 1, 1).data
+                if (b > r + 30 && b > g + 30) azules += 1
+              }
+            }
+            return JSON.stringify({ azules, ruta: ultima.path })
+          } catch (e) {
+            return JSON.stringify({ error: String(e) })
+          }
+        })()`),
+      )
+      if (enDisco.error) throw new Error(`no se pudo mirar el archivo guardado: ${enDisco.error}`)
+
+      // Se **comparan** las dos, en vez de mirar el archivo contra un número.
+      //
+      // Un umbral fijo no vale aquí: el escritorio real trae sus propios azules
+      // —texto en cian, iconos, la barra de tareas— y en la primera versión de
+      // esta comprobación 274 píxeles de fondo hicieron fallar una captura que
+      // estaba perfectamente limpia. Lo que distingue de verdad no es cuántos
+      // azules hay, sino que la vista previa tenga muchos más que el archivo:
+      // esa diferencia solo la puede poner la marca.
+      if (enDisco.azules * 3 >= antes.azules) {
+        throw new Error(
+          `el archivo guardado parece llevar la marca dentro: ${enDisco.azules} píxeles azules ` +
+            `frente a ${antes.azules} de la vista previa. La marca tiene que ser una capa, ` +
+            `no una modificación. Archivo: ${enDisco.ruta}`,
+        )
+      }
     } finally {
       // Dejar la configuración **del usuario** como estaba.
       //
@@ -1173,11 +1257,16 @@ prueba(
       await app.evalua(`(async () => {
         try {
           const c = await window.__TAURI_INTERNALS__.invoke('get_config', {})
-          if (c.watermark.enabled) {
-            await window.__TAURI_INTERNALS__.invoke('save_config', {
-              config: { ...c, watermark: { ...c.watermark, enabled: false } },
-            })
-          }
+          // La marca entera como estaba, y si no se pudo leer, al menos apagada:
+          // dejarla encendida apuntando a un logo que se va a borrar es peor.
+          const original = ${JSON.stringify(marcaOriginal)}
+          const marca = original === null
+            ? { ...c.watermark, enabled: false }
+            : JSON.parse(original)
+
+          await window.__TAURI_INTERNALS__.invoke('save_config', {
+            config: { ...c, watermark: marca },
+          })
           await window.__TAURI_INTERNALS__.invoke('remove_logo', { name: ${JSON.stringify(nombre)} })
         } catch {}
         return true

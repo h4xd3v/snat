@@ -24,6 +24,7 @@
     forgetCaptures,
     importImages,
     listAlbums,
+    listLogos,
     listTags,
     ocrAvailable,
     openPath,
@@ -47,8 +48,11 @@
     type CaptureOutcome,
     type CompositionTemplate,
     type ImportSummary,
+    type Logo,
     type TagCount,
+    type WatermarkConfig,
   } from './types'
+  import Marca from './Marca.svelte'
   import { open as pickFiles } from '@tauri-apps/plugin-dialog'
   import { getCurrentWebview } from '@tauri-apps/api/webview'
 
@@ -62,9 +66,37 @@
      * para las capturas recién hechas.
      */
     onedit: (outcome: CaptureOutcome) => void
+    /**
+     * La marca de agua configurada ahora mismo, para pintarla sobre las
+     * miniaturas (HU-32).
+     *
+     * Llega como propiedad y no se lee aquí para que cambiarla en Ajustes se
+     * vea en la galería sin recargar nada: es el mismo objeto que tiene `App`.
+     */
+    marca: WatermarkConfig | null
   }
 
-  let { onerror, onedit }: Props = $props()
+  let { onerror, onedit, marca }: Props = $props()
+
+  /**
+   * Los logos guardados, solo para resolver la ruta del que usa la marca.
+   *
+   * La configuración guarda el **nombre** del logo y el protocolo `asset:`
+   * necesita la ruta completa; esta lista es lo que traduce del uno a la otra.
+   */
+  let logos = $state<Logo[]>([])
+  const logoDeLaMarca = $derived(
+    marca?.logo == null ? null : (logos.find((each) => each.name === marca.logo)?.path ?? null),
+  )
+
+  $effect(() => {
+    // Se relee al cambiar de logo: uno recién subido no estaría en la lista, y
+    // la marca se quedaría sin pintar hasta recargar la pantalla.
+    void marca?.logo
+    void listLogos()
+      .then((lista) => (logos = lista))
+      .catch(() => (logos = []))
+  })
 
   let captures = $state<Capture[]>([])
   let tags = $state<TagCount[]>([])
@@ -1049,6 +1081,18 @@
           >
             {#if capture.thumbnail}
               <img src={assetUrl(capture.thumbnail)} alt="" loading="lazy" />
+              <!--
+                La marca va encima de la miniatura, no dentro del archivo: así
+                la galería enseña la que está configurada ahora y apagarla la
+                quita de todas a la vez. Ver `Marca.svelte`.
+
+                Salvo en las que ya la llevan quemada dentro. A esas les puso el
+                logo una versión anterior reescribiendo el archivo, y ponerles
+                la capa encima enseñaría **dos marcas**: la que no se puede
+                quitar y la de ahora, casi en el mismo sitio y un poco
+                desplazadas. Se les respeta la que tienen.
+              -->
+              <Marca marca={capture.watermark === null ? marca : null} logo={logoDeLaMarca} />
             {:else}
               <span class="missing">sin miniatura</span>
             {/if}
@@ -1096,6 +1140,24 @@
       </dl>
 
       <p class="path data" title={owner.path}>{owner.path}</p>
+
+      <!--
+        Decirlo cuando la marca está dentro del archivo (HU-32).
+
+        Sin esto no hay forma de entender por qué unas capturas se quedan con la
+        marca al apagarla y otras no. No es un detalle técnico: es lo único que
+        explica una diferencia que se ve.
+      -->
+      {#if owner.watermark !== null}
+        <p class="avisoMarca">
+          Esta captura tiene «{owner.watermark}» estampado dentro del archivo, de una versión
+          anterior de Snat. No se puede quitar, y por eso no se le pinta la marca de ahora encima.
+        </p>
+      {/if}
+
+      {#if owner.edits !== null}
+        <p class="hint">Tiene una edición guardada. El archivo sigue siendo el original.</p>
+      {/if}
 
       {#if owner.text !== null}
         <p class="eyebrow">Texto reconocido</p>
@@ -1313,6 +1375,15 @@
   /* La confirmación se separa de los avisos corrientes: es lo único de esta
      pantalla que puede borrar archivos, y leerla como un mensaje más es
      exactamente lo que no debe pasar. */
+  /* El aviso de la marca quemada: no es un error, es una explicación, así que
+     no lleva el rojo de los peligros. */
+  .avisoMarca {
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    border-left: 2px solid var(--line-strong);
+    padding-left: var(--space-2);
+  }
+
   .confirmacion {
     border: 1px solid var(--snat-red);
     border-radius: var(--radius);
@@ -1391,6 +1462,9 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     overflow: hidden;
+    /* La capa de la marca se posiciona contra esto; sin ello se iría a buscar
+       el primer antepasado posicionado y acabaría sobre la cuadrícula entera. */
+    position: relative;
   }
 
   .per-slide {

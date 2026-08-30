@@ -188,6 +188,64 @@ fn hu32_los_logos_retirados_se_recuerdan_entre_sesiones() {
 }
 
 #[test]
+fn hu15_editar_no_toca_el_archivo_y_se_puede_volver_al_original() {
+    // El criterio de integridad, recorrido entero: se edita, se guarda la
+    // edición, se recupera para seguir donde se dejó, y se vuelve al original.
+    // En ningún momento cambia la ruta ni el archivo: las anotaciones viven en
+    // la biblioteca y la imagen sigue siendo la que se capturó.
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("captura", 9)).unwrap();
+    let archivo = library.get(id).unwrap().path;
+
+    // Recién capturada no tiene ediciones: no hay nada que deshacer.
+    assert_eq!(library.edits_of(id).unwrap(), None);
+
+    // Se edita. Lo que se guarda es el documento del editor, no una imagen.
+    let documento = r#"{"annotations":[{"kind":"rect"}],"turns":0}"#;
+    library.set_edits(id, Some(documento)).unwrap();
+
+    // Se recupera tal cual para seguir editando.
+    assert_eq!(library.edits_of(id).unwrap().as_deref(), Some(documento));
+    assert_eq!(library.get(id).unwrap().edits.as_deref(), Some(documento));
+
+    // Y volver al original es olvidar la edición; el archivo nunca se tocó.
+    library.set_edits(id, None).unwrap();
+    assert_eq!(library.edits_of(id).unwrap(), None);
+    assert_eq!(library.get(id).unwrap().path, archivo, "editar cambió el archivo de sitio");
+}
+
+#[test]
+fn hu15_la_edicion_sobrevive_a_cerrar_y_abrir_snat() {
+    // Una edición que se pierde al cerrar el programa no sirve para «volver a
+    // la última edición», que es justo lo que se pide.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("biblioteca.sqlite");
+    let documento = r#"{"annotations":[],"turns":2}"#;
+
+    let id = {
+        let library = Library::open(&path).unwrap();
+        let id = library.record(&ficha("editada", 9)).unwrap();
+        library.set_edits(id, Some(documento)).unwrap();
+        id
+    };
+
+    let library = Library::open(&path).unwrap();
+    assert_eq!(library.edits_of(id).unwrap().as_deref(), Some(documento));
+}
+
+#[test]
+fn hu15_editar_una_captura_no_afecta_a_las_demas() {
+    let library = Library::open_in_memory().unwrap();
+    let una = library.record(&ficha("una", 9)).unwrap();
+    let otra = library.record(&ficha("otra", 10)).unwrap();
+
+    library.set_edits(una, Some(r#"{"annotations":[]}"#)).unwrap();
+
+    assert!(library.edits_of(una).unwrap().is_some());
+    assert_eq!(library.edits_of(otra).unwrap(), None, "la edición se coló en otra captura");
+}
+
+#[test]
 fn hu32_la_marca_se_anota_para_no_estamparla_dos_veces() {
     // Aplicar la marca a lo ya guardado reescribe el archivo, así que hacerlo
     // dos veces pondría dos logos y no habría original al que volver. La

@@ -1,7 +1,7 @@
 {
   "fecha": "sin fecha",
-  "total": 1013,
-  "pasan": 1013,
+  "total": 1019,
+  "pasan": 1019,
   "fallan": 0,
   "ignoradas": 0,
   "uso": {
@@ -18,7 +18,7 @@
   },
   "historias": {
     "HU-01": {
-      "pasan": 92,
+      "pasan": 95,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -116,7 +116,7 @@
       "uso": 0
     },
     "HU-15": {
-      "pasan": 66,
+      "pasan": 69,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -289,6 +289,13 @@
       "hu": "HU-01",
       "origen": "Rust · snat",
       "modulo": "flow",
+      "nombre": "flow::tests::con_la_marca_apagada_no_se_compone_nada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-01",
+      "origen": "Rust · snat",
+      "modulo": "flow",
       "nombre": "flow::tests::config_delivery_mirrors_the_output_settings",
       "resultado": "Pasa"
     },
@@ -297,6 +304,20 @@
       "origen": "Rust · snat",
       "modulo": "flow",
       "nombre": "flow::tests::fullscreen_capture_resolves_without_an_overlay",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-01",
+      "origen": "Rust · snat",
+      "modulo": "flow",
+      "nombre": "flow::tests::la_marca_devuelve_una_copia_y_no_toca_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-01",
+      "origen": "Rust · snat",
+      "modulo": "flow",
+      "nombre": "flow::tests::una_edicion_tambien_lleva_marca",
       "resultado": "Pasa"
     },
     {
@@ -3468,6 +3489,27 @@
       "origen": "Interfaz · model.test.ts",
       "modulo": "applyTransform",
       "nombre": "una marca de paso se escala igual que el texto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu15_editar_no_toca_el_archivo_y_se_puede_volver_al_original",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu15_editar_una_captura_no_afecta_a_las_demas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-15",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu15_la_edicion_sobrevive_a_cerrar_y_abrir_snat",
       "resultado": "Pasa"
     },
     {
