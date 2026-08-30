@@ -9,6 +9,14 @@ pub const CAPTURE_DONE: &str = "snat://capture-done";
 /// Una captura falló. Carga un `AppError` serializado.
 pub const CAPTURE_FAILED: &str = "snat://capture-failed";
 
+/// Hay que abrir el editor con esta imagen. Carga un [`crate::flow::CaptureOutcome`].
+///
+/// Va aparte de [`CAPTURE_DONE`] porque dice otra cosa. «Capturar» deja que el
+/// ajuste «abrir el editor tras capturar» decida qué se ve; esto lo pidió el
+/// usuario directamente —«abrir desde el portapapeles», «abrir la última»— y
+/// entonces el editor se abre porque lo ha pedido, no porque un ajuste lo diga.
+pub const OPEN_EDITOR: &str = "snat://open-editor";
+
 /// Queda un segundo menos de cuenta regresiva. Carga los segundos restantes (`u8`).
 pub const COUNTDOWN_TICK: &str = "snat://countdown-tick";
 

@@ -70,6 +70,18 @@
         // Cerrarlo es cosa del usuario, con su botón.
         if (config?.output.openEditor) editing = true
       },
+      // Un atajo pidió abrir el editor con algo (HU-33): la imagen del
+      // portapapeles o la última captura. Aquí no se consulta el ajuste de
+      // «abrir el editor tras capturar», porque esto no es una captura: es una
+      // orden directa del usuario, y desobedecerla por un ajuste que habla de
+      // otra cosa sería desconcertante.
+      onOpenEditor: (result) => {
+        outcome = result
+        error = null
+        countdown = null
+        view = 'capture'
+        editing = true
+      },
       onFailure: (failure) => {
         error = failure
         countdown = null

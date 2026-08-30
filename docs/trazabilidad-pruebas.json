@@ -1,7 +1,7 @@
 {
   "fecha": "sin fecha",
-  "total": 1019,
-  "pasan": 1019,
+  "total": 1029,
+  "pasan": 1029,
   "fallan": 0,
   "ignoradas": 0,
   "uso": {
@@ -60,7 +60,7 @@
       "uso": 0
     },
     "HU-07": {
-      "pasan": 19,
+      "pasan": 11,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -241,8 +241,15 @@
       "veredicto": "Pasan",
       "uso": 1
     },
+    "HU-33": {
+      "pasan": 12,
+      "fallan": 0,
+      "ignoradas": 0,
+      "veredicto": "Pasan",
+      "uso": 0
+    },
     "—": {
-      "pasan": 113,
+      "pasan": 119,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -1550,62 +1557,6 @@
       "origen": "Rust · caminos_felices",
       "modulo": "caminos_felices",
       "nombre": "hu07_los_atajos_globales_persisten",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::a_blank_accelerator_binds_nothing",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::a_preset_can_override_a_default_shortcut",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::a_preset_hotkey_is_bound_to_its_id",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::a_preset_without_hotkey_binds_nothing_extra",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::accelerators_that_differ_only_in_spelling_are_the_same_shortcut",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::every_default_accelerator_parses",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::print_screen_captures_the_full_screen",
-      "resultado": "Pasa"
-    },
-    {
-      "hu": "HU-07",
-      "origen": "Rust · snat",
-      "modulo": "hotkeys",
-      "nombre": "hotkeys::tests::the_default_shortcuts_are_all_bound",
       "resultado": "Pasa"
     },
     {
@@ -6593,6 +6544,90 @@
       "resultado": "Pasa"
     },
     {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::a_blank_accelerator_binds_nothing",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::a_preset_can_override_a_default_shortcut",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::a_preset_hotkey_is_bound_to_its_id",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::a_preset_without_hotkey_binds_nothing_extra",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::accelerators_that_differ_only_in_spelling_are_the_same_shortcut",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::el_atajo_de_pantalla_completa_es_el_de_la_configuracion",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::every_default_accelerator_parses",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::los_atajos_nuevos_se_pueden_reasignar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::los_atajos_pedidos_hacen_lo_que_dicen",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::ningun_atajo_por_defecto_choca_con_otro",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::the_default_shortcuts_are_all_bound",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-33",
+      "origen": "Rust · snat",
+      "modulo": "hotkeys",
+      "nombre": "hotkeys::tests::un_atajo_nuevo_se_puede_dejar_sin_asignar",
+      "resultado": "Pasa"
+    },
+    {
       "hu": "—",
       "origen": "Rust · caminos_felices",
       "modulo": "caminos_felices",
@@ -6876,7 +6911,21 @@
       "hu": "—",
       "origen": "Rust · snat_core",
       "modulo": "config",
+      "nombre": "config::tests::adoptar_los_atajos_nuevos_dos_veces_no_cambia_nada",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
       "nombre": "config::tests::default_format_is_png",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::el_atajo_que_el_usuario_eligio_no_se_toca",
       "resultado": "Pasa"
     },
     {
@@ -6939,6 +6988,20 @@
       "hu": "—",
       "origen": "Rust · snat_core",
       "modulo": "config",
+      "nombre": "config::tests::los_atajos_de_fabrica_son_los_pedidos",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::ningun_atajo_de_fabrica_se_repite",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
       "nombre": "config::tests::partial_json_keeps_defaults_for_absent_fields",
       "resultado": "Pasa"
     },
@@ -6947,6 +7010,13 @@
       "origen": "Rust · snat_core",
       "modulo": "config",
       "nombre": "config::tests::png_is_not_lossy",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::quien_nunca_toco_los_atajos_recibe_los_nuevos",
       "resultado": "Pasa"
     },
     {
@@ -7038,6 +7108,13 @@
       "origen": "Rust · snat_core",
       "modulo": "config",
       "nombre": "config::tests::un_nombre_de_logo_normal_se_acepta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · snat_core",
+      "modulo": "config",
+      "nombre": "config::tests::una_configuracion_sin_los_atajos_nuevos_se_sigue_leyendo",
       "resultado": "Pasa"
     },
     {

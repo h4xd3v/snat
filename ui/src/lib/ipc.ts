@@ -37,6 +37,7 @@ import {
 export const events = {
   captureDone: 'snat://capture-done',
   captureFailed: 'snat://capture-failed',
+  openEditor: 'snat://open-editor',
   recordingChanged: 'snat://recording-changed',
   countdownTick: 'snat://countdown-tick',
   countdownCancelled: 'snat://countdown-cancelled',
@@ -668,6 +669,14 @@ export function assetUrl(path: string): string {
 /** Manejadores de los eventos que el backend emite sin que nadie los pida. */
 export interface BackendHandlers {
   onCapture: (outcome: CaptureOutcome) => void
+  /**
+   * Hay que abrir el editor con esta imagen (HU-33).
+   *
+   * Distinto de `onCapture`: aquello deja que el ajuste «abrir el editor tras
+   * capturar» decida, y esto lo pidió el usuario con un atajo, así que el
+   * editor se abre porque lo ha pedido.
+   */
+  onOpenEditor: (outcome: CaptureOutcome) => void
   onFailure: (error: AppError) => void
   onCountdown: (secondsLeft: number) => void
   onCountdownCancelled: () => void
@@ -683,6 +692,7 @@ export interface BackendHandlers {
 export function subscribe(handlers: BackendHandlers): Promise<UnlistenFn[]> {
   return Promise.all([
     listen<CaptureOutcome>(events.captureDone, (e) => handlers.onCapture(e.payload)),
+    listen<CaptureOutcome>(events.openEditor, (e) => handlers.onOpenEditor(e.payload)),
     listen<AppError>(events.captureFailed, (e) => handlers.onFailure(toAppError(e.payload))),
     listen<number>(events.countdownTick, (e) => handlers.onCountdown(e.payload)),
     listen(events.countdownCancelled, () => handlers.onCountdownCancelled()),

@@ -98,6 +98,10 @@ export interface Config {
     fullscreen: string
     region: string
     window: string
+    /** Abrir en el editor la imagen del portapapeles (HU-33). */
+    clipboard: string
+    /** Abrir en el editor la última captura de la biblioteca (HU-33). */
+    latest: string
   }
   video: VideoSettings
   /** Servicio al que subir para obtener un enlace (HU-28). */

@@ -856,8 +856,19 @@
       value={config.hotkeys.window}
       onchange={(v) => update({ hotkeys: { ...config.hotkeys, window: v } })}
     />
+    <HotkeyField
+      label="Abrir del portapapeles"
+      value={config.hotkeys.clipboard}
+      onchange={(v) => update({ hotkeys: { ...config.hotkeys, clipboard: v } })}
+    />
+    <HotkeyField
+      label="Abrir la última"
+      value={config.hotkeys.latest}
+      onchange={(v) => update({ hotkeys: { ...config.hotkeys, latest: v } })}
+    />
     <p class="hint">Funcionan con Snat en la bandeja. Si otra aplicación ya usa una
-      combinación, Snat la omite y lo anota en el registro.</p>
+      combinación, Snat la omite y lo anota en el registro. Deja uno en blanco para
+      quedarte sin ese atajo.</p>
   </section>
 
   <section>

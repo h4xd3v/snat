@@ -145,9 +145,18 @@ Y si algo se cierra solo, el registro del día está en:
   saca capturas del equipo y el destino lo elige el usuario. Ver el ADR 0014.
 - **No instala servicios** ni tareas programadas. El arranque con Windows, si se
   activa, es una entrada de registro del usuario.
-- **No lee el portapapeles.** Solo escribe en él cuando el usuario copia. La
-  única lectura que existe en el código está dentro de una prueba, que comprueba
-  que lo que se copió llegó entero.
+- **Lee el portapapeles solo cuando el usuario lo pide.** Hay una función para
+  traer una imagen del portapapeles al editor, y se dispara únicamente con su
+  atajo (`Ctrl+Alt+1` de fábrica) o su entrada de menú. **Nunca se lee en
+  segundo plano, ni al arrancar, ni de forma periódica**, que es lo que
+  distingue esto de un programa que vigila lo que copias. Lo leído no se manda a
+  ninguna parte ni aparece en el registro: solo se abre en el editor, y se
+  guarda si el usuario lo guarda.
+
+  Hasta la versión que añadió esa función, Snat solo escribía en el
+  portapapeles. Queda dicho porque este documento vale para que alguien de
+  seguridad decida, y una afirmación que fue cierta y dejó de serlo es peor que
+  no tenerla.
 - Los atajos globales se registran con `RegisterHotKey` de Windows, **no con un
   enganche de teclado de bajo nivel** (`SetWindowsHookEx`/`WH_KEYBOARD_LL`). La
   diferencia importa: un enganche ve *todas* las pulsaciones del sistema; un

@@ -352,14 +352,31 @@ pub struct HotkeyConfig {
     pub region: String,
     /// Captura de ventana (HU-03).
     pub window: String,
+    /// Abrir en el editor la imagen que haya en el portapapeles (HU-33).
+    pub clipboard: String,
+    /// Abrir en el editor la última captura de la biblioteca (HU-33).
+    pub latest: String,
 }
 
 impl Default for HotkeyConfig {
     fn default() -> Self {
         Self {
-            fullscreen: "PrintScreen".to_owned(),
-            region: "Ctrl+Shift+S".to_owned(),
+            // `Ctrl+Alt` con un número, que es la familia que pidió el usuario y
+            // la que usan otras herramientas de captura.
+            //
+            // Se prefiere a `PrintScreen` a secas porque esa tecla se la
+            // disputan el recorte de Windows, OneDrive y cualquier utilidad que
+            // haya instalada: quien gana el registro depende del orden de
+            // arranque, y perderla deja al usuario sin entender por qué su
+            // atajo «a veces» no va. Una combinación con dos modificadores no
+            // la reclama casi nadie.
+            fullscreen: "Ctrl+Alt+6".to_owned(),
+            region: "Ctrl+Alt+5".to_owned(),
+            // La de ventana se queda como estaba: no entra en la lista pedida y
+            // cambiarla dejaría sin atajo a quien ya lo tuviera en los dedos.
             window: "Ctrl+Shift+W".to_owned(),
+            clipboard: "Ctrl+Alt+1".to_owned(),
+            latest: "Ctrl+Alt+0".to_owned(),
         }
     }
 }
@@ -430,10 +447,44 @@ impl Config {
         // orden de bytes, y `serde_json` la rechaza en la primera columna. Sin
         // quitarla, un usuario que abriera su configuración para cambiar una
         // línea perdería todos sus ajustes sin enterarse.
-        let config: Self = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
+        let mut config: Self = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
             .map_err(|source| CoreError::Parse { path: path.to_path_buf(), source })?;
+        config.adopt_new_default_hotkeys();
         config.validate()?;
         Ok(config)
+    }
+
+    /// Trae los atajos de fábrica nuevos a quien nunca tocó los viejos (HU-33).
+    ///
+    /// # Por qué hace falta, y por qué no se pisa lo que el usuario eligió
+    ///
+    /// Cambiar un valor por defecto no alcanza a quien ya tiene configuración
+    /// escrita: su archivo trae el atajo antiguo y `serde` lo respeta. El
+    /// resultado sería que los atajos nuevos solo los ve quien instala Snat por
+    /// primera vez, que no es lo que se pidió.
+    ///
+    /// La regla es sencilla y se puede defender: **solo se cambia lo que sigue
+    /// valiendo exactamente lo que valía de fábrica antes**. Si alguien puso su
+    /// propia combinación, ahí queda; si nunca la tocó, era el valor del
+    /// programa y el programa lo actualiza.
+    ///
+    /// No se toca `window`: su valor de fábrica no ha cambiado.
+    fn adopt_new_default_hotkeys(&mut self) {
+        /// Atajo de pantalla completa antes de que la familia pasara a `Ctrl+Alt`.
+        const ANTES_PANTALLA: &str = "PrintScreen";
+        /// Atajo de región de entonces.
+        const ANTES_REGION: &str = "Ctrl+Shift+S";
+
+        let de_fabrica = HotkeyConfig::default();
+
+        if self.hotkeys.fullscreen == ANTES_PANTALLA {
+            self.hotkeys.fullscreen = de_fabrica.fullscreen;
+            tracing::info!("el atajo de pantalla completa pasa al nuevo valor de fábrica");
+        }
+        if self.hotkeys.region == ANTES_REGION {
+            self.hotkeys.region = de_fabrica.region;
+            tracing::info!("el atajo de región pasa al nuevo valor de fábrica");
+        }
     }
 
     /// Configuración inicial de un usuario nuevo.
@@ -568,6 +619,93 @@ mod tests {
     #[test]
     fn default_format_is_png() {
         assert_eq!(Config::with_defaults().output.format, ImageFormat::Png);
+    }
+
+    #[test]
+    fn los_atajos_de_fabrica_son_los_pedidos() {
+        // Los cuatro que se pidieron, tal cual. Están aquí escritos a mano a
+        // propósito: es el único sitio del código donde el número concreto
+        // significa algo, y si alguien cambia un defecto sin querer, esto lo
+        // dice antes de que llegue a la máquina de nadie.
+        let atajos = Config::with_defaults().hotkeys;
+
+        assert_eq!(atajos.region, "Ctrl+Alt+5");
+        assert_eq!(atajos.fullscreen, "Ctrl+Alt+6");
+        assert_eq!(atajos.clipboard, "Ctrl+Alt+1");
+        assert_eq!(atajos.latest, "Ctrl+Alt+0");
+    }
+
+    #[test]
+    fn ningun_atajo_de_fabrica_se_repite() {
+        // Dos acciones en la misma combinación dejan una muerta y en silencio.
+        let atajos = Config::with_defaults().hotkeys;
+        let todos =
+            [&atajos.fullscreen, &atajos.region, &atajos.window, &atajos.clipboard, &atajos.latest];
+
+        for (i, uno) in todos.iter().enumerate() {
+            for otro in todos.iter().skip(i + 1) {
+                assert_ne!(uno, otro, "«{uno}» está puesto en dos acciones");
+            }
+        }
+    }
+
+    #[test]
+    fn quien_nunca_toco_los_atajos_recibe_los_nuevos() {
+        // Cambiar el valor de fábrica no basta: el archivo del usuario trae el
+        // antiguo y manda. Sin esto, los atajos nuevos solo los vería quien
+        // instalara Snat por primera vez.
+        let mut config = Config::with_defaults();
+        config.hotkeys.fullscreen = "PrintScreen".to_owned();
+        config.hotkeys.region = "Ctrl+Shift+S".to_owned();
+
+        config.adopt_new_default_hotkeys();
+
+        assert_eq!(config.hotkeys.fullscreen, "Ctrl+Alt+6");
+        assert_eq!(config.hotkeys.region, "Ctrl+Alt+5");
+    }
+
+    #[test]
+    fn el_atajo_que_el_usuario_eligio_no_se_toca() {
+        // La otra mitad, y la que evita que esto sea un atropello: quien puso
+        // su propia combinación se la queda.
+        let mut config = Config::with_defaults();
+        config.hotkeys.fullscreen = "F12".to_owned();
+        config.hotkeys.region = "Alt+X".to_owned();
+
+        config.adopt_new_default_hotkeys();
+
+        assert_eq!(config.hotkeys.fullscreen, "F12");
+        assert_eq!(config.hotkeys.region, "Alt+X");
+    }
+
+    #[test]
+    fn adoptar_los_atajos_nuevos_dos_veces_no_cambia_nada() {
+        // Se ejecuta en cada arranque; tiene que dar igual pasar por ella una
+        // vez o veinte.
+        let mut config = Config::with_defaults();
+        config.hotkeys.fullscreen = "PrintScreen".to_owned();
+
+        config.adopt_new_default_hotkeys();
+        let tras_una = config.hotkeys.clone();
+        config.adopt_new_default_hotkeys();
+
+        assert_eq!(config.hotkeys, tras_una);
+    }
+
+    #[test]
+    fn una_configuracion_sin_los_atajos_nuevos_se_sigue_leyendo() {
+        // El archivo de quien ya tenía Snat no los trae. Sin `#[serde(default)]`
+        // la configuración entera se rechazaría y el usuario arrancaría con
+        // todo por defecto, perdiendo sus ajustes por añadir dos campos.
+        let json = r#"{"hotkeys":{"fullscreen":"F1","region":"F2","window":"F3"}}"#;
+
+        let config: Config = serde_json::from_str(json).expect("debería leerse");
+
+        assert_eq!(config.hotkeys.fullscreen, "F1");
+        assert_eq!(
+            config.hotkeys.clipboard, "Ctrl+Alt+1",
+            "el campo nuevo toma su valor de fábrica"
+        );
     }
 
     #[test]

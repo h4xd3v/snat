@@ -53,6 +53,8 @@ fn bindings_from(config: &Config) -> Vec<(String, Action)> {
         (&config.hotkeys.fullscreen, Action::Capture(CaptureKind::Monitor)),
         (&config.hotkeys.region, Action::Capture(CaptureKind::Region)),
         (&config.hotkeys.window, Action::Capture(CaptureKind::Window)),
+        (&config.hotkeys.clipboard, Action::OpenFromClipboard),
+        (&config.hotkeys.latest, Action::OpenLatest),
     ];
     for (accelerator, action) in general {
         if !accelerator.trim().is_empty() {
@@ -152,7 +154,88 @@ mod tests {
 
     #[test]
     fn the_default_shortcuts_are_all_bound() {
-        assert_eq!(bindings_from(&Config::with_defaults()).len(), 3);
+        // Cada atajo con acelerador por defecto tiene que quedar enlazado. Se
+        // cuentan los que trae la configuración en vez de escribir un número:
+        // el número había que corregirlo cada vez que se añadía uno, y una
+        // prueba que se corrige sola no comprueba nada.
+        let config = Config::with_defaults();
+        let con_acelerador = [
+            &config.hotkeys.fullscreen,
+            &config.hotkeys.region,
+            &config.hotkeys.window,
+            &config.hotkeys.clipboard,
+            &config.hotkeys.latest,
+        ]
+        .iter()
+        .filter(|a| !a.trim().is_empty())
+        .count();
+
+        assert_eq!(bindings_from(&config).len(), con_acelerador);
+    }
+
+    #[test]
+    fn los_atajos_pedidos_hacen_lo_que_dicen() {
+        // Los cuatro que se pidieron, cada uno con su acción. La tabla está
+        // escrita a la vista del menú que los definió: Ctrl+Alt+5 área,
+        // Ctrl+Alt+6 pantalla completa, Ctrl+Alt+1 portapapeles, Ctrl+Alt+0 la
+        // última. Si alguien cambia un defecto sin querer, esto lo dice.
+        let config = Config::with_defaults();
+        let bindings = bindings_from(&config);
+
+        let esperado = [
+            ("Ctrl+Alt+5", Action::Capture(CaptureKind::Region)),
+            ("Ctrl+Alt+6", Action::Capture(CaptureKind::Monitor)),
+            ("Ctrl+Alt+1", Action::OpenFromClipboard),
+            ("Ctrl+Alt+0", Action::OpenLatest),
+        ];
+
+        for (acelerador, accion) in esperado {
+            assert_eq!(
+                action_for(&bindings, acelerador),
+                Some(accion.clone()),
+                "{acelerador} no dispara {accion:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn los_atajos_nuevos_se_pueden_reasignar() {
+        // «Y los nuevos para configurar»: si no se pudieran cambiar serían dos
+        // combinaciones impuestas, no ajustes.
+        let mut config = Config::with_defaults();
+        config.hotkeys.clipboard = "Ctrl+Shift+V".to_owned();
+        config.hotkeys.latest = "Ctrl+Shift+L".to_owned();
+
+        let bindings = bindings_from(&config);
+
+        assert_eq!(action_for(&bindings, "Ctrl+Shift+V"), Some(Action::OpenFromClipboard));
+        assert_eq!(action_for(&bindings, "Ctrl+Shift+L"), Some(Action::OpenLatest));
+        assert_eq!(action_for(&bindings, "Ctrl+Alt+1"), None, "el anterior debería haberse ido");
+    }
+
+    #[test]
+    fn un_atajo_nuevo_se_puede_dejar_sin_asignar() {
+        // Dejar el campo vacío es «no quiero atajo para esto», y tiene que
+        // valer igual que para los que ya existían.
+        let mut config = Config::with_defaults();
+        config.hotkeys.clipboard = String::new();
+
+        assert_eq!(action_for(&bindings_from(&config), "Ctrl+Alt+1"), None);
+    }
+
+    #[test]
+    fn ningun_atajo_por_defecto_choca_con_otro() {
+        // Dos acciones en la misma combinación harían que una no funcionara
+        // nunca, y sin decirlo: `reload` se queda con la última y la otra
+        // desaparece en silencio.
+        let bindings = bindings_from(&Config::with_defaults());
+
+        let mut vistos: Vec<Shortcut> = Vec::new();
+        for (acelerador, _) in &bindings {
+            let atajo = Shortcut::from_str(acelerador).expect("acelerador por defecto válido");
+            assert!(!vistos.contains(&atajo), "{acelerador} está asignado dos veces");
+            vistos.push(atajo);
+        }
     }
 
     #[test]
@@ -163,19 +246,28 @@ mod tests {
     }
 
     #[test]
-    fn print_screen_captures_the_full_screen() {
-        let bindings = bindings_from(&Config::with_defaults());
+    fn el_atajo_de_pantalla_completa_es_el_de_la_configuracion() {
+        // Contra la configuración y no contra una cadena escrita aquí: el
+        // acelerador por defecto cambió una vez —de `PrintScreen`, que se la
+        // disputan media docena de programas, a `Ctrl+Alt+6`— y puede volver a
+        // cambiar. Lo que no puede cambiar es que el que diga la configuración
+        // sea el que capture la pantalla.
+        let config = Config::with_defaults();
+        let bindings = bindings_from(&config);
+
         assert_eq!(
-            action_for(&bindings, "PrintScreen"),
+            action_for(&bindings, &config.hotkeys.fullscreen),
             Some(Action::Capture(CaptureKind::Monitor))
         );
     }
 
     #[test]
     fn the_region_shortcut_survives_the_parse_roundtrip() {
-        let bindings = bindings_from(&Config::with_defaults());
+        let config = Config::with_defaults();
+        let bindings = bindings_from(&config);
+
         assert_eq!(
-            action_for(&bindings, "Ctrl+Shift+S"),
+            action_for(&bindings, &config.hotkeys.region),
             Some(Action::Capture(CaptureKind::Region))
         );
     }
@@ -190,10 +282,12 @@ mod tests {
 
     #[test]
     fn a_blank_accelerator_binds_nothing() {
+        let completos = bindings_from(&Config::with_defaults()).len();
+
         let mut config = Config::with_defaults();
         config.hotkeys.window = "  ".to_owned();
 
-        assert_eq!(bindings_from(&config).len(), 2);
+        assert_eq!(bindings_from(&config).len(), completos - 1);
     }
 
     #[test]
@@ -208,10 +302,12 @@ mod tests {
 
     #[test]
     fn a_preset_without_hotkey_binds_nothing_extra() {
+        let completos = bindings_from(&Config::with_defaults()).len();
+
         let mut config = Config::with_defaults();
         config.presets = vec![Preset::new("x", "Rápida", CaptureKind::Monitor)];
 
-        assert_eq!(bindings_from(&config).len(), 3);
+        assert_eq!(bindings_from(&config).len(), completos);
     }
 
     #[test]

@@ -68,7 +68,7 @@ POR_MODULO: dict[str, str] = {
     "panorama": "HU-05",
     "delay": "HU-06",
     "preset": "HU-07",
-    "hotkeys": "HU-07",
+    "hotkeys": "HU-33",
     "clipboard": "HU-30",
     # Fase 4 · Vídeo
     "recorder": "HU-08",

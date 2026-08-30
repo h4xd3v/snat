@@ -487,6 +487,27 @@ HISTORIAS: list[Historia] = [
         "no es del programa. La configuración guarda el nombre del logo y no su "
         "ruta, para que no pueda apuntar fuera de la carpeta de Snat.",
     ),
+    Historia(
+        "HU-33", "1 · Captura", "Atajos globales configurables",
+        "Atajos de teclado para capturar y para abrir imágenes, con valores de "
+        "fábrica y todos reasignables desde Ajustes.",
+        "De fábrica: Ctrl+Alt+5 región, Ctrl+Alt+6 pantalla completa, "
+        "Ctrl+Alt+1 abrir del portapapeles, Ctrl+Alt+0 abrir la última; cada "
+        "uno se puede cambiar o dejar en blanco para quedarse sin él; ninguno "
+        "choca con otro; una combinación tomada por otra aplicación se omite "
+        "sin impedir que las demás funcionen.",
+        "Completada", "Sí",
+        "Pruebas de los aceleradores de fábrica, de reasignación, de dejarlos "
+        "en blanco, de que no se solapen, y de la lectura del portapapeles",
+        "2026-08-30", "2026-08-30", "2026-08-30", "",
+        "Pedida por el usuario a partir del menú de otra herramienta, con esos "
+        "cuatro números. El de ventana se dejó en Ctrl+Shift+W: no estaba en la "
+        "lista y cambiarlo dejaría sin atajo a quien ya lo tuviera aprendido. "
+        "«Abrir del portapapeles» obliga a leer el portapapeles, que hasta "
+        "ahora Snat solo escribía; se lee únicamente al pulsar el atajo, nunca "
+        "en segundo plano, y está anotado en docs/despliegue-restringido.md "
+        "porque ese documento afirmaba lo contrario.",
+    ),
 ]
 
 # --- Trazabilidad de pruebas ---

@@ -284,6 +284,21 @@ pub async fn export_edited(
 #[tauri::command]
 pub async fn edit_capture(id: i64, app: AppHandle) -> Result<CaptureOutcome> {
     let capture = with_library(&app, |library| library.get(id))?;
+    open_for_editing(&app, capture).await
+}
+
+/// Prepara una captura ya indexada para el editor.
+///
+/// Sale de [`edit_capture`] para que los atajos puedan usar el mismo camino
+/// (HU-33): «abrir la última imagen» tiene que dar exactamente lo mismo que
+/// pulsar «Anotar» en la galería, y con dos copias de esto acabarían dando
+/// cosas distintas.
+pub(crate) async fn open_for_editing(
+    app: &AppHandle,
+    capture: snat_library::Capture,
+) -> Result<CaptureOutcome> {
+    let id = capture.id;
+    let _ = app;
 
     // Decodificar un PNG grande y volver a escribirlo cuesta; en el hilo de la
     // interfaz se notaría como un tirón al abrir el editor.

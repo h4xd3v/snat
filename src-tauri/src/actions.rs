@@ -22,6 +22,10 @@ pub enum Action {
     Capture(CaptureKind),
     /// Ejecutar un preset por su identificador (HU-07).
     RunPreset(String),
+    /// Abrir en el editor la imagen que haya en el portapapeles (HU-33).
+    OpenFromClipboard,
+    /// Abrir en el editor la última captura de la biblioteca (HU-33).
+    OpenLatest,
 }
 
 /// Ejecuta una acción sin bloquear a quien la pidió.
@@ -46,7 +50,74 @@ async fn execute(app: &AppHandle, action: Action) -> Result<(), AppError> {
             capture(app, kind, delivery).await
         }
         Action::RunPreset(id) => run_preset(app, &id).await,
+        Action::OpenFromClipboard => open_from_clipboard(app).await,
+        Action::OpenLatest => open_latest(app).await,
     }
+}
+
+/// Trae la imagen del portapapeles y la abre en el editor (HU-33).
+///
+/// Entra por el mismo camino que una captura recién hecha: se entrega según los
+/// ajustes —se guarda, se indexa— y se abre el editor. Así se puede anotar,
+/// guardar y encontrar luego en la biblioteca, que es lo que uno espera de algo
+/// que ha traído a Snat a propósito.
+///
+/// Un portapapeles sin imagen **no es un error**: es lo más normal del mundo si
+/// alguien pulsa el atajo sin haber copiado nada. Se avisa y no pasa nada más.
+async fn open_from_clipboard(app: &AppHandle) -> Result<(), AppError> {
+    let leida = tauri::async_runtime::spawn_blocking(snat_capture::read_image)
+        .await
+        .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    let Some(shot) = leida else {
+        let _ = app.emit(
+            events::CAPTURE_FAILED,
+            "No hay ninguna imagen en el portapapeles. Copia una y vuelve a intentarlo.",
+        );
+        return Ok(());
+    };
+
+    let config = app.state::<AppState>().config();
+    let delivery = Delivery::from_config(&config);
+
+    let indexer = app.clone();
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        flow::deliver_and_index(&indexer, &shot, &config, delivery)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    // Se pide el editor explícitamente y no se deja en manos del ajuste «abrir
+    // el editor tras capturar»: quien pulsa «abrir desde el portapapeles» está
+    // diciendo que quiere abrirlo, no capturando.
+    let _ = app.emit(events::OPEN_EDITOR, outcome);
+    Ok(())
+}
+
+/// Abre en el editor la última captura de la biblioteca (HU-33).
+///
+/// # Errors
+///
+/// Si la biblioteca está vacía se avisa y no pasa nada: no hay nada que abrir,
+/// y eso no es una avería.
+async fn open_latest(app: &AppHandle) -> Result<(), AppError> {
+    let ultima = app
+        .state::<AppState>()
+        .with_library(|library| {
+            library.list(&snat_library::Query { limit: 1, ..Default::default() })
+        })
+        .transpose()
+        .map_err(AppError::from)?
+        .and_then(|lista| lista.into_iter().next());
+
+    let Some(captura) = ultima else {
+        let _ = app.emit(events::CAPTURE_FAILED, "Todavía no hay ninguna captura que abrir.");
+        return Ok(());
+    };
+
+    let outcome = crate::commands::open_for_editing(app, captura).await?;
+    let _ = app.emit(events::OPEN_EDITOR, outcome);
+    Ok(())
 }
 
 /// Ejecuta una captura del tipo indicado.

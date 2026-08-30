@@ -39,6 +39,66 @@ pub fn copy_image(shot: &Screenshot) -> Result<()> {
     Ok(())
 }
 
+/// Lee una imagen del portapapeles, si es que hay una (HU-33).
+///
+/// Devuelve `Ok(None)` cuando el portapapeles está vacío o lleva otra cosa
+/// —texto, un archivo, nada—. Eso no es un fallo: es la respuesta a «¿hay una
+/// imagen?», y el usuario que pulsa el atajo sin haber copiado nada merece un
+/// aviso, no un error.
+///
+/// # Sobre leer el portapapeles
+///
+/// Snat solo escribía en él. Esto lo cambia, y conviene saberlo porque el
+/// portapapeles de alguien puede llevar cualquier cosa: **solo se lee cuando el
+/// usuario lo pide explícitamente** con este atajo o su entrada de menú, nunca
+/// en segundo plano ni al arrancar. Lo leído no se guarda en ningún sitio salvo
+/// que el usuario lo mande guardar, y no se escribe en el registro.
+///
+/// Está anotado también en `docs/despliegue-restringido.md`, que es donde un
+/// equipo de seguridad va a mirar qué hace el programa.
+///
+/// # Errors
+///
+/// Devuelve [`CaptureError::Clipboard`] si el portapapeles no se puede abrir
+/// —otra aplicación lo tiene tomado— o si los píxeles que devuelve no cuadran
+/// con el tamaño que declara.
+pub fn read_image() -> Result<Option<Screenshot>> {
+    let mut clipboard =
+        Clipboard::new().map_err(|err| CaptureError::Clipboard { reason: err.to_string() })?;
+
+    // Que no haya imagen es lo normal —el portapapeles suele llevar texto— así
+    // que no se distingue de «vacío»: las dos cosas se responden igual.
+    let Ok(data) = clipboard.get_image() else {
+        tracing::debug!("el portapapeles no lleva ninguna imagen");
+        return Ok(None);
+    };
+
+    let width = u32::try_from(data.width).unwrap_or(0);
+    let height = u32::try_from(data.height).unwrap_or(0);
+    if width == 0 || height == 0 {
+        return Ok(None);
+    }
+
+    // `from_raw` devuelve `None` si los bytes no dan para las medidas. Pasa con
+    // aplicaciones que dejan el portapapeles a medias, y vale más decirlo que
+    // construir una imagen con basura.
+    let image =
+        image::RgbaImage::from_raw(width, height, data.bytes.into_owned()).ok_or_else(|| {
+            CaptureError::Clipboard {
+                reason: format!(
+                    "la imagen del portapapeles dice {width}x{height} y no trae esos píxeles"
+                ),
+            }
+        })?;
+
+    tracing::info!(width, height, "imagen leída del portapapeles");
+    Ok(Some(Screenshot::new(
+        image,
+        snat_core::Rect::new(0, 0, width, height),
+        crate::CaptureSource::Imported,
+    )))
+}
+
 /// Copia un texto al portapapeles del sistema.
 ///
 /// Lo usa el enlace de HU-28: lo que se quiere de un enlace es pegarlo en algún
