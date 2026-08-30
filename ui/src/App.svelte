@@ -19,13 +19,21 @@
     captureDesktop,
     captureScreen,
     getConfig,
+    listLogos,
     listMonitors,
     saveConfig,
     startRegionCapture,
     startWindowCapture,
     subscribe,
   } from './lib/ipc'
-  import { toAppError, type AppError, type CaptureOutcome, type Config, type MonitorInfo } from './lib/types'
+  import {
+    toAppError,
+    type AppError,
+    type CaptureOutcome,
+    type Config,
+    type Logo,
+    type MonitorInfo,
+  } from './lib/types'
 
   type View = 'capture' | 'library' | 'presets' | 'settings'
 
@@ -49,6 +57,29 @@
   let countdown = $state<number | null>(null)
 
   const selected = $derived(monitors.find((m) => m.id === selectedId) ?? null)
+
+  /**
+   * Los logos guardados, para resolver la ruta del que usa la marca (HU-32).
+   *
+   * Se resuelve **aquí y una sola vez** porque lo necesitan dos pantallas —la
+   * galería y el editor— y la lista es la misma. Con cada una pidiéndola por su
+   * cuenta, abrir la biblioteca con sesenta miniaturas disparaba una consulta
+   * por pantalla y las dos podían discrepar un instante.
+   */
+  let logos = $state<Logo[]>([])
+  const logoDeLaMarca = $derived(
+    config?.watermark.logo == null
+      ? null
+      : (logos.find((each) => each.name === config?.watermark.logo)?.path ?? null),
+  )
+
+  $effect(() => {
+    // Se relee al cambiar de logo: uno recién subido no estaría en la lista.
+    void config?.watermark.logo
+    void listLogos()
+      .then((lista) => (logos = lista))
+      .catch(() => (logos = []))
+  })
 
   $effect(() => {
     void load()
@@ -149,6 +180,8 @@
   <div class="shell editor-shell">
     <Editor
       {outcome}
+      marca={config?.watermark ?? null}
+      logo={logoDeLaMarca}
       onexported={(result) => {
         outcome = result
         editing = false
@@ -304,6 +337,7 @@
     <section class="panel">
       <Library
         marca={config?.watermark ?? null}
+        logo={logoDeLaMarca}
         onerror={(failure) => (error = failure)}
         onedit={(result) => {
           // Anotar una captura vieja pasa por el mismo sitio que anotar una

@@ -24,7 +24,6 @@
     forgetCaptures,
     importImages,
     listAlbums,
-    listLogos,
     listTags,
     ocrAvailable,
     openPath,
@@ -48,7 +47,6 @@
     type CaptureOutcome,
     type CompositionTemplate,
     type ImportSummary,
-    type Logo,
     type TagCount,
     type WatermarkConfig,
   } from './types'
@@ -74,29 +72,17 @@
      * vea en la galería sin recargar nada: es el mismo objeto que tiene `App`.
      */
     marca: WatermarkConfig | null
+    /**
+     * Ruta en disco del logo de la marca, ya resuelta (HU-32).
+     *
+     * Llega hecha desde `App` en vez de buscarse aquí: la necesitan también el
+     * editor, y con cada pantalla resolviéndola por su cuenta se pedía la lista
+     * de logos una vez por pantalla y las dos podían discrepar un instante.
+     */
+    logo: string | null
   }
 
-  let { onerror, onedit, marca }: Props = $props()
-
-  /**
-   * Los logos guardados, solo para resolver la ruta del que usa la marca.
-   *
-   * La configuración guarda el **nombre** del logo y el protocolo `asset:`
-   * necesita la ruta completa; esta lista es lo que traduce del uno a la otra.
-   */
-  let logos = $state<Logo[]>([])
-  const logoDeLaMarca = $derived(
-    marca?.logo == null ? null : (logos.find((each) => each.name === marca.logo)?.path ?? null),
-  )
-
-  $effect(() => {
-    // Se relee al cambiar de logo: uno recién subido no estaría en la lista, y
-    // la marca se quedaría sin pintar hasta recargar la pantalla.
-    void marca?.logo
-    void listLogos()
-      .then((lista) => (logos = lista))
-      .catch(() => (logos = []))
-  })
+  let { onerror, onedit, marca, logo }: Props = $props()
 
   let captures = $state<Capture[]>([])
   let tags = $state<TagCount[]>([])
@@ -1092,7 +1078,7 @@
                 quitar y la de ahora, casi en el mismo sitio y un poco
                 desplazadas. Se les respeta la que tienen.
               -->
-              <Marca marca={capture.watermark === null ? marca : null} logo={logoDeLaMarca} />
+              <Marca marca={capture.watermark === null ? marca : null} {logo} />
             {:else}
               <span class="missing">sin miniatura</span>
             {/if}

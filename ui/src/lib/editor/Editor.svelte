@@ -26,21 +26,34 @@
     type AppError,
     type CaptureOutcome,
     type SimplifyDetail,
+    type WatermarkConfig,
   } from '../types'
   import { backdropNode } from './backdrop'
   import * as model from './model'
   import { applyMaskFilter, isResizable, isUniform, toNode } from './shapes'
+  import Marca from '../Marca.svelte'
   import Toolbar from './Toolbar.svelte'
 
   interface Props {
     outcome: CaptureOutcome
+    /**
+     * La marca de agua configurada, para enseñarla sobre el lienzo (HU-32).
+     *
+     * El editor carga el archivo del disco, que está **limpio** a propósito, y
+     * por eso aquí no se ve nada si no se pinta. Se reportó justamente así:
+     * «la marca solo se muestra en la vista previa y al dar anotar no se
+     * muestra la configuración que tengo activa».
+     */
+    marca: WatermarkConfig | null
+    /** Ruta del logo de la marca, ya resuelta por `App`. */
+    logo: string | null
     /** La edición se guardó o se copió; el resultado sustituye a la captura. */
     onexported: (outcome: CaptureOutcome) => void
     onerror: (error: AppError) => void
     onclose: () => void
   }
 
-  let { outcome, onexported, onerror, onclose }: Props = $props()
+  let { outcome, marca, logo, onexported, onerror, onclose }: Props = $props()
 
   /**
    * El documento con el que se arranca: el que la captura tuviera guardado.
@@ -1119,7 +1132,26 @@
   {/if}
 
   <div class="canvas" class:drawing={tool !== 'select' || picking}>
-    <div class="stage" bind:this={host}></div>
+    <!--
+      La marca va **encima del lienzo, no dentro** (HU-32).
+
+      Aquí se ve pero no se dibuja: no entra en el documento ni en lo que Konva
+      rasteriza al exportar, así que anotar sobre una captura marcada no hornea
+      la marca en el resultado. La pone el backend al entregar, igual que en la
+      vista previa.
+
+      Sin esto el editor enseñaba la imagen limpia y parecía que la marca se
+      hubiera apagado sola al pulsar «Anotar».
+
+      El envoltorio no es decorativo: el `div` del escenario **lo gestiona
+      Konva**, y lo que se meta dentro desaparece —se probó, y de los dos hijos
+      solo sobrevivía el suyo—. La capa va como hermana, sobre un contenedor
+      que tiene exactamente el tamaño del lienzo.
+    -->
+    <div class="lienzo">
+      <div class="stage" bind:this={host}></div>
+      <Marca {marca} {logo} />
+    </div>
 
     {#if typing !== null}
       <!-- El campo se coloca sobre el lienzo en el punto donde se hizo clic. -->
@@ -1194,6 +1226,15 @@
   /* El cursor dice qué va a pasar al pulsar: cruz para dibujar, flecha para elegir. */
   .canvas.drawing :global(canvas) {
     cursor: crosshair;
+  }
+
+  /* Envuelve al escenario para poder poner la marca encima sin meterla en el
+     contenedor de Konva. Se ajusta al lienzo porque no tiene tamaño propio. */
+  .lienzo {
+    position: relative;
+    display: flex;
+    max-width: 100%;
+    max-height: 100%;
   }
 
   .stage {
