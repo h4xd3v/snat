@@ -21,7 +21,7 @@ pub mod video;
 
 pub use config::{
     CaptureConfig, Config, HotkeyConfig, ImageFormat, OutputConfig, WatermarkConfig,
-    WatermarkCorner,
+    WatermarkCorner, WatermarkStyle,
 };
 pub use error::{CoreError, Result};
 pub use geometry::Rect;

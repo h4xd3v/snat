@@ -1,7 +1,7 @@
 {
   "fecha": "sin fecha",
-  "total": 995,
-  "pasan": 995,
+  "total": 1013,
+  "pasan": 1013,
   "fallan": 0,
   "ignoradas": 0,
   "uso": {
@@ -186,7 +186,7 @@
       "uso": 0
     },
     "HU-25": {
-      "pasan": 69,
+      "pasan": 71,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -235,14 +235,14 @@
       "uso": 1
     },
     "HU-32": {
-      "pasan": 24,
+      "pasan": 39,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
       "uso": 1
     },
     "—": {
-      "pasan": 112,
+      "pasan": 113,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -5168,6 +5168,13 @@
       "hu": "HU-25",
       "origen": "Rust · snat_library",
       "modulo": "schema",
+      "nombre": "schema::tests::migrar_desde_la_version_1_anade_la_columna_de_la_marca",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
       "nombre": "schema::tests::migrar_desde_la_version_1_crea_la_tabla_de_retiradas",
       "resultado": "Pasa"
     },
@@ -5204,6 +5211,13 @@
       "origen": "Rust · snat_library",
       "modulo": "schema",
       "nombre": "schema::tests::una_biblioteca_con_datos_sobrevive_a_la_migracion",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-25",
+      "origen": "Rust · snat_library",
+      "modulo": "schema",
+      "nombre": "schema::tests::una_captura_de_antes_no_se_da_por_marcada",
       "resultado": "Pasa"
     },
     {
@@ -6267,7 +6281,21 @@
       "hu": "HU-32",
       "origen": "Rust · caminos_felices",
       "modulo": "caminos_felices",
+      "nombre": "hu32_cambiar_de_logo_vuelve_a_poner_las_capturas_en_la_tanda",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
       "nombre": "hu32_el_logo_se_estampa_sobre_la_captura",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_la_anotacion_de_la_marca_sobrevive_a_cerrar_y_abrir",
       "resultado": "Pasa"
     },
     {
@@ -6281,7 +6309,35 @@
       "hu": "HU-32",
       "origen": "Rust · caminos_felices",
       "modulo": "caminos_felices",
+      "nombre": "hu32_la_marca_no_deja_la_captura_transparente",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_la_marca_se_anota_para_no_estamparla_dos_veces",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
       "nombre": "hu32_los_logos_retirados_se_recuerdan_entre_sesiones",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_todos_los_estilos_dejan_marca_en_una_captura_corriente",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · caminos_felices",
+      "modulo": "caminos_felices",
+      "nombre": "hu32_una_captura_ya_guardada_se_marca_reescribiendo_el_archivo",
       "resultado": "Pasa"
     },
     {
@@ -6344,7 +6400,35 @@
       "hu": "HU-32",
       "origen": "Rust · snat_capture",
       "modulo": "watermark",
+      "nombre": "watermark::tests::cada_estilo_propone_una_opacidad_de_marca_de_agua",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::cada_estilo_se_puede_nombrar_y_explicar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
       "nombre": "watermark::tests::el_alto_sale_de_la_proporcion_del_logo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_estilo_con_color_conserva_el_color",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_estilo_discreto_deja_el_logo_sin_color",
       "resultado": "Pasa"
     },
     {
@@ -6359,6 +6443,13 @@
       "origen": "Rust · snat_capture",
       "modulo": "watermark",
       "nombre": "watermark::tests::el_logo_va_abajo_a_la_derecha_por_defecto",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::el_mosaico_marca_toda_la_imagen_y_no_solo_una_esquina",
       "resultado": "Pasa"
     },
     {
@@ -6386,7 +6477,28 @@
       "hu": "HU-32",
       "origen": "Rust · snat_capture",
       "modulo": "watermark",
+      "nombre": "watermark::tests::la_marca_centrada_va_en_el_centro",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
       "nombre": "watermark::tests::la_opacidad_se_respeta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::los_estilos_que_cubren_la_imagen_son_los_mas_translucidos",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::ningun_estilo_revienta_con_una_captura_de_un_pixel",
       "resultado": "Pasa"
     },
     {
@@ -6422,6 +6534,13 @@
       "origen": "Rust · snat_capture",
       "modulo": "watermark",
       "nombre": "watermark::tests::una_captura_o_un_logo_de_tamano_cero_no_revientan",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-32",
+      "origen": "Rust · snat_capture",
+      "modulo": "watermark",
+      "nombre": "watermark::tests::una_marca_centrada_que_no_cabe_no_se_pone",
       "resultado": "Pasa"
     },
     {
@@ -6485,6 +6604,13 @@
       "origen": "Rust · caminos_felices",
       "modulo": "caminos_felices",
       "nombre": "una_configuracion_recien_creada_sobrevive_a_un_reinicio",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · muestras_marca",
+      "modulo": "muestras_marca",
+      "nombre": "una_muestra_por_estilo",
       "resultado": "Pasa"
     },
     {

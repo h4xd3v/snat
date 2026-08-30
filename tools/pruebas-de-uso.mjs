@@ -607,7 +607,54 @@ async function carpetaDeCapturas() {
  * pestañas a la vista, y el fallo que sale —«no hay pestaña Capturar»— no habla
  * de lo que se estaba comprobando. Cada caso empieza desde el mismo sitio.
  */
+/**
+ * Cierra el overlay de selección si alguno quedó abierto.
+ *
+ * Un overlay huérfano —de una pasada anterior que se cortó, o de una prueba de
+ * región que falló a la mitad— **cubre la pantalla y se queda con el foco**.
+ * Entonces todo lo que viene después falla en cascada: los cuatro casos del
+ * editor dicen «sigue tapado o sin foco» y el de región dice «la selección
+ * caducó», y ninguno menciona la única causa real.
+ *
+ * Pasó, y costó entenderlo: seis fallos de golpe con cinco mensajes distintos y
+ * un solo culpable, que además ni siquiera era del programa.
+ *
+ * Se le manda Escape porque es lo que haría el usuario. Cerrarlo por la fuerza
+ * desde el backend dejaría sin ejercitar el camino de cancelar, que es el que
+ * también devuelve la ventana principal a su sitio.
+ */
+async function cierraElOverlay(puerto) {
+  let paginas
+  try {
+    paginas = await (await fetch(`http://localhost:${puerto}/json/list`)).json()
+  } catch {
+    return
+  }
+
+  const overlay = paginas.find((p) => (p.url ?? '').includes('overlay'))
+  if (overlay === undefined || !overlay.webSocketDebuggerUrl) return
+
+  const ws = new WebSocket(overlay.webSocketDebuggerUrl)
+  await new Promise((listo) => {
+    ws.addEventListener('open', listo)
+    ws.addEventListener('error', listo)
+  })
+  ws.send(
+    JSON.stringify({
+      id: 1,
+      method: 'Runtime.evaluate',
+      params: {
+        expression: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`,
+      },
+    }),
+  )
+  await new Promise((listo) => setTimeout(listo, 800))
+  ws.close()
+}
+
 async function alInicio(app) {
+  await cierraElOverlay(PUERTO)
+
   // El editor tapa la aplicación entera; se cierra si está abierto.
   await app.evalua(`(() => {
     const cerrar = [...document.querySelectorAll('button')]
@@ -1000,6 +1047,29 @@ prueba(
         )
         throw new Error(`el backend no adoptó la marca de agua; tiene ${tiene}`)
       }
+
+      // El estilo **a color**, que es el que esta prueba sabe medir.
+      //
+      // Lo que viene después cuenta píxeles azules en la esquina, y el estilo
+      // por defecto —el discreto— pasa el logo a gris a propósito: sobre un
+      // escritorio gris no queda nada que contar. Medir el estilo con color no
+      // deja el discreto sin cubrir: de eso se encargan las pruebas de
+      // `watermark`, que comprueban justamente que los tres canales salen
+      // iguales.
+      const conColor = await app.evalua(`(async () => {
+        for (let i = 0; i < 40; i++) {
+          try {
+            const c = await window.__TAURI_INTERNALS__.invoke('get_config', {})
+            if (c.watermark.style === 'logo' && c.watermark.opacity >= 60) return true
+            await window.__TAURI_INTERNALS__.invoke('save_config', {
+              config: { ...c, watermark: { ...c.watermark, style: 'logo', opacity: 70 } },
+            })
+          } catch {}
+          await new Promise((r) => setTimeout(r, 250))
+        }
+        return false
+      })()`)
+      if (!conColor) throw new Error('el backend no adoptó el estilo con color de la marca')
 
       // Capturar y mirar la esquina donde va la marca.
       //

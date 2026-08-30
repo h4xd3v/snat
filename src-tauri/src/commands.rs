@@ -452,6 +452,111 @@ pub fn forget_captures(ids: Vec<i64>, delete_file: bool, app: AppHandle) -> Resu
     Ok(quitadas)
 }
 
+/// Cuántas capturas guardadas están sin la marca de agua actual (HU-32).
+///
+/// La interfaz lo enseña antes de ofrecer aplicarla, porque «se van a modificar
+/// 748 archivos» y «se van a modificar 3» son decisiones distintas.
+///
+/// # Errors
+///
+/// Igual que [`search_library`]. Devuelve 0 si la marca está apagada o no hay
+/// logo elegido: sin logo no hay nada que aplicar.
+#[tauri::command]
+pub fn count_without_watermark(app: AppHandle) -> Result<usize> {
+    let config = app.state::<AppState>().config();
+    let Some(logo) = config.watermark.logo else { return Ok(0) };
+
+    with_library(&app, |library| Ok(library.without_watermark(&logo)?.len()))
+}
+
+/// Estampa la marca de agua en las capturas que ya estaban guardadas (HU-32).
+///
+/// Devuelve cuántas se marcaron.
+///
+/// # Por qué esto no ocurre solo al activar la marca
+///
+/// Porque **reescribe los archivos del usuario** y no se puede deshacer: la
+/// imagen original deja de existir. Activar una casilla en Ajustes no puede
+/// tener esa consecuencia sin que nadie lo haya pedido, así que es una acción
+/// aparte, con su confirmación y su recuento delante.
+///
+/// # Qué se salta, y por qué no es un fallo
+///
+/// Las que ya llevan ese mismo logo —anotado en la biblioteca—, las que ya no
+/// están en disco porque el usuario las movió o borró, y aquellas en las que el
+/// logo no cabe. Ninguna de las tres detiene la tanda: se cuentan las que sí
+/// salieron y el resto queda en el registro. Parar a la mitad dejaría al
+/// usuario con media biblioteca marcada y sin saber dónde se quedó.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoLibrary`] si la biblioteca no se puede abrir, y falla
+/// si la marca está apagada o no hay logo: aplicar «la marca actual» cuando no
+/// hay ninguna sería estampar algo que el usuario no ha elegido.
+#[tauri::command]
+pub async fn apply_watermark_to_library(app: AppHandle) -> Result<usize> {
+    let config = app.state::<AppState>().config();
+    let marca = config.watermark.clone();
+
+    let Some(nombre) = marca.logo.clone() else {
+        return Err(AppError::Task {
+            reason: "no hay ningún logo elegido para la marca de agua".to_owned(),
+        });
+    };
+
+    let pendientes = with_library(&app, |library| library.without_watermark(&nombre))?;
+    let logo = crate::logos::load(&nombre)?;
+
+    let indexer = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut marcadas = 0;
+
+        for capture in pendientes {
+            // El archivo pudo moverse o borrarse desde el Explorador. La
+            // biblioteca no vigila el disco, así que aquí es donde se descubre.
+            let mut imagen = match snat_capture::Screenshot::from_file(
+                &capture.path,
+                snat_capture::CaptureSource::Imported,
+            ) {
+                Ok(imagen) => imagen,
+                Err(err) => {
+                    tracing::warn!(?err, path = %capture.path.display(), "no se pudo abrir para marcar");
+                    continue;
+                }
+            };
+
+            if !snat_capture::watermark::stamp(imagen.image_mut(), logo.image(), &marca) {
+                tracing::warn!(path = %capture.path.display(), "el logo no cabe; se deja sin marca");
+                continue;
+            }
+
+            // Se escribe **antes** de anotar: si la escritura falla, la captura
+            // sigue contando como no marcada y el siguiente intento la incluye.
+            // Al revés se perdería para siempre.
+            if let Err(err) = imagen.save_to(&capture.path, snat_core::ImageFormat::Png, 100) {
+                tracing::warn!(?err, path = %capture.path.display(), "no se pudo guardar la marcada");
+                continue;
+            }
+
+            let anotada = indexer
+                .state::<AppState>()
+                .with_library(|library| library.set_watermark(capture.id, Some(&nombre)));
+
+            match anotada {
+                Some(Ok(())) => marcadas += 1,
+                otro => {
+                    tracing::warn!(?otro, id = capture.id, "marcada en disco pero sin anotar");
+                }
+            }
+        }
+
+        tracing::info!(marcadas, "marca de agua aplicada a capturas ya guardadas");
+        Ok(marcadas)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
 /// Los álbumes de la biblioteca, con cuántas capturas tiene cada uno (HU-31).
 ///
 /// # Errors

@@ -308,11 +308,21 @@ export interface Logo {
 /** Esquina donde va la marca de agua. Refleja `WatermarkCorner`. */
 export type WatermarkCorner = 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight'
 
+/**
+ * Cómo se estampa la marca de agua (HU-32). Refleja `WatermarkStyle`.
+ *
+ * Existen porque el logo puesto tal cual, con su color, se ve como una pegatina
+ * encima de la captura y no como una marca de agua.
+ */
+export type WatermarkStyle = 'logo' | 'discreet' | 'tiled' | 'centered'
+
 /** Ajustes de la marca de agua (HU-32). Refleja `WatermarkConfig`. */
 export interface WatermarkConfig {
   enabled: boolean
   /** Nombre del logo elegido, o `null` si aún no hay ninguno. */
   logo: string | null
+  style: WatermarkStyle
+  /** Solo lo usan los estilos que van en una esquina. */
   corner: WatermarkCorner
   /** Anchura del logo como porcentaje de la captura, de 1 a 50. */
   scale: number

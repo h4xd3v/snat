@@ -17,7 +17,29 @@
 
 use image::imageops::FilterType;
 use image::{Rgba, RgbaImage};
-use snat_core::{Rect, WatermarkConfig, WatermarkCorner};
+use snat_core::{Rect, WatermarkConfig, WatermarkCorner, WatermarkStyle};
+
+/// Deja el logo sin color, conservando su transparencia.
+///
+/// Es lo que separa una marca de agua de una pegatina. Un logo de color vivo
+/// —una firma roja, por ejemplo— sale sólido sobre el contenido por mucho que
+/// se baje la opacidad, porque lo que llama la atención es el color y no la
+/// densidad. En gris se lee como lo que es: algo puesto encima.
+///
+/// Los pesos son los de la luminancia percibida y no un promedio: el ojo ve el
+/// verde mucho más claro que el azul, y promediando a partes iguales un logo
+/// azul saldría más oscuro de lo que se ve y uno amarillo más claro.
+fn desaturate(logo: &RgbaImage) -> RgbaImage {
+    let mut gris = logo.clone();
+    for pixel in gris.pixels_mut() {
+        let Rgba([r, g, b, a]) = *pixel;
+        let luz = (0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b))
+            .round()
+            .clamp(0.0, 255.0) as u8;
+        *pixel = Rgba([luz, luz, luz, a]);
+    }
+    gris
+}
 
 /// Lado mínimo del logo estampado, en píxeles.
 ///
@@ -82,18 +104,147 @@ pub fn place(capture: (u32, u32), logo: (u32, u32), config: &WatermarkConfig) ->
 /// La captura de un escritorio 4K son once megas. Copiarla para devolver otra
 /// copia sería tirar memoria y tiempo a cambio de nada.
 pub fn stamp(capture: &mut RgbaImage, logo: &RgbaImage, config: &WatermarkConfig) -> bool {
+    // Sin color cuando el estilo lo pide, y **antes** de escalar: convertir una
+    // vez el logo original cuesta menos que hacerlo sobre cada repetición del
+    // mosaico, que son decenas.
+    let tinta = if config.style.desaturates() { desaturate(logo) } else { logo.clone() };
+
+    match config.style {
+        WatermarkStyle::Tiled => stamp_tiled(capture, &tinta, config),
+        WatermarkStyle::Centered => stamp_centered(capture, &tinta, config),
+        WatermarkStyle::Logo | WatermarkStyle::Discreet => stamp_corner(capture, &tinta, config),
+    }
+}
+
+/// El logo en una esquina, que es la firma de toda la vida.
+fn stamp_corner(capture: &mut RgbaImage, logo: &RgbaImage, config: &WatermarkConfig) -> bool {
     let Some(box_) = place(capture.dimensions(), logo.dimensions(), config) else {
         return false;
     };
 
+    draw(capture, logo, box_, config.opacity);
+    true
+}
+
+/// Una sola marca, grande, sobre el centro de la imagen.
+///
+/// No reutiliza [`place`] porque esa función coloca en esquinas y aquí el sitio
+/// sale de otra cuenta; lo que sí comparte es el criterio de cuándo el logo no
+/// cabe, para que los dos caminos se rindan igual.
+fn stamp_centered(capture: &mut RgbaImage, logo: &RgbaImage, config: &WatermarkConfig) -> bool {
+    let (ancho, alto) = capture.dimensions();
+    let (logo_ancho, logo_alto) = logo.dimensions();
+    if ancho == 0 || alto == 0 || logo_ancho == 0 || logo_alto == 0 {
+        return false;
+    }
+
+    let destino_ancho = (u64::from(ancho) * u64::from(config.scale.clamp(1, 90)) / 100) as u32;
+    let destino_alto =
+        (u64::from(destino_ancho) * u64::from(logo_alto) / u64::from(logo_ancho)) as u32;
+
+    if destino_ancho < MIN_SIDE || destino_alto < MIN_SIDE {
+        return false;
+    }
+    // Que quepa entera: una marca centrada recortada por el borde se ve como un
+    // error, no como una marca.
+    if destino_ancho > ancho || destino_alto > alto {
+        return false;
+    }
+
+    let caja = Rect {
+        x: ((ancho - destino_ancho) / 2) as i32,
+        y: ((alto - destino_alto) / 2) as i32,
+        width: destino_ancho,
+        height: destino_alto,
+    };
+
+    draw(capture, logo, caja, config.opacity);
+    true
+}
+
+/// La marca repetida en diagonal por toda la imagen.
+///
+/// # Por qué en diagonal y no en cuadrícula
+///
+/// Es la disposición de los documentos marcados, y no por gusto: una cuadrícula
+/// recta se confunde con el contenido —tablas, ventanas, bordes— mientras que
+/// la diagonal no se parece a nada de lo que suele haber en una captura, así
+/// que se lee como marca a la primera.
+///
+/// Cada fila impar va medio paso desplazada, que es lo que evita que las
+/// repeticiones formen columnas visibles.
+fn stamp_tiled(capture: &mut RgbaImage, logo: &RgbaImage, config: &WatermarkConfig) -> bool {
+    let (ancho, alto) = capture.dimensions();
+    let (logo_ancho, logo_alto) = logo.dimensions();
+    if ancho == 0 || alto == 0 || logo_ancho == 0 || logo_alto == 0 {
+        return false;
+    }
+
+    let destino_ancho = (u64::from(ancho) * u64::from(config.scale.clamp(1, 50)) / 100) as u32;
+    let destino_alto =
+        (u64::from(destino_ancho) * u64::from(logo_alto) / u64::from(logo_ancho)) as u32;
+    if destino_ancho < MIN_SIDE || destino_alto < MIN_SIDE {
+        return false;
+    }
+
+    // Separación entre repeticiones: el ancho del logo y otro tanto de aire.
+    // Sin aire el mosaico se convierte en una mancha y deja de leerse.
+    let paso_x = destino_ancho.saturating_mul(2).max(1);
+    let paso_y = destino_alto.saturating_mul(3).max(1);
+
+    let escalado = image::imageops::resize(logo, destino_ancho, destino_alto, FilterType::Lanczos3);
+
+    let mut fila = 0_u32;
+    let mut y = 0_i64;
+    while y < i64::from(alto) {
+        // Media casilla de desfase en las filas impares.
+        let desfase = if fila % 2 == 1 { i64::from(paso_x) / 2 } else { 0 };
+        let mut x = -i64::from(paso_x) + desfase;
+
+        while x < i64::from(ancho) {
+            let caja = Rect {
+                x: i32::try_from(x).unwrap_or(i32::MAX),
+                y: i32::try_from(y).unwrap_or(i32::MAX),
+                width: destino_ancho,
+                height: destino_alto,
+            };
+            draw(capture, &escalado, caja, config.opacity);
+            x += i64::from(paso_x);
+        }
+
+        y += i64::from(paso_y);
+        fila += 1;
+    }
+
+    true
+}
+
+/// Pinta el logo sobre la captura dentro del recuadro dado.
+///
+/// Recorta por su cuenta lo que se salga de la imagen, que es lo que permite al
+/// mosaico empezar fuera del borde sin llevar la cuenta de los casos límite.
+fn draw(capture: &mut RgbaImage, logo: &RgbaImage, box_: Rect, opacity: u8) {
+    let (ancho, alto) = capture.dimensions();
+
     // `Lanczos3` y no `Nearest`: un logo reducido con vecino más cercano sale
     // con los bordes dentados, y es lo primero que se ve en una firma.
-    let scaled = image::imageops::resize(logo, box_.width, box_.height, FilterType::Lanczos3);
-    let alpha = f32::from(config.opacity.clamp(1, 100)) / 100.0;
+    let scaled = if logo.dimensions() == (box_.width, box_.height) {
+        logo.clone()
+    } else {
+        image::imageops::resize(logo, box_.width, box_.height, FilterType::Lanczos3)
+    };
+    let alpha = f32::from(opacity.clamp(1, 100)) / 100.0;
 
     for (dx, dy, pixel) in scaled.enumerate_pixels() {
-        let x = box_.x as u32 + dx;
-        let y = box_.y as u32 + dy;
+        let Some(x) = box_.x.checked_add_unsigned(dx).and_then(|v| u32::try_from(v).ok()) else {
+            continue;
+        };
+        let Some(y) = box_.y.checked_add_unsigned(dy).and_then(|v| u32::try_from(v).ok()) else {
+            continue;
+        };
+        if x >= ancho || y >= alto {
+            continue;
+        }
 
         let Rgba([r, g, b, a]) = *pixel;
         // La opacidad del ajuste se multiplica por la del propio logo: un PNG
@@ -114,8 +265,6 @@ pub fn stamp(capture: &mut RgbaImage, logo: &RgbaImage, config: &WatermarkConfig
         ];
         capture.put_pixel(x, y, Rgba(blended));
     }
-
-    true
 }
 
 /// Mezcla un canal del logo sobre el de la captura.
@@ -127,8 +276,22 @@ fn blend(below: u8, above: u8, mix: f32) -> u8 {
 mod tests {
     use super::*;
 
+    /// Ajustes con el logo **a color**, que es lo que estas pruebas miden.
+    ///
+    /// El estilo se fija a mano en vez de heredar el de la configuración por
+    /// defecto: el defecto es `Discreet`, que quita el color a propósito, y una
+    /// prueba que comprueba «el rojo llegó a la esquina» no puede depender de
+    /// cuál sea el estilo preferido de hoy.
     fn config() -> WatermarkConfig {
-        WatermarkConfig { enabled: true, ..WatermarkConfig::default() }
+        WatermarkConfig {
+            enabled: true,
+            style: WatermarkStyle::Logo,
+            // Y su opacidad, no la del defecto: el estilo discreto es más
+            // translúcido a propósito, y heredar ese número aquí haría que estas
+            // pruebas midieran una mezcla de los dos estilos.
+            opacity: WatermarkStyle::Logo.suggested_opacity(),
+            ..WatermarkConfig::default()
+        }
     }
 
     /// Logo de un color plano y opaco.
@@ -272,6 +435,135 @@ mod tests {
 
         let dentro = captura.get_pixel(1000 - 120 - 20 + 60, 500 - 60 - 20 + 30);
         assert!((120..=136).contains(&dentro.0[0]), "esperaba ~128 y salió {}", dentro.0[0]);
+    }
+
+    // --- Estilos (HU-32) ---
+
+    #[test]
+    fn el_estilo_discreto_deja_el_logo_sin_color() {
+        // Es lo que separa una marca de agua de una pegatina, y lo que se pidió
+        // al reportar que el logo salía «como una imagen superpuesta».
+        let mut captura = RgbaImage::from_pixel(1000, 500, Rgba([0, 0, 0, 255]));
+        let ajustes = WatermarkConfig { style: WatermarkStyle::Discreet, opacity: 100, ..config() };
+
+        stamp(&mut captura, &logo(100, 50), &ajustes);
+
+        let dentro = captura.get_pixel(1000 - 120 - 20 + 60, 500 - 60 - 20 + 30).0;
+        assert!(dentro[0] > 0, "algo tenía que pintarse: {dentro:?}");
+        assert_eq!(
+            (dentro[0], dentro[1]),
+            (dentro[1], dentro[2]),
+            "los tres canales deberían ser iguales: {dentro:?}"
+        );
+    }
+
+    #[test]
+    fn el_estilo_con_color_conserva_el_color() {
+        // La otra mitad de lo anterior: quien quiere su logo corporativo con su
+        // color tiene que poder tenerlo.
+        let mut captura = RgbaImage::from_pixel(1000, 500, Rgba([0, 0, 0, 255]));
+        let ajustes = WatermarkConfig { style: WatermarkStyle::Logo, opacity: 100, ..config() };
+
+        stamp(&mut captura, &logo(100, 50), &ajustes);
+
+        let dentro = captura.get_pixel(1000 - 120 - 20 + 60, 500 - 60 - 20 + 30).0;
+        assert!(dentro[0] > 200 && dentro[1] < 40, "esperaba rojo y salió {dentro:?}");
+    }
+
+    #[test]
+    fn el_mosaico_marca_toda_la_imagen_y_no_solo_una_esquina() {
+        // Su razón de ser: recortar una esquina no quita la marca. Si solo
+        // pintara en un sitio sería el estilo de esquina con otro nombre.
+        let mut captura = RgbaImage::from_pixel(800, 600, Rgba([0, 0, 0, 255]));
+        let ajustes =
+            WatermarkConfig { style: WatermarkStyle::Tiled, opacity: 100, scale: 14, ..config() };
+
+        assert!(stamp(&mut captura, &logo(100, 50), &ajustes));
+
+        // Se cuentan los cuadrantes tocados en vez de mirar un píxel concreto:
+        // dónde cae cada repetición depende del paso, y fijar coordenadas ataría
+        // la prueba a la disposición exacta.
+        let tocado = |x0: u32, y0: u32, x1: u32, y1: u32| {
+            (y0..y1).any(|y| (x0..x1).any(|x| captura.get_pixel(x, y).0[0] > 0))
+        };
+
+        assert!(tocado(0, 0, 400, 300), "el cuadrante superior izquierdo salió limpio");
+        assert!(tocado(400, 0, 800, 300), "el cuadrante superior derecho salió limpio");
+        assert!(tocado(0, 300, 400, 600), "el cuadrante inferior izquierdo salió limpio");
+        assert!(tocado(400, 300, 800, 600), "el cuadrante inferior derecho salió limpio");
+    }
+
+    #[test]
+    fn la_marca_centrada_va_en_el_centro() {
+        let mut captura = RgbaImage::from_pixel(800, 600, Rgba([0, 0, 0, 255]));
+        let ajustes = WatermarkConfig {
+            style: WatermarkStyle::Centered,
+            opacity: 100,
+            scale: 40,
+            ..config()
+        };
+
+        assert!(stamp(&mut captura, &logo(100, 50), &ajustes));
+
+        assert!(captura.get_pixel(400, 300).0[0] > 0, "el centro tenía que llevar la marca");
+        assert_eq!(captura.get_pixel(5, 5).0, [0, 0, 0, 255], "las esquinas no");
+    }
+
+    #[test]
+    fn una_marca_centrada_que_no_cabe_no_se_pone() {
+        // Recortada por el borde se vería como un error, no como una marca.
+        let mut captura = RgbaImage::from_pixel(100, 40, Rgba([0, 0, 0, 255]));
+        let ajustes = WatermarkConfig { style: WatermarkStyle::Centered, scale: 90, ..config() };
+
+        // Un logo muy alto: al escalarlo al 90 % del ancho se sale por arriba.
+        assert!(!stamp(&mut captura, &logo(100, 400), &ajustes));
+    }
+
+    #[test]
+    fn ningun_estilo_revienta_con_una_captura_de_un_pixel() {
+        // El anticrasheo de siempre, ahora por cada estilo: un `false` es una
+        // respuesta y un pánico no.
+        for estilo in WatermarkStyle::ALL {
+            let mut captura = RgbaImage::from_pixel(1, 1, Rgba([0, 0, 0, 255]));
+            let ajustes = WatermarkConfig { style: *estilo, ..config() };
+
+            let _ = stamp(&mut captura, &logo(100, 50), &ajustes);
+        }
+    }
+
+    #[test]
+    fn cada_estilo_propone_una_opacidad_de_marca_de_agua() {
+        // Si un estilo propusiera una opacidad alta volvería el defecto que se
+        // reportó: una marca que tapa en vez de firmar.
+        for estilo in WatermarkStyle::ALL {
+            let sugerida = estilo.suggested_opacity();
+            assert!(
+                (1..=70).contains(&sugerida),
+                "{estilo:?} propone {sugerida} %, que no es una marca de agua"
+            );
+        }
+    }
+
+    #[test]
+    fn los_estilos_que_cubren_la_imagen_son_los_mas_translucidos() {
+        // Una marca repetida por toda la captura con la opacidad de una firma de
+        // esquina la dejaría ilegible.
+        assert!(
+            WatermarkStyle::Tiled.suggested_opacity() < WatermarkStyle::Logo.suggested_opacity()
+        );
+        assert!(
+            WatermarkStyle::Centered.suggested_opacity() < WatermarkStyle::Logo.suggested_opacity()
+        );
+    }
+
+    #[test]
+    fn cada_estilo_se_puede_nombrar_y_explicar() {
+        // La lista de la interfaz sale de aquí; un estilo sin texto saldría como
+        // una opción en blanco.
+        for estilo in WatermarkStyle::ALL {
+            assert!(!estilo.label().trim().is_empty(), "{estilo:?} sin nombre");
+            assert!(!estilo.description().trim().is_empty(), "{estilo:?} sin explicación");
+        }
     }
 
     #[test]

@@ -558,6 +558,28 @@ export function removeFromAlbum(album: number, ids: number[]): Promise<number> {
   return call<number>('remove_from_album', { album, ids })
 }
 
+/**
+ * Cuántas capturas guardadas no llevan todavía la marca de agua actual (HU-32).
+ *
+ * Se pide antes de ofrecer aplicarla: modificar tres archivos y modificar
+ * setecientos son decisiones distintas, y el usuario merece saber cuál está
+ * tomando.
+ */
+export function countWithoutWatermark(): Promise<number> {
+  return call<number>('count_without_watermark')
+}
+
+/**
+ * Estampa la marca de agua en las capturas que ya estaban guardadas (HU-32).
+ *
+ * **Reescribe los archivos y no se puede deshacer.** Devuelve cuántas se
+ * marcaron, que puede ser menos de las que había: las que ya no están en disco
+ * y aquellas donde el logo no cabe se saltan sin detener la tanda.
+ */
+export function applyWatermarkToLibrary(): Promise<number> {
+  return call<number>('apply_watermark_to_library')
+}
+
 /** Los logos guardados para la marca de agua (HU-32). */
 export function listLogos(): Promise<Logo[]> {
   return call<Logo[]>('list_logos', {})

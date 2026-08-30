@@ -138,6 +138,8 @@ fn main() {
             commands::remove_tag,
             commands::forget_capture,
             commands::forget_captures,
+            commands::count_without_watermark,
+            commands::apply_watermark_to_library,
             commands::list_albums,
             commands::create_album,
             commands::rename_album,

@@ -102,6 +102,108 @@ pub enum WatermarkCorner {
     BottomRight,
 }
 
+/// Cómo se estampa la marca de agua (HU-32).
+///
+/// # Por qué hacen falta estilos y no basta con la opacidad
+///
+/// El logo se ponía tal cual, con su color, en una esquina. Con un logo de
+/// color vivo el resultado no parece una marca de agua sino una pegatina: la
+/// firma de RIMAC, roja, salía sólida encima del contenido a la opacidad por
+/// defecto. Bajar la opacidad ayuda pero no arregla lo que la delata, que es
+/// el color saturado compitiendo con lo que hay debajo.
+///
+/// Cada estilo es una forma reconocible de marcar una imagen, de las que la
+/// gente ya ha visto en documentos y fotos. La opacidad sigue siendo del
+/// usuario: el estilo elige el punto de partida y cómo se mezcla.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum WatermarkStyle {
+    /// El logo tal cual, con sus colores, en una esquina.
+    ///
+    /// Es lo que había antes de que existieran los estilos, y sigue siendo lo
+    /// que quiere quien pone un logo corporativo y espera verlo con su color.
+    #[default]
+    Logo,
+    /// En una esquina, sin color y muy translúcida.
+    ///
+    /// Quitarle la saturación es lo que separa una marca de agua de una
+    /// pegatina: en gris deja de competir con la imagen y se lee como lo que
+    /// es, una firma sobre el contenido y no parte de él.
+    Discreet,
+    /// Repetida en diagonal por toda la imagen.
+    ///
+    /// La marca clásica de documento. Es la única que sirve de verdad contra la
+    /// reutilización: recortar una esquina la quita, y esta no se puede
+    /// recortar sin recortar el contenido.
+    Tiled,
+    /// Una sola, grande y centrada.
+    ///
+    /// Para dejar claro de quién es la imagen sin llenarla de repeticiones.
+    /// Ocupa buena parte del ancho, así que va aún más translúcida.
+    Centered,
+}
+
+impl WatermarkStyle {
+    /// Todos los estilos, para que la interfaz no los liste a mano.
+    ///
+    /// Añadir uno aquí lo pone en el desplegable y en las pruebas que recorren
+    /// la lista, sin tener que acordarse de tocar otros sitios.
+    pub const ALL: &'static [Self] = &[Self::Logo, Self::Discreet, Self::Tiled, Self::Centered];
+
+    /// Nombre para la interfaz.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Logo => "Logo en una esquina",
+            Self::Discreet => "Discreta, sin color",
+            Self::Tiled => "Repetida en diagonal",
+            Self::Centered => "Grande y centrada",
+        }
+    }
+
+    /// Qué hace, en una línea, para que se pueda elegir sin probar los cuatro.
+    #[must_use]
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Logo => "El logo con sus colores, como una firma.",
+            Self::Discreet => "En gris y translúcida: se ve sin tapar lo de debajo.",
+            Self::Tiled => "Por toda la imagen; no se puede quitar recortando.",
+            Self::Centered => "Una sola, grande, sobre el centro de la imagen.",
+        }
+    }
+
+    /// Opacidad que le sienta bien a este estilo, en porcentaje.
+    ///
+    /// Es solo la propuesta que se usa al cambiar de estilo: manda lo que el
+    /// usuario deje en el control. Una marca repetida por toda la imagen con la
+    /// opacidad de una firma de esquina taparía la captura entera.
+    #[must_use]
+    pub const fn suggested_opacity(self) -> u8 {
+        match self {
+            Self::Logo => 70,
+            Self::Discreet => 35,
+            Self::Tiled => 12,
+            Self::Centered => 18,
+        }
+    }
+
+    /// Anchura del logo que le sienta bien, en porcentaje de la captura.
+    #[must_use]
+    pub const fn suggested_scale(self) -> u8 {
+        match self {
+            Self::Logo | Self::Discreet => 12,
+            Self::Tiled => 14,
+            Self::Centered => 45,
+        }
+    }
+
+    /// `true` si el estilo pinta el logo sin color.
+    #[must_use]
+    pub const fn desaturates(self) -> bool {
+        matches!(self, Self::Discreet | Self::Tiled | Self::Centered)
+    }
+}
+
 /// Marca de agua con un logo del usuario (HU-32).
 ///
 /// # Por qué el logo se guarda por nombre y no por ruta
@@ -121,7 +223,9 @@ pub struct WatermarkConfig {
     /// `None` cuando aún no se ha elegido ninguno. Con la marca activada y sin
     /// logo, no se estampa nada: activar no puede inventarse un logo.
     pub logo: Option<String>,
-    /// Esquina donde se coloca.
+    /// Cómo se estampa: esquina, discreta, repetida o centrada.
+    pub style: WatermarkStyle,
+    /// Esquina donde se coloca. Los estilos que no van en una esquina la ignoran.
     pub corner: WatermarkCorner,
     /// Anchura del logo como porcentaje de la anchura de la captura, de 1 a 50.
     pub scale: u8,
@@ -138,11 +242,18 @@ impl Default for WatermarkConfig {
             // haya pedido sería tomar una decisión que no es del programa.
             enabled: false,
             logo: None,
+            // Discreta y no `Logo`, aunque `Logo` sea lo que había antes.
+            //
+            // Quien activa «marca de agua» espera una marca de agua. Con el
+            // logo a todo color y al 70 % el resultado se ve como una pegatina
+            // encima de la captura, que fue exactamente lo que se reportó. El
+            // estilo con color sigue estando a un clic para quien lo quiera.
+            style: WatermarkStyle::Discreet,
             corner: WatermarkCorner::BottomRight,
             // 12 % del ancho: se reconoce sin competir con el contenido.
             scale: 12,
             margin: 2,
-            opacity: 70,
+            opacity: WatermarkStyle::Discreet.suggested_opacity(),
         }
     }
 }

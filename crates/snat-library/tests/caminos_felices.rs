@@ -188,6 +188,55 @@ fn hu32_los_logos_retirados_se_recuerdan_entre_sesiones() {
 }
 
 #[test]
+fn hu32_la_marca_se_anota_para_no_estamparla_dos_veces() {
+    // Aplicar la marca a lo ya guardado reescribe el archivo, así que hacerlo
+    // dos veces pondría dos logos y no habría original al que volver. La
+    // anotación es lo único que lo impide.
+    let library = Library::open_in_memory().unwrap();
+    let una = library.record(&ficha("una", 9)).unwrap();
+    let otra = library.record(&ficha("otra", 10)).unwrap();
+
+    // Al principio ninguna la lleva, así que las dos entran en la tanda.
+    assert_eq!(library.without_watermark("rimac.png").unwrap().len(), 2);
+
+    library.set_watermark(una, Some("rimac.png")).unwrap();
+
+    let pendientes = library.without_watermark("rimac.png").unwrap();
+    assert_eq!(pendientes.len(), 1, "la ya marcada no puede volver a entrar");
+    assert_eq!(pendientes[0].id, otra);
+    assert_eq!(library.get(una).unwrap().watermark.as_deref(), Some("rimac.png"));
+}
+
+#[test]
+fn hu32_cambiar_de_logo_vuelve_a_poner_las_capturas_en_la_tanda() {
+    // Guardar el nombre y no un sí/no es lo que permite esto: quien cambia de
+    // logo quiere volver a marcar, y con un booleano no habría forma de saber
+    // que la marca que tienen es la de antes.
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("una", 9)).unwrap();
+    library.set_watermark(id, Some("viejo.png")).unwrap();
+
+    assert!(library.without_watermark("viejo.png").unwrap().is_empty());
+    assert_eq!(library.without_watermark("nuevo.png").unwrap().len(), 1);
+}
+
+#[test]
+fn hu32_la_anotacion_de_la_marca_sobrevive_a_cerrar_y_abrir() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("biblioteca.sqlite");
+
+    let id = {
+        let library = Library::open(&path).unwrap();
+        let id = library.record(&ficha("marcada", 9)).unwrap();
+        library.set_watermark(id, Some("rimac.png")).unwrap();
+        id
+    };
+
+    let library = Library::open(&path).unwrap();
+    assert_eq!(library.get(id).unwrap().watermark.as_deref(), Some("rimac.png"));
+}
+
+#[test]
 fn hu31_trabajar_un_proyecto_en_su_album_de_principio_a_fin() {
     // El recorrido que describió el usuario: abre un proyecto, mete lo suyo,
     // mira solo eso, y al terminar cierra el proyecto sin perder las imágenes.

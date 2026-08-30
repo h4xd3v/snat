@@ -50,6 +50,13 @@ pub struct Capture {
     pub favorite: bool,
     /// Texto reconocido por OCR, si se ha extraído (HU-23).
     pub text: Option<String>,
+    /// Nombre del logo que ya lleva estampado, si lleva alguno (HU-32).
+    ///
+    /// Es lo que impide marcar dos veces la misma imagen al aplicar la marca a
+    /// las capturas antiguas. Guarda el nombre y no un `bool` para poder
+    /// distinguir «ya tiene esta marca» de «tiene otra», que es una petición
+    /// razonable cuando el usuario cambia de logo.
+    pub watermark: Option<String>,
     /// Etiquetas del usuario, en orden alfabético (HU-26).
     pub tags: Vec<String>,
 }
@@ -133,6 +140,7 @@ mod tests {
             bytes: 100,
             favorite: false,
             text: None,
+            watermark: None,
             tags: Vec::new(),
         };
 

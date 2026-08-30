@@ -254,6 +254,11 @@ fn hu32_el_logo_se_estampa_sobre_la_captura() {
     let ajustes = snat_core::WatermarkConfig {
         enabled: true,
         logo: Some("prueba.png".to_owned()),
+        // A color, que es el estilo que deja comprobar «hay azul donde va».
+        // El defecto es el discreto, que lo pasa a gris a propósito, y con su
+        // opacidad —más baja— el azul no llegaría a destacar sobre el fondo.
+        style: snat_core::WatermarkStyle::Logo,
+        opacity: snat_core::WatermarkStyle::Logo.suggested_opacity(),
         ..snat_core::WatermarkConfig::default()
     };
 
@@ -266,6 +271,95 @@ fn hu32_el_logo_se_estampa_sobre_la_captura() {
     let centro =
         lienzo.get_pixel(sitio.x as u32 + sitio.width / 2, sitio.y as u32 + sitio.height / 2);
     assert!(centro.0[2] > centro.0[0], "la esquina no lleva el logo: {centro:?}");
+}
+
+#[test]
+fn hu32_una_captura_ya_guardada_se_marca_reescribiendo_el_archivo() {
+    // El camino de «aplicar la marca a lo que ya estaba», que es reescribir un
+    // PNG del disco. Se comprueba entero —abrir, estampar, guardar, releer—
+    // porque cada paso por separado ya funcionaba y lo que fallaba era el
+    // conjunto: una marca que solo valía para las capturas siguientes.
+    let dir = tempfile::tempdir().unwrap();
+    let ruta = dir.path().join("vieja.png");
+
+    let original = pixeles(400, 300);
+    original.save(&ruta).unwrap();
+
+    let logo = RgbaImage::from_pixel(64, 64, Rgba([0, 0, 255, 255]));
+    let ajustes = snat_core::WatermarkConfig {
+        enabled: true,
+        logo: Some("prueba.png".to_owned()),
+        ..snat_core::WatermarkConfig::default()
+    };
+
+    let mut guardada = Screenshot::from_file(&ruta, CaptureSource::Imported).unwrap();
+    assert!(snat_capture::watermark::stamp(guardada.image_mut(), &logo, &ajustes));
+    guardada.save_to(&ruta, snat_core::ImageFormat::Png, 100).unwrap();
+
+    // Y al volver a leerla del disco, la marca sigue ahí.
+    let releida = Screenshot::from_file(&ruta, CaptureSource::Imported).unwrap();
+
+    assert_eq!(releida.image().dimensions(), (400, 300), "la marca cambió el tamaño");
+    assert_ne!(
+        releida.image(),
+        &original,
+        "el archivo del disco tenía que haber cambiado al marcarlo"
+    );
+}
+
+#[test]
+fn hu32_todos_los_estilos_dejan_marca_en_una_captura_corriente() {
+    // El camino que recorre quien prueba los estilos del desplegable uno a uno.
+    // Que alguno no pintara nada se vería como «la marca no funciona», sin
+    // pista de que el problema es ese estilo y no la marca entera.
+    let logo = RgbaImage::from_pixel(64, 64, Rgba([0, 0, 255, 255]));
+
+    for estilo in snat_core::WatermarkStyle::ALL {
+        let mut lienzo = pixeles(800, 600);
+        let limpio = lienzo.clone();
+
+        let ajustes = snat_core::WatermarkConfig {
+            enabled: true,
+            logo: Some("prueba.png".to_owned()),
+            style: *estilo,
+            scale: estilo.suggested_scale(),
+            opacity: estilo.suggested_opacity(),
+            ..snat_core::WatermarkConfig::default()
+        };
+
+        assert!(
+            snat_capture::watermark::stamp(&mut lienzo, &logo, &ajustes),
+            "{estilo:?} dijo que no cabía en una captura de 800x600"
+        );
+        assert_ne!(lienzo, limpio, "{estilo:?} no cambió ni un píxel");
+    }
+}
+
+#[test]
+fn hu32_la_marca_no_deja_la_captura_transparente() {
+    // Una marca de agua se pone **encima**; no abre agujeros. Si el canal alfa
+    // bajara, la captura guardada tendría zonas translúcidas y al abrirla en
+    // cualquier visor saldría el fondo del programa, no la imagen.
+    let logo = RgbaImage::from_pixel(64, 64, Rgba([0, 0, 255, 200]));
+
+    for estilo in snat_core::WatermarkStyle::ALL {
+        let mut lienzo = pixeles(400, 300);
+        let ajustes = snat_core::WatermarkConfig {
+            enabled: true,
+            logo: Some("prueba.png".to_owned()),
+            style: *estilo,
+            scale: estilo.suggested_scale(),
+            opacity: estilo.suggested_opacity(),
+            ..snat_core::WatermarkConfig::default()
+        };
+
+        snat_capture::watermark::stamp(&mut lienzo, &logo, &ajustes);
+
+        assert!(
+            lienzo.pixels().all(|p| p.0[3] == 255),
+            "{estilo:?} dejó píxeles translúcidos en la captura"
+        );
+    }
 }
 
 // --- Que nada de esto reviente ---

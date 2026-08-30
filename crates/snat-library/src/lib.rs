@@ -46,7 +46,7 @@ pub use query::{DEFAULT_LIMIT, Query};
 
 /// Columnas de una captura, en el orden en que las lee [`read_capture`].
 const COLUMNS: &str = "c.id, c.path, c.thumbnail, c.captured_at, c.source,
-                       c.width, c.height, c.bytes, c.favorite, c.text";
+                       c.width, c.height, c.bytes, c.favorite, c.text, c.watermark";
 
 /// El índice de capturas.
 pub struct Library {
@@ -427,6 +427,47 @@ impl Library {
         )?)
     }
 
+    /// Anota qué logo lleva estampado una captura, o quita la anotación (HU-32).
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada.
+    pub fn set_watermark(&self, id: i64, logo: Option<&str>) -> Result<()> {
+        let changed = self
+            .connection
+            .execute("UPDATE captures SET watermark = ?1 WHERE id = ?2", params![logo, id])?;
+
+        if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
+    }
+
+    /// Capturas que **no** llevan todavía el logo indicado (HU-32).
+    ///
+    /// Es la lista que hay que recorrer al aplicar la marca a lo que ya estaba
+    /// guardado. Deja fuera las que ya la tienen, que es lo que evita estampar
+    /// dos logos sobre la misma imagen sin poder deshacerlo.
+    ///
+    /// No filtra por si el archivo sigue en disco: eso se sabe al abrirlo, y
+    /// una consulta que tocara el disco por cada fila tardaría lo suyo en una
+    /// biblioteca grande.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn without_watermark(&self, logo: &str) -> Result<Vec<Capture>> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM captures c
+             WHERE c.watermark IS NULL OR c.watermark <> ?1
+             ORDER BY c.captured_at DESC, c.id DESC"
+        );
+
+        let mut statement = self.connection.prepare(&sql)?;
+        let rows = statement.query_map(params![logo], read_capture)?;
+
+        let mut captures = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        self.attach_tags(&mut captures)?;
+        Ok(captures)
+    }
+
     // --- Álbumes de proyecto (HU-31) ---
 
     /// Crea un álbum vacío y devuelve su identificador.
@@ -717,6 +758,7 @@ fn read_capture(row: &rusqlite::Row<'_>) -> rusqlite::Result<Capture> {
         bytes: bytes.unsigned_abs(),
         favorite: row.get::<_, i64>(8)? != 0,
         text: row.get(9)?,
+        watermark: row.get(10)?,
         tags: Vec::new(),
     })
 }

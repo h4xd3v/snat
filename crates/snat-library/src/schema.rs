@@ -99,6 +99,26 @@ const STEPS: &[&str] = &[
 
     CREATE INDEX album_captures_by_capture ON album_captures (capture_id);
     ",
+    // v4 — qué capturas llevan ya la marca de agua (HU-32).
+    //
+    // # Por qué hay que anotarlo y no se puede mirar la imagen
+    //
+    // La marca se puede aplicar a capturas que ya estaban guardadas, y eso se
+    // hace reescribiendo el archivo. Sin llevar la cuenta, aplicarla dos veces
+    // estamparía dos logos, uno encima de otro y un poco desplazados, y no
+    // habría forma de deshacerlo: el original ya no está.
+    //
+    // Mirar el PNG no responde a la pregunta. Un logo translúcido sobre una
+    // captura cualquiera no deja nada que se pueda reconocer con seguridad, y
+    // equivocarse significa o estampar dos veces o negarse a marcar una imagen
+    // que no lo estaba.
+    //
+    // Guarda **qué logo** se puso, no solo que se puso: cambiar de logo y
+    // volver a aplicar es una petición razonable, y con un booleano no se
+    // podría distinguir de la que ya está marcada con el mismo.
+    "
+    ALTER TABLE captures ADD COLUMN watermark TEXT;
+    ",
 ];
 
 /// Versión del esquema que entiende este binario.
@@ -386,6 +406,47 @@ mod tests {
 
         assert_eq!(vinculos, 0, "el vínculo debería haberse ido con la captura");
         assert_eq!(albumes, 1, "el álbum tiene que sobrevivir a quedarse vacío");
+    }
+
+    #[test]
+    fn migrar_desde_la_version_1_anade_la_columna_de_la_marca() {
+        let connection = en_la_version_1();
+        assert!(
+            connection.execute("SELECT watermark FROM captures", []).is_err(),
+            "la v1 no debería tener la columna todavía"
+        );
+
+        prepare(&connection).unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes, watermark)
+                 VALUES ('C:\\x.png', '2026-01-01T00:00:00+00:00', 'Región', 1, 1, 1, 'logo.png')",
+                [],
+            )
+            .expect("la columna debería existir tras migrar");
+    }
+
+    #[test]
+    fn una_captura_de_antes_no_se_da_por_marcada() {
+        // La columna nace vacía, y eso tiene que significar «sin marca»: si
+        // llegara a leerse como marcada, las capturas de siempre quedarían
+        // fuera de la primera aplicación y el usuario no vería su logo.
+        let connection = en_la_version_1();
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
+                 VALUES ('C:\\vieja.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
+                [],
+            )
+            .unwrap();
+
+        prepare(&connection).unwrap();
+
+        let marca: Option<String> =
+            connection.query_row("SELECT watermark FROM captures", [], |row| row.get(0)).unwrap();
+
+        assert_eq!(marca, None, "una captura anterior a la columna no lleva marca");
     }
 
     #[test]

@@ -4,7 +4,15 @@
   import { onMount } from 'svelte'
 
   import HotkeyField from './HotkeyField.svelte'
-  import { addLogo, assetUrl, cameras, listLogos, removeLogo } from './ipc'
+  import {
+    addLogo,
+    applyWatermarkToLibrary,
+    assetUrl,
+    cameras,
+    countWithoutWatermark,
+    listLogos,
+    removeLogo,
+  } from './ipc'
   import { toAppError } from './types'
   import type {
     CameraCorner,
@@ -16,6 +24,7 @@
     UploadHeader,
     VideoQuality,
     WatermarkCorner,
+    WatermarkStyle,
   } from './types'
 
   interface Props {
@@ -49,6 +58,154 @@
     { value: 'bottomLeft', label: 'Abajo a la izquierda' },
     { value: 'bottomRight', label: 'Abajo a la derecha' },
   ]
+
+  /**
+   * Estilos de marca de agua, con la opacidad y el tamaño que les sientan bien.
+   *
+   * Los números repiten los de `WatermarkStyle` en el núcleo, que es donde
+   * mandan. Aquí están para poder proponerlos al cambiar de estilo sin una ida
+   * y vuelta al backend por cada clic en un desplegable.
+   */
+  const WATERMARK_STYLES: {
+    value: WatermarkStyle
+    label: string
+    hint: string
+    opacity: number
+    scale: number
+  }[] = [
+    {
+      value: 'discreet',
+      label: 'Discreta, sin color',
+      hint: 'En gris y translúcida: se ve sin tapar lo de debajo.',
+      opacity: 35,
+      scale: 12,
+    },
+    {
+      value: 'logo',
+      label: 'Logo en una esquina',
+      hint: 'El logo con sus colores, como una firma.',
+      opacity: 70,
+      scale: 12,
+    },
+    {
+      value: 'tiled',
+      label: 'Repetida en diagonal',
+      hint: 'Por toda la imagen; no se puede quitar recortando.',
+      opacity: 12,
+      scale: 14,
+    },
+    {
+      value: 'centered',
+      label: 'Grande y centrada',
+      hint: 'Una sola, grande, sobre el centro de la imagen.',
+      opacity: 18,
+      scale: 45,
+    },
+  ]
+
+  /**
+   * La explicación del estilo elegido.
+   *
+   * El respaldo es un texto y no `WATERMARK_STYLES[0]` porque indexar una lista
+   * puede dar `undefined` para el compilador, y encadenar un `?.` en la
+   * plantilla solo escondería el hueco: si algún día llegara un estilo que esta
+   * lista no conoce, es mejor una línea que lo diga.
+   */
+  const estilo = $derived(
+    WATERMARK_STYLES.find((each) => each.value === config.watermark.style) ?? {
+      value: config.watermark.style,
+      label: config.watermark.style,
+      hint: 'Estilo desconocido para esta versión de la interfaz.',
+      opacity: config.watermark.opacity,
+      scale: config.watermark.scale,
+    },
+  )
+  /** `true` si el estilo elegido usa la esquina; los demás la ignoran. */
+  const usaEsquina = $derived(
+    config.watermark.style === 'logo' || config.watermark.style === 'discreet',
+  )
+
+  /**
+   * Cambia de estilo y trae consigo su opacidad y su tamaño.
+   *
+   * Sin esto, pasar de una firma de esquina a la marca repetida dejaría la
+   * opacidad de la firma, y la imagen quedaría cubierta de logos sólidos: el
+   * usuario probaría el estilo, vería un desastre y lo descartaría sin saber
+   * que solo había que mover un control.
+   */
+  function cambiaEstilo(value: WatermarkStyle) {
+    const elegido = WATERMARK_STYLES.find((each) => each.value === value)
+    if (elegido === undefined) return
+
+    update({
+      watermark: {
+        ...config.watermark,
+        style: value,
+        opacity: elegido.opacity,
+        scale: elegido.scale,
+      },
+    })
+  }
+
+  // --- Aplicar la marca a lo que ya estaba guardado (HU-32) ---
+
+  /** Cuántas capturas guardadas no llevan la marca actual. */
+  let sinMarca = $state<number | null>(null)
+  let aplicando = $state(false)
+  /** Qué pasó en la última aplicación, para decirlo sin un diálogo. */
+  let notaMarca = $state<string | null>(null)
+
+  /**
+   * Relee cuántas faltan.
+   *
+   * Se pregunta al backend en vez de contar en la interfaz porque la respuesta
+   * depende de qué logo está elegido ahora, y esa comparación vive en la
+   * biblioteca.
+   */
+  async function cuentaPendientes() {
+    try {
+      sinMarca = await countWithoutWatermark()
+    } catch {
+      // Que no se pueda contar no es motivo para romper la pantalla de
+      // ajustes; simplemente no se ofrece el botón.
+      sinMarca = null
+    }
+  }
+
+  $effect(() => {
+    // Cambiar de logo cambia la cuenta: lo que ya llevaba el logo anterior
+    // vuelve a estar pendiente.
+    void config.watermark.logo
+    void config.watermark.enabled
+    void cuentaPendientes()
+  })
+
+  /** Estampa la marca en las capturas ya guardadas, tras confirmarlo. */
+  async function aplicaALoGuardado() {
+    const total = sinMarca ?? 0
+    if (total === 0) return
+
+    const seguro = confirm(
+      `Se va a estampar la marca en ${total} ${total === 1 ? 'captura ya guardada' : 'capturas ya guardadas'}.\n\n` +
+        'Se modifican los archivos en disco y no se puede deshacer: la imagen sin marca deja de existir.',
+    )
+    if (!seguro) return
+
+    aplicando = true
+    notaMarca = null
+    try {
+      const hechas = await applyWatermarkToLibrary()
+      notaMarca =
+        hechas === total
+          ? `Marca aplicada a ${hechas} ${hechas === 1 ? 'captura' : 'capturas'}.`
+          : `Marca aplicada a ${hechas} de ${total}. El resto no se pudo abrir o el logo no cabía; el registro dice cuáles.`
+      await cuentaPendientes()
+    } catch (failure) {
+      logoError = toAppError(failure).message
+    } finally {
+      aplicando = false
+    }
+  }
 
   // --- Logos de la marca de agua (HU-32) ---
 
@@ -322,21 +479,45 @@
     {/if}
 
     <label class="row">
-      <span class="name">Esquina</span>
+      <span class="name">Estilo</span>
       <span class="control">
         <select
-          value={config.watermark.corner}
-          onchange={(e) =>
-            update({
-              watermark: { ...config.watermark, corner: e.currentTarget.value as WatermarkCorner },
-            })}
+          value={config.watermark.style}
+          onchange={(e) => cambiaEstilo(e.currentTarget.value as WatermarkStyle)}
         >
-          {#each WATERMARK_CORNERS as corner (corner.value)}
-            <option value={corner.value}>{corner.label}</option>
+          {#each WATERMARK_STYLES as each (each.value)}
+            <option value={each.value}>{each.label}</option>
           {/each}
         </select>
       </span>
     </label>
+    <p class="hint">{estilo.hint}</p>
+
+    <!--
+      La esquina solo se enseña cuando el estilo la usa (HU-32).
+
+      Un control que no hace nada es peor que no tenerlo: quien cambia la
+      esquina con la marca repetida por toda la imagen cree que ha hecho algo y
+      no ha pasado nada.
+    -->
+    {#if usaEsquina}
+      <label class="row">
+        <span class="name">Esquina</span>
+        <span class="control">
+          <select
+            value={config.watermark.corner}
+            onchange={(e) =>
+              update({
+                watermark: { ...config.watermark, corner: e.currentTarget.value as WatermarkCorner },
+              })}
+          >
+            {#each WATERMARK_CORNERS as corner (corner.value)}
+              <option value={corner.value}>{corner.label}</option>
+            {/each}
+          </select>
+        </span>
+      </label>
+    {/if}
 
     <label class="row">
       <span class="name">Tamaño</span>
@@ -384,6 +565,40 @@
         <span class="value data">{config.watermark.opacity} %</span>
       </span>
     </label>
+
+    <!--
+      Aplicar la marca a lo que ya estaba guardado (HU-32).
+
+      Se reportó que la marca «solo se muestra para las imágenes en adelante» y
+      que al ser una configuración debería valer también para las que ya
+      estaban. Vale, pero no puede pasar solo al activar la casilla: reescribe
+      los archivos del usuario y no hay vuelta atrás. Por eso es un botón
+      aparte, que dice cuántas va a tocar antes de tocarlas.
+    -->
+    {#if config.watermark.enabled && config.watermark.logo !== null}
+      <div class="row">
+        <span class="name">Capturas ya guardadas</span>
+        <span class="control">
+          {#if sinMarca === null}
+            <span class="hint">No se pudo consultar la biblioteca.</span>
+          {:else if sinMarca === 0}
+            <span class="hint">Todas llevan ya esta marca.</span>
+          {:else}
+            <button type="button" disabled={aplicando} onclick={() => void aplicaALoGuardado()}>
+              {aplicando ? 'Aplicando…' : `Aplicar a ${sinMarca}`}
+            </button>
+          {/if}
+        </span>
+      </div>
+      {#if sinMarca !== null && sinMarca > 0}
+        <p class="hint">
+          Modifica los archivos en disco y no se puede deshacer. Las nuevas se marcan solas.
+        </p>
+      {/if}
+      {#if notaMarca !== null}
+        <p class="hint" role="status">{notaMarca}</p>
+      {/if}
+    {/if}
   </section>
 
   <section>
