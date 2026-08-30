@@ -7,7 +7,8 @@ use snat_core::Rect;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetWindowLongPtrW, IsWindowVisible, WS_EX_TOOLWINDOW,
+    ANIMATIONINFO, GWL_EXSTYLE, GetWindowLongPtrW, IsWindowVisible, SPI_GETANIMATION,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW, WS_EX_TOOLWINDOW,
 };
 use xcap::Window;
 
@@ -166,6 +167,52 @@ pub fn capture_window(id: u32) -> Result<Screenshot> {
     ))
 }
 
+/// Cuánto se le deja al sistema para terminar de desvanecer una ventana.
+///
+/// Es un número **medido, no supuesto**. Con la ventana al frente se pidió una
+/// región y se miró el escritorio congelado: sin espera extra Snat salía; con 60
+/// ms seguía saliendo, casi transparente del todo; con 250 ms el escritorio
+/// salía limpio. La animación de Windows dura del orden de 200 ms, y 300 deja
+/// margen sin que se note al usar la aplicación.
+const ANIMATION_SETTLE: Duration = Duration::from_millis(300);
+
+/// `true` si Windows tiene activadas las animaciones de ventana.
+///
+/// Se pregunta para no pagar [`ANIMATION_SETTLE`] cuando no hay nada que
+/// esperar: con las animaciones desactivadas —algo habitual en equipos de
+/// trabajo y en máquinas virtuales— la ventana desaparece de golpe y la captura
+/// puede salir enseguida.
+///
+/// Si el sistema no contesta se asume que sí anima: esperar de más cuesta una
+/// fracción de segundo, y esperar de menos mete a Snat en la captura del
+/// usuario.
+#[must_use]
+pub fn system_animates_windows() -> bool {
+    let mut info = ANIMATIONINFO {
+        cbSize: u32::try_from(size_of::<ANIMATIONINFO>()).unwrap_or(8),
+        iMinAnimate: 0,
+    };
+
+    // SAFETY: se pasa el tamaño real de la estructura, que es lo que la API usa
+    // para saber qué versión de `ANIMATIONINFO` recibe.
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETANIMATION,
+            info.cbSize,
+            Some(std::ptr::from_mut(&mut info).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+
+    match ok {
+        Ok(()) => info.iMinAnimate != 0,
+        Err(err) => {
+            tracing::debug!(?err, "no se pudo consultar si el sistema anima las ventanas");
+            true
+        }
+    }
+}
+
 /// Espera a que una ventana haya desaparecido de la pantalla.
 ///
 /// Devuelve `true` si se fue dentro del plazo, y `false` si se agotó.
@@ -186,8 +233,12 @@ pub fn capture_window(id: u32) -> Result<Screenshot> {
 /// visible, y luego a que el compositor termine la pasada en la que la retira.
 /// `DwmFlush` bloquea exactamente hasta eso.
 ///
+/// Y después espera a que termine la animación, que es lo que faltaba y hacía
+/// que el defecto siguiera vivo; está contado abajo, en el cuerpo.
+///
 /// El plazo es un tope de seguridad, no el mecanismo: si Windows no contestara,
-/// vale más capturar de más que quedarse colgado.
+/// vale más capturar de más que quedarse colgado. **No cubre la espera de la
+/// animación**, que va aparte y no depende de que la ventana tarde en irse.
 #[must_use]
 pub fn wait_until_gone(id: u32, timeout: Duration) -> bool {
     let hwnd = HWND(id as usize as *mut core::ffi::c_void);
@@ -213,6 +264,31 @@ pub fn wait_until_gone(id: u32, timeout: Duration) -> bool {
     // que se compone ya sin ella.
     for _ in 0..2 {
         // SAFETY: no tiene precondiciones; devuelve error si DWM está apagado.
+        let _ = unsafe { DwmFlush() };
+    }
+
+    // Y ahora lo que faltaba: **la animación**.
+    //
+    // Todo lo de arriba se quedaba corto y el defecto seguía ahí. Windows no
+    // retira una ventana con el foco, la desvanece, y el estilo de visible se va
+    // en el primer instante: `IsWindowVisible` dice que no está y los `DwmFlush`
+    // pasan mientras el compositor sigue pintando una copia cada vez más
+    // translúcida. La captura la pillaba a medias.
+    //
+    // Así lo describió quien lo encontró: «se puede ver con transparencia el
+    // programa Snat». Solo pasa con el foco puesto —el caso de siempre, porque
+    // el usuario acaba de pulsar el botón— y por eso parecía aleatorio.
+    //
+    // Se intentaron antes dos caminos que **no funcionaron**, y conviene que
+    // conste para no repetirlos: `DWMWA_TRANSITIONS_FORCEDISABLED` no evita esta
+    // animación, y `WDA_EXCLUDEFROMCAPTURE` tampoco la quita de la imagen. Las
+    // dos llamadas devolvían éxito y la ventana seguía saliendo, porque lo que
+    // se compone es una copia que ya no está atada a la ventana.
+    if system_animates_windows() {
+        std::thread::sleep(ANIMATION_SETTLE);
+
+        // Un flush más, para capturar sobre una composición ya sin rastro.
+        // SAFETY: igual que arriba.
         let _ = unsafe { DwmFlush() };
     }
 
@@ -274,6 +350,26 @@ mod tests {
     #[ignore = "necesita una sesión interactiva con ventanas abiertas"]
     fn enumeration_finds_at_least_one_window() {
         assert!(!list_windows().unwrap().is_empty());
+    }
+
+    #[test]
+    fn preguntar_por_las_animaciones_del_sistema_siempre_contesta() {
+        // No se comprueba el valor —depende de cómo tenga configurado Windows
+        // quien ejecute esto— sino que la consulta no revienta ni se cuelga: de
+        // ella depende que la captura espere o no, y en el peor caso tiene que
+        // dar `true`, que es el lado seguro.
+        let _: bool = system_animates_windows();
+    }
+
+    #[test]
+    fn la_espera_de_la_animacion_cubre_lo_que_se_midio() {
+        // El número salió de mirar el escritorio congelado: con 60 ms Snat
+        // seguía saliendo y con 250 ya no. Si alguien lo baja por debajo de eso
+        // el defecto vuelve, y vuelve de forma intermitente, que es la peor.
+        assert!(
+            ANIMATION_SETTLE >= Duration::from_millis(250),
+            "por debajo de 250 ms la ventana volvía a salir en la captura"
+        );
     }
 
     #[test]

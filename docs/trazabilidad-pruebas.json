@@ -1,7 +1,7 @@
 {
   "fecha": "sin fecha",
-  "total": 994,
-  "pasan": 994,
+  "total": 995,
+  "pasan": 995,
   "fallan": 0,
   "ignoradas": 0,
   "uso": {
@@ -32,7 +32,7 @@
       "uso": 1
     },
     "HU-03": {
-      "pasan": 10,
+      "pasan": 11,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -1010,6 +1010,13 @@
       "hu": "HU-03",
       "origen": "Rust · snat_capture",
       "modulo": "window",
+      "nombre": "window::tests::la_espera_de_la_animacion_cubre_lo_que_se_midio",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-03",
+      "origen": "Rust · snat_capture",
+      "modulo": "window",
       "nombre": "window::tests::label_falls_back_to_the_app_name",
       "resultado": "Pasa"
     },
@@ -1038,14 +1045,14 @@
       "hu": "HU-03",
       "origen": "Rust · snat_capture",
       "modulo": "window",
-      "nombre": "window::tests::the_frontmost_window_can_be_captured",
+      "nombre": "window::tests::preguntar_por_las_animaciones_del_sistema_siempre_contesta",
       "resultado": "Pasa"
     },
     {
       "hu": "HU-03",
       "origen": "Rust · snat_capture",
       "modulo": "window",
-      "nombre": "window::tests::todas_las_ventanas_ofrecidas_se_pueden_capturar",
+      "nombre": "window::tests::the_frontmost_window_can_be_captured",
       "resultado": "Pasa"
     },
     {
