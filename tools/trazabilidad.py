@@ -62,6 +62,9 @@ POR_MODULO: dict[str, str] = {
     "monitor": "HU-01",
     "flow": "HU-01",
     "window": "HU-03",
+    # La comprobación de ventana en otro proceso protege la panorámica, que es
+    # el único sitio que captura una ventana con WGC. Ver la incidencia 0001.
+    "sonda": "HU-05",
     "region": "HU-02",
     "scroll": "HU-04",
     "stitch": "HU-04",

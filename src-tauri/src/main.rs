@@ -21,6 +21,7 @@ mod logos;
 mod overlay;
 mod preview;
 mod share;
+mod sonda;
 mod state;
 mod tray;
 mod upload;
@@ -30,7 +31,31 @@ use tracing_subscriber::EnvFilter;
 
 use crate::state::AppState;
 
+/// El identificador de ventana que este proceso viene a probar, si es que viene
+/// a eso (incidencia 0001).
+///
+/// Se lee de los argumentos a mano en vez de con un analizador: es una única
+/// bandera interna, que Snat se pasa a sí mismo y nadie más escribe.
+fn ventana_a_probar() -> Option<u32> {
+    let mut args = std::env::args().skip(1);
+    let bandera = args.next()?;
+    if bandera != sonda::FLAG {
+        return None;
+    }
+    args.next()?.parse().ok()
+}
+
 fn main() {
+    // Antes que nada: ¿me estoy llamando a mí mismo para probar una ventana?
+    //
+    // Va lo primero y sin inicializar nada —ni trazas, ni ventana, ni bandeja—
+    // porque este proceso existe para una sola cosa y puede morir haciéndola.
+    // Arrancar la aplicación entera para eso costaría segundos y dejaría un
+    // icono de bandeja parpadeando en cada comprobación. Ver `sonda`.
+    if let Some(id) = ventana_a_probar() {
+        std::process::exit(sonda::probar_y_salir(id));
+    }
+
     init_tracing();
 
     if let Err(err) = preview::purge_stale() {

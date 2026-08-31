@@ -1,8 +1,8 @@
 # Incidencia 0001 — Snat se cierra de golpe
 
 - **Abierta:** 2026-08-26
-- **Estado:** cuatro causas cerradas; la quinta —la captura que aborta el
-  proceso— con dos disparadores quitados pero **la fragilidad de fondo sigue**
+- **Estado:** cerrada. Las cinco causas, incluida la captura que abortaba el
+  proceso
 - **Reportado por:** el usuario («se crashea y se cierra el Snat»), al capturar
   imagen, al grabar pantalla y en el editor o la galería.
 
@@ -221,27 +221,46 @@ capturando "" (app "Windows Explorer")
 fatal runtime error: Rust cannot catch foreign exceptions, aborting
 ```
 
-## Lo que sigue abierto
+## La quinta causa, cerrada: la captura sale del proceso
 
-**Se han quitado dos disparadores, no la fragilidad.**
-
-El problema de fondo es que `capture_image` puede lanzar una excepción del
+El problema de fondo era que `capture_image` puede lanzar una excepción del
 sistema, y una excepción del sistema en Rust **no se puede atrapar**: no hay
 `Result` que devolver ni `catch_unwind` que valga —ese es literalmente el
-mensaje— y el proceso muere. Cualquier ventana que Windows Graphics Capture
-rechace de esa manera se lleva Snat por delante.
+mensaje— y el proceso muere.
 
-Los dos filtros reducen mucho la superficie: dejan la lista en lo que el sistema
-considera ventanas de aplicación, que es lo que se le debería ofrecer al usuario.
-Pero no es una demostración de que no quede ninguna más.
+Los dos filtros de antes reducían la superficie pero no demostraban nada: dejaban
+la lista en lo que el sistema considera ventanas de aplicación, y cualquier otra
+que WGC rechazara seguía pudiendo llevarse Snat.
 
-Un arreglo de la clase, y no del caso, pasa por que la captura no comparta
-proceso con la aplicación: llamarla desde un proceso hijo y tratar su muerte como
-un error. Es un cambio de calado y no se ha hecho aquí.
+### Dónde estaba el riesgo de verdad
 
-Mientras tanto, `todas_las_ventanas_ofrecidas_se_pueden_capturar` recorre la
-lista real y la captura entera. Si aparece otro disparador, esa prueba lo dice
-—abortando, que es lo que pasa— y nombra la ventana en su última línea.
+Al ir a arreglarlo se miró quién captura ventanas con WGC en la aplicación, y
+resultó ser **un solo sitio**: la panorámica (HU-05). La captura de ventana
+corriente no pasa por ahí —recorta el escritorio que congela el overlay— y la de
+monitores es otra ruta. Eso acotó el arreglo a un punto en vez de a todos.
+
+### El arreglo
+
+Antes de abrir una panorámica, Snat se llama a sí mismo con `--probar-ventana
+<id>`. Ese proceso intenta la captura y sale con cero si lo consigue. Si la
+ventana revienta, **revienta él**: aquí solo se ve un código de salida distinto,
+que es una respuesta, y el usuario recibe un error en vez de perder la
+aplicación. Ver `src-tauri/src/sonda.rs`.
+
+Se prueba y no se captura entera fuera porque la panorámica es una sesión con
+estado —fotogramas que se acumulan, un desplazamiento que se deduce— y sacarla
+de proceso obligaría a serializar todo eso en cada paso. Probar la ventana que
+el usuario acaba de elegir cuesta un proceso y quita el disparador.
+
+### Lo que esto no promete
+
+Que una ventana que pasó la prueba no pueda empezar a fallar después: una que
+cambiara de modo gráfico a mitad, por ejemplo. No se conoce ningún caso así.
+
+Y `todas_las_ventanas_ofrecidas_se_pueden_capturar` sigue recorriendo la lista
+real: es una prueba, corre fuera de la aplicación, y si aparece un disparador
+nuevo lo dice abortando y nombrando la ventana. Que esa prueba aborte ya no
+significa que la aplicación pueda caerse por lo mismo.
 
 ## Cómo comprobarlo
 

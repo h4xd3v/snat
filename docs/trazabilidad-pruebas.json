@@ -1,7 +1,7 @@
 {
   "fecha": "sin fecha",
-  "total": 1029,
-  "pasan": 1029,
+  "total": 1052,
+  "pasan": 1052,
   "fallan": 0,
   "ignoradas": 0,
   "uso": {
@@ -32,7 +32,7 @@
       "uso": 1
     },
     "HU-03": {
-      "pasan": 11,
+      "pasan": 12,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -46,7 +46,7 @@
       "uso": 0
     },
     "HU-05": {
-      "pasan": 9,
+      "pasan": 12,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -249,7 +249,7 @@
       "uso": 0
     },
     "—": {
-      "pasan": 119,
+      "pasan": 138,
       "fallan": 0,
       "ignoradas": 0,
       "veredicto": "Pasan",
@@ -1087,6 +1087,13 @@
       "hu": "HU-03",
       "origen": "Rust · snat_capture",
       "modulo": "window",
+      "nombre": "window::tests::todas_las_ventanas_ofrecidas_se_pueden_capturar",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-03",
+      "origen": "Rust · snat_capture",
+      "modulo": "window",
       "nombre": "window::tests::window_at_falls_through_to_the_window_below",
       "resultado": "Pasa"
     },
@@ -1459,6 +1466,27 @@
       "origen": "Rust · snat_capture",
       "modulo": "stitch",
       "nombre": "stitch::tests::una_imagen_sin_anchura_no_cierra_el_programa",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-05",
+      "origen": "Rust · snat",
+      "modulo": "sonda",
+      "nombre": "sonda::tests::el_mecanismo_de_lanzar_y_esperar_funciona",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-05",
+      "origen": "Rust · snat",
+      "modulo": "sonda",
+      "nombre": "sonda::tests::ninguna_ventana_del_escritorio_se_lleva_este_proceso",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "HU-05",
+      "origen": "Rust · snat",
+      "modulo": "sonda",
+      "nombre": "sonda::tests::probar_una_ventana_inexistente_responde_que_no",
       "resultado": "Pasa"
     },
     {
@@ -6688,6 +6716,139 @@
       "origen": "Rust · muestras_marca",
       "modulo": "muestras_marca",
       "nombre": "una_muestra_por_estilo",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "buscar_con_filtros_absurdos_no_revienta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "cada_estilo_de_marca_da_numeros_utilizables",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "estampar_dos_veces_seguidas_no_revienta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "guardar_y_volver_a_leer_deja_la_configuracion_igual",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "la_configuracion_de_fabrica_se_valida_a_si_misma",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "la_marca_repetida_termina_en_un_tiempo_razonable",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "los_nombres_dificiles_no_revientan_los_albumes",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "los_numeros_fuera_de_rango_no_revientan_al_leerse",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "ningun_estilo_revienta_con_ajustes_en_los_extremos",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "ningun_estilo_revienta_con_medidas_absurdas",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "operar_sobre_capturas_y_albumes_que_no_existen_devuelve_error",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "un_array_vacio_se_lee_como_la_configuracion_de_fabrica",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "un_documento_de_edicion_raro_se_guarda_y_se_lee_tal_cual",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "un_estilo_de_marca_desconocido_no_tumba_la_configuracion",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "un_json_roto_da_error_y_no_panico",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "una_captura_altisima_o_anchisima_no_revienta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "una_captura_borrada_deja_su_edicion_y_su_album_en_orden",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "una_configuracion_vacia_o_a_medias_no_revienta",
+      "resultado": "Pasa"
+    },
+    {
+      "hu": "—",
+      "origen": "Rust · sin_crasheos",
+      "modulo": "sin_crasheos",
+      "nombre": "una_tanda_vacia_o_gigante_no_revienta",
       "resultado": "Pasa"
     },
     {
