@@ -809,20 +809,43 @@ prueba(
 
 prueba(
   'un álbum agrupa capturas y enseña solo las suyas',
-  'HU-31: álbumes de proyecto y borrado en lote',
+  'HU-31: álbumes de proyecto, elegidos desde un desplegable buscable',
   async (app) => {
-    // El recorrido que describió el usuario: abre un proyecto, marca lo que es
-    // suyo, lo mete, y ve solo eso.
-    //
-    // Se hace por la interfaz y no llamando al backend: los comandos ya tienen
-    // sus pruebas, y lo que aquí puede romperse es la costura —que el filtro
-    // llegue con el álbum puesto, que la lista se refresque, que la selección
-    // se vacíe— que ninguna prueba de módulo alcanza.
+    // El recorrido que describió el usuario: abre un proyecto, marca lo suyo,
+    // lo mete, y ve solo eso. Reescrita para el desplegable: etiquetas y álbumes
+    // dejaron de ser un chip cada uno —no escalaba— y pasaron a MenuBuscable.
     if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
     if (!(await app.evalua(espera("document.querySelectorAll('.grid > li').length > 0"))))
       throw new Error('la biblioteca salió vacía; haz alguna captura antes')
 
     const nombre = `Prueba de uso ${process.pid}`
+
+    // Cerrar cualquier campo de crear álbum que dejara abierto una pasada
+    // anterior: si está abierto, en su sitio no está el botón «+ Álbum» y el
+    // primer paso falla por un estado que no es de esta prueba.
+    await app.evalua(`(() => {
+      const campo = document.querySelector('.new-album')
+      if (campo) campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      return true
+    })()`)
+    await app.evalua(espera('true', 1))
+
+    // Abre el desplegable cuyo disparador empieza por el texto dado.
+    const abreMenu = (texto) => `(() => {
+      const disp = [...document.querySelectorAll('.menu .disparador')]
+        .find((b) => b.querySelector('.texto')?.textContent.trim().startsWith(${JSON.stringify(texto)}))
+      if (!disp) return false
+      disp.click()
+      return true
+    })()`
+    // Elige, dentro de un desplegable abierto, la opción que incluye el texto.
+    const eligeOpcion = (parte) => `(() => {
+      const op = [...document.querySelectorAll('.menu .panel .opcion')]
+        .find((o) => o.querySelector('.texto')?.textContent.includes(${JSON.stringify(parte)}))
+      if (!op) return false
+      op.click()
+      return true
+    })()`
 
     // Crear el álbum. El campo aparece al pulsar «+ Álbum».
     if (!(await app.evalua(pulsa('+ Álbum')))) throw new Error('no hay botón para crear un álbum')
@@ -839,72 +862,108 @@ prueba(
       return true
     })()`)
 
-    const existe = `[...document.querySelectorAll('.albums .chip')]
-      .some((b) => b.textContent.includes(${JSON.stringify(nombre)}))`
-    if (!(await app.evalua(espera(existe, 8)))) {
+    // Que se creó se comprueba abriendo el desplegable de álbumes y buscándolo.
+    if (!(await app.evalua(espera(abreMenu('Álbum'), 8))))
+      throw new Error('no hay desplegable de álbumes')
+    const estaEnLaLista = `[...document.querySelectorAll('.menu .panel .opcion .texto')]
+      .some((t) => t.textContent.includes(${JSON.stringify(nombre)}))`
+    if (!(await app.evalua(espera(estaEnLaLista, 8)))) {
       const hay = await app.evalua(
-        `JSON.stringify([...document.querySelectorAll('.albums .chip')].map((b) => b.textContent.trim()))`,
+        `JSON.stringify([...document.querySelectorAll('.menu .panel .opcion .texto')].map((t) => t.textContent.trim()))`,
       )
-      throw new Error(`el álbum no llegó a crearse; en la fila hay: ${hay}`)
+      throw new Error(`el álbum no salió en el desplegable; hay: ${hay}`)
     }
+    // Cerrar el desplegable antes de seguir: el fondo tapa la galería.
+    await app.evalua(`document.querySelector('.menu .fondo')?.click()`)
 
     try {
-      // Marcar la primera captura y meterla. El botón lleva el nombre del
-      // álbum, así que buscarlo por texto comprueba de paso que la fila de
-      // acciones se rellena con los álbumes que hay.
       const total = await app.evalua(`document.querySelectorAll('.grid > li').length`)
+
+      // Marcar la primera captura y meterla con el desplegable «Mover a…».
       await app.evalua(`(() => {
-        const casilla = document.querySelector('.grid > li .pick input[type=checkbox]')
-        casilla.click()
+        document.querySelector('.grid > li .pick input[type=checkbox]').click()
         return true
       })()`)
+      if (!(await app.evalua(espera(abreMenu('Mover a'), 5))))
+        throw new Error('marcar una captura no ofrece moverla a un álbum')
+      if (!(await app.evalua(espera(eligeOpcion(nombre), 5))))
+        throw new Error('el álbum no aparece en «Mover a…»')
 
-      const meter = `[...document.querySelectorAll('.filters button')]
-        .find((b) => b.textContent.trim() === ${JSON.stringify(`→ ${nombre}`)})`
-      if (!(await app.evalua(espera(`${meter} !== undefined`, 5))))
-        throw new Error('marcar una captura no ofrece meterla en el álbum')
-      await app.evalua(`(${meter})?.click()`)
+      // Filtrar por ese álbum y comprobar que la galería se queda con una.
+      if (!(await app.evalua(espera(abreMenu('Álbum'), 5))))
+        throw new Error('no se pudo reabrir el desplegable de álbumes')
+      if (!(await app.evalua(espera(eligeOpcion(nombre), 5))))
+        throw new Error('el álbum no aparece para filtrar')
 
-      // Ver el álbum: tiene que quedarse con menos de las que había.
-      //
-      // El contador se lee del `<span class="count">` y no del texto del botón
-      // entero: el nombre lleva el número de proceso, así que buscar «1» en
-      // todo el texto se cumpliría solo, sin comprobar nada.
-      const chip = `[...document.querySelectorAll('.albums .chip')]
-        .find((b) => b.textContent.includes(${JSON.stringify(nombre)}))`
-      const cuenta = `(${chip})?.querySelector('.count')?.textContent.trim()`
-      if (!(await app.evalua(espera(`${cuenta} === '1'`, 8)))) {
-        const dice = await app.evalua(`String(${cuenta})`)
-        throw new Error(`el álbum tenía que contar 1 captura y cuenta ${dice}`)
-      }
-
-      await app.evalua(`(${chip})?.click()`)
       if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li').length === 1`, 8)))) {
         const ahora = await app.evalua(`document.querySelectorAll('.grid > li').length`)
-        throw new Error(
-          `ver el álbum tenía que enseñar 1 captura de las ${total} y enseña ${ahora}`,
-        )
+        throw new Error(`ver el álbum tenía que enseñar 1 de las ${total} y enseña ${ahora}`)
       }
     } finally {
-      // El álbum se borra pase lo que pase: una prueba que deja rastro en la
-      // biblioteca del usuario ensucia su pantalla en cada pasada.
-      await app.evalua(`(() => {
-        const chip = [...document.querySelectorAll('.albums .chip')]
-          .find((b) => b.textContent.includes(${JSON.stringify(nombre)}))
-        if (chip && chip.getAttribute('aria-pressed') !== 'true') chip.click()
-        return true
-      })()`)
-      await app.evalua(espera('true', 1))
-      // `confirm` se responde que sí antes de pulsar: el diálogo del navegador
-      // bloquea el hilo y desde aquí no se puede contestar.
+      // Borrar el álbum pase lo que pase. Con uno activo el botón «Borrar «…»»
+      // es fijo; si el filtro no quedó puesto, se elige antes.
       await app.evalua(`window.confirm = () => true`)
+      const borrar = `[...document.querySelectorAll('.albums button')]
+        .find((b) => b.textContent.trim().startsWith('Borrar «'))`
+      if (!(await app.evalua(`${borrar} !== undefined`))) {
+        await app.evalua(abreMenu('Álbum'))
+        await app.evalua(espera('true', 1))
+        await app.evalua(eligeOpcion(nombre))
+      }
+      await app.evalua(`(${borrar})?.click()`)
+      await app.evalua(espera('true', 1))
+    }
+  },
+)
+
+prueba(
+  'la barra de filtros no crece con el número de etiquetas ni de álbumes',
+  'HU-31/26: el filtro es un desplegable de tamaño fijo, no una fila de chips',
+  async (app) => {
+    // El defecto reportado: «las etiquetas y los álbumes se van agregando en la
+    // misma ventana… la interfaz se va llenando y no es escalable». Lo que se
+    // comprueba es la propiedad que lo arregla: los botones de la barra son un
+    // número fijo, no uno por dato.
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+    await app.evalua(espera('true', 1))
+
+    const conteo = JSON.parse(
       await app.evalua(`(() => {
-        const borrar = [...document.querySelectorAll('.albums button')]
-          .find((b) => b.textContent.trim().startsWith('Borrar «'))
-        if (borrar) borrar.click()
-        return true
-      })()`)
-      await app.evalua(espera(`!(${existe})`, 8))
+        const barras = [...document.querySelectorAll('.filters')]
+        let botones = 0
+        for (const barra of barras) {
+          for (const b of barra.children) {
+            if (b.tagName === 'BUTTON') botones += 1
+            if (b.classList.contains('menu')) botones += 1
+          }
+        }
+        return JSON.stringify({
+          desplegables: document.querySelectorAll('.filters .menu').length,
+          botonesEnBarra: botones,
+        })
+      })()`),
+    )
+
+    // Los desplegables son a lo sumo tres —etiqueta, álbum, mover a— y aparecen
+    // solo si hay datos o selección. Lo que no puede pasar es que haya decenas.
+    if (conteo.desplegables > 3) {
+      throw new Error(
+        `la barra tiene ${conteo.desplegables} desplegables; deberían ser como mucho 3 ` +
+          '(etiqueta, álbum, mover a)',
+      )
+    }
+
+    // Y ninguna etiqueta o álbum debe estar suelto en la barra como chip con
+    // contador: si el desplegable funciona, viven dentro de su panel.
+    const chipsSueltos = await app.evalua(
+      `[...document.querySelectorAll('.filters > button.chip')]
+        .filter((b) => b.querySelector('.count') !== null).length`,
+    )
+    if (chipsSueltos > 0) {
+      throw new Error(
+        `hay ${chipsSueltos} chips con contador sueltos en la barra: las etiquetas o ` +
+          'los álbumes se están pintando en fila otra vez',
+      )
     }
   },
 )

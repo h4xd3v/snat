@@ -51,6 +51,7 @@
     type WatermarkConfig,
   } from './types'
   import Marca from './Marca.svelte'
+  import MenuBuscable from './MenuBuscable.svelte'
   import { open as pickFiles } from '@tauri-apps/plugin-dialog'
   import { getCurrentWebview } from '@tauri-apps/api/webview'
 
@@ -597,17 +598,22 @@
       {importing ? 'Añadiendo…' : 'Importar imágenes…'}
     </button>
 
-    {#each tags as [name, count] (name)}
-      <button
-        type="button"
-        class="chip"
-        class:active={activeTag === name}
-        aria-pressed={activeTag === name}
-        onclick={() => (activeTag = activeTag === name ? null : name)}
-      >
-        {name}<span class="count">{count}</span>
-      </button>
-    {/each}
+    <!--
+      Las etiquetas van en un desplegable buscable y no en un chip cada una.
+
+      Con tres etiquetas una fila de chips va bien; con trescientas la barra se
+      llena y deja de servir —fue lo que se reportó—. El desplegable ocupa
+      siempre lo mismo. Ver `MenuBuscable`.
+    -->
+    {#if tags.length > 0}
+      <MenuBuscable
+        label="Etiqueta"
+        placeholder="Buscar etiqueta…"
+        opciones={tags.map(([name, count]) => ({ id: name, label: name, count }))}
+        selectedId={activeTag}
+        onelegir={(id) => (activeTag = id)}
+      />
+    {/if}
   </div>
 
   <!--
@@ -618,40 +624,28 @@
     reúne un proyecto. En la misma fila, «Rimac» etiqueta y «Rimac» álbum serían
     dos botones idénticos con efectos distintos.
   -->
+  <!--
+    Los álbumes van aparte de las etiquetas (HU-31): se parecen —los dos
+    filtran— pero la etiqueta describe una captura y el álbum reúne un proyecto.
+
+    Y como las etiquetas, en un desplegable buscable en vez de un chip cada uno,
+    por el mismo motivo de que no escalaba. Renombrar y borrar dejaron de ser
+    acciones sobre un chip (doble clic sobre algo que ya no existe) y pasan a ser
+    botones fijos del álbum que se está mirando: aparecen solo cuando hay uno
+    activo, así que la barra no crece con el número de álbumes.
+  -->
   <div class="filters albums">
     <span class="rotulo">Álbumes</span>
 
-    {#each albums as each (each.id)}
-      {#if renamingAlbum === each.id}
-        <input
-          class="new-album"
-          value={renameDraft}
-          maxlength="60"
-          aria-label="Nuevo nombre del álbum"
-          oninput={(event) => (renameDraft = event.currentTarget.value)}
-          onkeydown={(event) => {
-            if (event.key === 'Enter') void saveRename(each.id)
-            if (event.key === 'Escape') renamingAlbum = null
-          }}
-          onblur={() => void saveRename(each.id)}
-        />
-      {:else}
-        <button
-          type="button"
-          class="chip album"
-          class:active={activeAlbum === each.id}
-          aria-pressed={activeAlbum === each.id}
-          title="Ver solo las capturas de «{each.name}». Doble clic para cambiarle el nombre."
-          onclick={() => (activeAlbum = activeAlbum === each.id ? null : each.id)}
-          ondblclick={() => {
-            renamingAlbum = each.id
-            renameDraft = each.name
-          }}
-        >
-          {each.name}<span class="count">{each.total}</span>
-        </button>
-      {/if}
-    {/each}
+    {#if albums.length > 0}
+      <MenuBuscable
+        label="Álbum"
+        placeholder="Buscar álbum…"
+        opciones={albums.map((a) => ({ id: String(a.id), label: a.name, count: a.total }))}
+        selectedId={activeAlbum === null ? null : String(activeAlbum)}
+        onelegir={(id) => (activeAlbum = id === null ? null : Number(id))}
+      />
+    {/if}
 
     {#if draftAlbum === null}
       <button
@@ -681,6 +675,33 @@
     {/if}
 
     {#if album !== null}
+      {#if renamingAlbum === album.id}
+        <input
+          class="new-album"
+          value={renameDraft}
+          maxlength="60"
+          aria-label="Nuevo nombre del álbum"
+          oninput={(event) => (renameDraft = event.currentTarget.value)}
+          onkeydown={(event) => {
+            if (event.key === 'Enter') void saveRename(album.id)
+            if (event.key === 'Escape') renamingAlbum = null
+          }}
+          onblur={() => void saveRename(album.id)}
+        />
+      {:else}
+        <button
+          type="button"
+          class="chip"
+          title="Cambiar el nombre de «{album.name}»"
+          onclick={() => {
+            renamingAlbum = album.id
+            renameDraft = album.name
+          }}
+        >
+          Renombrar
+        </button>
+      {/if}
+
       <button
         type="button"
         class="clear"
@@ -696,18 +717,24 @@
     {#if chosen.length > 0}
       <span class="rotulo">{chosen.length} marcada{chosen.length === 1 ? '' : 's'}</span>
 
-      {#each albums as each (each.id)}
-        {#if each.id !== activeAlbum}
-          <button
-            type="button"
-            class="chip"
-            title="Mete las marcadas en «{each.name}». Una captura puede estar en varios álbumes."
-            onclick={() => void fileChosen(each.id)}
-          >
-            → {each.name}
-          </button>
-        {/if}
-      {/each}
+      <!--
+        «Mover a un álbum» también era un botón por álbum, y crecía igual. Mismo
+        desplegable, en modo acción: no marca ninguno como activo —por eso
+        `selectedId={null}`— y cada elección mete las marcadas y cierra.
+      -->
+      {#if albums.some((a) => a.id !== activeAlbum)}
+        <MenuBuscable
+          label="Mover a…"
+          placeholder="Buscar álbum…"
+          opciones={albums
+            .filter((a) => a.id !== activeAlbum)
+            .map((a) => ({ id: String(a.id), label: a.name, count: a.total }))}
+          selectedId={null}
+          onelegir={(id) => {
+            if (id !== null) void fileChosen(Number(id))
+          }}
+        />
+      {/if}
 
       {#if album !== null}
         <button
@@ -1303,11 +1330,6 @@
     color: var(--text-primary);
   }
 
-  .chip .count {
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-  }
-
   .clear {
     padding: 0;
     background: none;
@@ -1327,15 +1349,6 @@
     font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.06em;
-  }
-
-  /* El álbum se distingue de la etiqueta a simple vista, porque hacen cosas
-     distintas y sin esto son el mismo botón: uno describe la captura, el otro
-     reúne un proyecto. */
-  .chip.album {
-    border-style: solid;
-    border-color: var(--line-strong);
-    font-weight: 500;
   }
 
   /* Borrar archivos del disco no puede parecerse a las demás acciones. */
