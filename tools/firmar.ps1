@@ -5,6 +5,11 @@
 #
 #     powershell -ExecutionPolicy Bypass -File tools\firmar.ps1 -Archivo ruta\al.exe
 #
+# Tauri lo llama **desde `src-tauri/`**, no desde la raiz del proyecto, y por eso
+# `tools/firma.conf.json` apunta a `../tools/firmar.ps1`. Sin el `..` el
+# empaquetado falla con un escueto «failed to run powershell», que no dice que lo
+# que no encuentra es este archivo.
+#
 # # De donde sale el certificado
 #
 # De una de estas dos, en este orden:

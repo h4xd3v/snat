@@ -1,7 +1,18 @@
 {
   "bundle": {
     "windows": {
-      "signCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/firmar.ps1 -Archivo \"%1\""
+      "signCommand": {
+        "cmd": "powershell",
+        "args": [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          "../tools/firmar.ps1",
+          "-Archivo",
+          "%1"
+        ]
+      }
     }
   }
 }
