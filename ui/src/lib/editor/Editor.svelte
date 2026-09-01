@@ -439,18 +439,26 @@
         typing = { at: point, value: '' }
         return
       }
+      // Un sello y un paso se ponen de un clic, sin arrastrar, y **no quedan
+      // seleccionados**.
+      //
+      // Quedaban, y salía el recuadro de los tiradores encima del que se acababa
+      // de poner: al colocar el siguiente, el recuadro saltaba a ese y el
+      // anterior volvía a verse normal. Reportado así, y desconcierta con razón
+      // —parece que el primer icono se hubiera puesto mal—.
+      //
+      // Es además el mismo criterio que ya seguían las figuras que se dibujan
+      // arrastrando, y que está explicado abajo: dejar algo seleccionado en un
+      // modo donde los tiradores no se pueden usar solo estorba. Aquí se había
+      // colado la excepción.
       if (tool === 'stamp') {
-        // Como una marca de paso: se pone de un clic, sin arrastrar.
         const sello = model.createStamp(style, point, glyph, model.nextId(doc))
         commit(model.add(doc, sello))
-        selectedId = sello.id
         return
       }
       if (tool === 'step') {
-        // Un paso se coloca de un clic; arrastrarlo no le daría tamaño.
         const mark = model.createAnnotation('step', style, point, point, model.nextId(doc))
         commit(model.add(doc, mark))
-        selectedId = mark.id
         return
       }
       drawingFrom = point

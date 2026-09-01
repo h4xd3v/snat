@@ -1468,6 +1468,63 @@ prueba(
 )
 
 prueba(
+  'poner marcas numeradas no deja tiradores encima',
+  'HU-16: las marcas de paso se ponen de un clic',
+  async (app) => {
+    // Lo reportado: al poner la primera marca salía un recuadro pequeño encima,
+    // y al poner la segunda el recuadro saltaba a esa y la primera volvía a
+    // verse normal. Era el transformador de selección, porque la marca quedaba
+    // seleccionada al colocarse.
+    //
+    // Se comprueba con **dos** marcas y no con una: con una sola no se
+    // distingue «no se selecciona» de «se selecciona y no se ve», y era
+    // justamente al poner la segunda cuando el usuario notaba el salto.
+    const caja = await abreElEditor(app)
+
+    await eligeHerramienta(app, 'Paso')
+
+    for (const desplazamiento of [0, 120]) {
+      await pulsaEn(app, {
+        x: caja.x + Math.round(caja.w * 0.35) + desplazamiento,
+        y: caja.y + Math.round(caja.h * 0.4),
+      })
+      await app.evalua(espera('true', 1))
+    }
+
+    const estado = JSON.parse(
+      await app.evalua(`(() => {
+        const escenario = ${VIVO}
+        if (!escenario) return JSON.stringify({ error: 'no hay escenario vivo' })
+
+        const marcas = escenario
+          .getLayers()[0]
+          .getChildren()
+          .filter((n) => n.name() === 'annotation').length
+
+        // El transformador existe siempre; lo que importa es a cuántos nodos
+        // está enganchado. Cero significa que no hay nada seleccionado.
+        const transformador = escenario.find('Transformer')[0]
+        return JSON.stringify({
+          marcas,
+          seleccionados: transformador ? transformador.nodes().length : 0,
+        })
+      })()`),
+    )
+    if (estado.error) throw new Error(estado.error)
+
+    if (estado.marcas < 2) {
+      throw new Error(`se esperaban dos marcas y hay ${estado.marcas}`)
+    }
+    if (estado.seleccionados !== 0) {
+      throw new Error(
+        `poner una marca la deja seleccionada (${estado.seleccionados} nodos con tiradores): ` +
+          'sale un recuadro encima que el usuario no ha pedido',
+      )
+    }
+  },
+)
+
+prueba(
   'una figura dibujada se puede seleccionar y mover',
   'HU-15: cada anotación se puede seleccionar, mover y borrar',
   async (app) => {
