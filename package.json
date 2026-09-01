@@ -10,7 +10,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:firmado": "tauri build --config tools/firma.conf.json"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.1",

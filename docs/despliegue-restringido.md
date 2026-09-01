@@ -71,41 +71,115 @@ necesita salir a internet.
 En Windows 11 y en Windows 10 al día, WebView2 ya viene con el sistema y no se
 instala nada.
 
-## Lo que queda sin resolver: la firma
+## El bloqueo que se ha visto de verdad: una regla ASR
 
-**Snat no está firmado.** Es la causa del aviso de SmartScreen, y no se arregla
-desde el código: hace falta un certificado de firma de código.
-
-```
-firma: NotSigned
-```
-
-Sin firmar, cada versión nueva vuelve a ser desconocida para SmartScreen. Con
-firma, la reputación se acumula sobre el certificado y deja de avisar tras unas
-instalaciones; con un certificado EV, desde la primera.
-
-Mientras tanto, en un despliegue gestionado la salida es que la organización
-apruebe el binario por su huella:
+En un equipo gestionado, al abrir el instalador salió esto en el historial de
+protección de Windows:
 
 ```
-snat.exe                  SHA256  (cambia en cada compilación; sacarlo con Get-FileHash)
-Snat_0.1.0_x64-setup.exe  SHA256  (ídem)
+Acción de riesgo bloqueada                                    Baja
+El administrador bloqueó esta acción.
+Aplicación o proceso bloqueado: svchost.exe
+Bloqueado por: Reducción de la superficie expuesta a ataques
+Regla: Impedir la ejecución de los archivos ejecutables, a menos que
+       cumplan criterios de la lista de confianza, antigüedad o prevalencia
+Elementos afectados: ...\Downloads\Snat_0.1.0_x64-setup.exe
 ```
+
+Conviene leerlo despacio, porque **no dice lo que parece**:
+
+- **No es una detección.** El antivirus no ha encontrado nada en Snat. La línea
+  «El administrador bloqueó esta acción» es literal: lo bloquea una política de
+  la organización, no un análisis del archivo.
+- **La regla es de Reducción de la Superficie de Ataque (ASR)**, no del
+  antivirus. Se llama en inglés *Block executable files from running unless they
+  meet a prevalence, age, or trusted list criterion*, y su identificador es
+  `01443614-cd74-433a-b99e-2ecdc07bfc25`.
+- **Sus tres criterios son prevalencia, antigüedad y lista de confianza.**
+  Cualquier binario recién compilado incumple los tres: no lo ejecuta mucha
+  gente en el mundo, no lleva meses circulando, y no está en la lista de la
+  organización. Le pasa igual a cualquier software interno.
+
+### Firmar ayuda, pero no basta por sí solo
+
+Es importante no vender lo que no es. Un certificado de firma **no es uno de los
+tres criterios**. Lo que hace la firma es dar a Defender algo estable sobre lo
+que acumular reputación: sin ella cada compilación es un archivo nuevo y
+desconocido; con ella, la reputación se acumula sobre el certificado.
+
+- Un certificado **EV** da reputación desde la primera instalación y en la
+  práctica resuelve también SmartScreen.
+- Un certificado **OV** la acumula con el tiempo, que en una empresa con esta
+  regla puesta puede no llegar nunca a ser suficiente.
+- Un certificado **interno de la organización**, si la empresa tiene su propia
+  autoridad y la distribuye por directiva, sí cuenta como confianza en sus
+  equipos. Suele ser la vía más rápida y no cuesta dinero.
+
+La que resuelve el bloqueo con certeza es la **lista de confianza**: que
+seguridad añada la exclusión. Ver más abajo.
+
+## Firmar Snat cuando haya certificado
+
+El proyecto ya está preparado. No hay que tocar código: se compila con la
+configuración de firma y el certificado sale de una variable de entorno.
 
 ```powershell
-Get-FileHash .\target\release\bundle\nsis\Snat_0.1.0_x64-setup.exe -Algorithm SHA256
+# Opción A: certificado en el almacén del usuario
+$env:SNAT_CERT_HUELLA = "la huella del certificado"
+
+# Opción B: un .pfx
+$env:SNAT_CERT_PFX   = "C:utal\certificado.pfx"
+$env:SNAT_CERT_CLAVE = "la contraseña"
+
+npm run build:firmado
 ```
+
+Firma el ejecutable y el instalador, con SHA-256 y **sello de tiempo**. El sello
+importa: sin él la firma caduca con el certificado y los instaladores ya
+repartidos dejan de valer; con él, Windows comprueba que el certificado era
+válido cuando se firmó.
+
+La clave nunca va en el repositorio. Una clave de firma en el control de
+versiones es una clave comprometida, y con ella cualquiera puede publicar
+software que parezca de la empresa.
+
+Para comprobar cómo quedó:
+
+```powershell
+Get-AuthenticodeSignature .	argeteleaseundle
+sis\Snat_0.1.0_x64-setup.exe |
+  Select-Object Status, SignerCertificate, TimeStamperCertificate
+```
+
+`Status` debe decir `Valid`. Si dice `UnknownError`, la firma está puesta pero
+el certificado no es de confianza en ese equipo —es lo que pasa con uno
+autofirmado— y para el bloqueo sirve de poco.
 
 ## Qué pedir al equipo de seguridad
 
-Concreto y con motivo, que es lo que hace que aprueben:
+Concreto y con motivo, que es lo que hace que aprueben. Lo primero es lo que
+desbloquea de verdad:
 
-1. **Permitir el ejecutable por huella o ruta.** `%LOCALAPPDATA%\Snat\snat.exe`.
-   Motivo: herramienta de capturas; lee la pantalla y registra atajos por
-   diseño.
-2. **Permitir FFmpeg**, o darlo instalado y apuntarlo con `SNAT_FFMPEG`. Motivo:
+1. **Una exclusión en la regla ASR** `01443614-cd74-433a-b99e-2ecdc07bfc25`,
+   para el instalador y para el ejecutable instalado. Es lo que quita el bloqueo
+   de la captura de arriba; sin esto, lo demás no importa.
+
+   ```powershell
+   # Lo aplica un administrador, en la consola de seguridad o por directiva
+   Add-MpPreference -AttackSurfaceReductionOnlyExclusions "C:\Program Files\Snat\snat.exe"
+   ```
+
+   Motivo: herramienta de capturas de uso interno, sin la prevalencia mundial
+   que la regla exige y que ningún software propio va a tener nunca.
+
+2. **Permitir el ejecutable por huella o ruta.** `%LOCALAPPDATA%\Snat\snat.exe`.
+   Motivo: lee la pantalla y registra atajos por diseño.
+3. **Permitir FFmpeg**, o darlo instalado y apuntarlo con `SNAT_FFMPEG`. Motivo:
    codificación de vídeo; sin él la grabación no funciona.
-3. **Excluir de análisis en tiempo real las carpetas de trabajo**, si el
+4. **Un certificado de firma de código**, si la organización emite los suyos.
+   Con él, los puntos 1 y 2 dejan de hacer falta en cada versión: la confianza
+   pasa a estar en el certificado y no en la huella de cada compilación.
+5. **Excluir de análisis en tiempo real las carpetas de trabajo**, si el
    rendimiento sufre al grabar:
    - `%APPDATA%\snat` — configuración, biblioteca, miniaturas y logos.
    - `%TEMP%\snat` — vistas previas, se limpia sola.
@@ -114,8 +188,17 @@ Concreto y con motivo, que es lo que hace que aprueben:
    Esto es rendimiento, no funcionalidad: sin las exclusiones Snat funciona, pero
    cada captura pasa por el antivirus antes de aparecer.
 
-No pedir: desactivar SmartScreen, ni desactivar la protección en tiempo real.
-Ninguna de las dos hace falta y las dos se rechazan con razón.
+La huella de cada compilación, para el punto 2:
+
+```powershell
+Get-FileHash .	argeteleaseundle
+sis\Snat_0.1.0_x64-setup.exe -Algorithm SHA256
+```
+
+No pedir: desactivar SmartScreen, desactivar la protección en tiempo real, ni
+apagar la regla ASR para todo el parque. Ninguna de las tres hace falta —lo que
+hace falta es una exclusión para un ejecutable concreto— y las tres se rechazan
+con razón.
 
 ## Comprobar que ha quedado bien
 
