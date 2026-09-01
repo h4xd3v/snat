@@ -1792,6 +1792,64 @@ prueba(
 )
 
 prueba(
+  'copiar en el editor copia y no cierra el editor',
+  'HU-15: copiar la anotación al portapapeles es un paso, no el final',
+  async (app) => {
+    // Lo reportado: al pulsar «Copiar» en Anotar, la aplicación volvía al menú
+    // principal en vez de copiar y dejar seguir. Copiar es intermedio —copiar,
+    // pegar en un chat, seguir marcando— y no debe terminar la edición.
+    const caja = await abreElEditor(app)
+
+    // Dibujar algo, para comprobar luego que sigue estando: si el editor se
+    // recargara o aplanara al copiar, la anotación desaparecería como objeto.
+    await eligeHerramienta(app, 'Rectángulo')
+    await arrastra(
+      app,
+      { x: caja.x + Math.round(caja.w * 0.3), y: caja.y + Math.round(caja.h * 0.3) },
+      { x: caja.x + Math.round(caja.w * 0.55), y: caja.y + Math.round(caja.h * 0.6) },
+    )
+    await app.evalua(espera('true', 1))
+
+    const cuenta = `(() => {
+      const e = ${VIVO}
+      if (!e) return -1
+      return e.getLayers()[0].getChildren().filter((n) => n.name() === 'annotation').length
+    })()`
+    const antes = await app.evalua(cuenta)
+    if (antes < 1) throw new Error('no se pudo dibujar nada que copiar')
+
+    // Pulsar «Copiar».
+    const pulsado = await app.evalua(`(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Copiar')
+      if (!b) return false
+      b.click()
+      return true
+    })()`)
+    if (!pulsado) throw new Error('no hay botón Copiar en el editor')
+
+    // 1. El editor **sigue abierto**: es lo que fallaba.
+    await app.evalua(espera('true', 1))
+    if (!(await app.evalua(`document.querySelector('.konvajs-content') !== null`))) {
+      throw new Error('copiar cerró el editor y volvió al menú; debería seguir anotando')
+    }
+
+    // 2. Las anotaciones siguen ahí como objetos, no aplanadas.
+    const despues = await app.evalua(cuenta)
+    if (despues < antes) {
+      throw new Error(`copiar perdió anotaciones: había ${antes} y quedan ${despues}`)
+    }
+
+    // 3. Sale el aviso de que se copió. El aviso solo aparece cuando el backend
+    //    devuelve `copiedToClipboard: true`, así que es señal de que copió de
+    //    verdad —sin tener que leer el portapapeles del sistema, que pide
+    //    permiso y desde aquí colgaría—.
+    if (!(await app.evalua(espera(`document.querySelector('.copiado') !== null`, 5)))) {
+      throw new Error('no salió el aviso de copiado: la copia no llegó a hacerse')
+    }
+  },
+)
+
+prueba(
   'una nota se puede agrandar arrastrando su tirador',
   'HU-15: texto sobre la captura',
   async (app) => {

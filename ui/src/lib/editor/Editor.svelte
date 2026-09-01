@@ -47,7 +47,15 @@
     marca: WatermarkConfig | null
     /** Ruta del logo de la marca, ya resuelta por `App`. */
     logo: string | null
-    /** La edición se guardó o se copió; el resultado sustituye a la captura. */
+    /**
+     * La edición se **guardó**: el resultado sustituye a la captura y el editor
+     * se cierra.
+     *
+     * Solo se llama al guardar. Copiar al portapapeles no pasa por aquí: es un
+     * paso intermedio —copiar, pegar en un chat, seguir anotando— y termina el
+     * editor tan poco como dibujar un rectángulo. Que copiar cerrara el editor,
+     * a través de este mismo aviso, era el defecto reportado.
+     */
     onexported: (outcome: CaptureOutcome) => void
     onerror: (error: AppError) => void
     onclose: () => void
@@ -114,6 +122,20 @@
   let style = $state<model.Style>(model.defaultStyle())
   let selectedId = $state<string | null>(null)
   let busy = $state(false)
+  /**
+   * Aviso breve tras copiar al portapapeles, o `null`.
+   *
+   * Copiar ya no cierra el editor, así que sin un aviso no habría ninguna señal
+   * de que pasó algo y el usuario volvería a pulsar. Se borra solo a los pocos
+   * segundos.
+   */
+  let copiado = $state<string | null>(null)
+
+  $effect(() => {
+    if (copiado === null) return
+    const id = setTimeout(() => (copiado = null), 2500)
+    return () => clearTimeout(id)
+  })
   /** Nivel de detalle de la simplificación (HU-19). */
   let detail = $state<SimplifyDetail>('normal')
   /**
@@ -953,7 +975,23 @@
       if (blob === null) throw new Error('el lienzo no devolvió ninguna imagen')
 
 
-      onexported(await exportEdited(new Uint8Array(await blob.arrayBuffer()), targets))
+      const resultado = await exportEdited(new Uint8Array(await blob.arrayBuffer()), targets)
+
+      // Guardar termina la edición y sale; copiar no.
+      //
+      // Los dos comparten `exportTo` porque comparten casi todo —rasterizar el
+      // lienzo, mandarlo al backend—, pero significan cosas distintas al acabar.
+      // Copiar deja el editor tal cual, con las anotaciones intactas como
+      // objetos, y solo confirma con un aviso. Avisar `onexported` al copiar
+      // reabría el defecto: cerraba el editor y, de paso, sustituía la captura
+      // por la ya aplanada, con lo que se perdía poder seguir editando.
+      if (targets.save) {
+        onexported(resultado)
+      } else if (targets.clipboard) {
+        copiado = resultado.copiedToClipboard
+          ? 'Copiado al portapapeles'
+          : 'No se pudo copiar; el portapapeles estaba ocupado'
+      }
     } catch (failure) {
       onerror(
         failure instanceof DOMException && failure.name === 'SecurityError'
@@ -1140,6 +1178,11 @@
   {/if}
 
   <div class="canvas" class:drawing={tool !== 'select' || picking}>
+    {#if copiado !== null}
+      <!-- Confirma que se copió, ya que el editor ya no se cierra al hacerlo. -->
+      <p class="copiado" role="status">{copiado}</p>
+    {/if}
+
     <!--
       La marca va **encima del lienzo, no dentro** (HU-32).
 
@@ -1229,6 +1272,23 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-lg);
     overflow: hidden;
+  }
+
+  /* El aviso de «copiado» flota arriba, sobre el lienzo, y no empuja nada:
+     aparece y se va sin mover la imagen que se está anotando. */
+  .copiado {
+    position: absolute;
+    top: var(--space-3);
+    z-index: 20;
+    margin: 0;
+    padding: var(--space-1) var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.3);
+    pointer-events: none;
   }
 
   /* El cursor dice qué va a pasar al pulsar: cruz para dibujar, flecha para elegir. */

@@ -183,6 +183,9 @@
       marca={config?.watermark ?? null}
       logo={logoDeLaMarca}
       onexported={(result) => {
+        // Solo llega al **guardar**: el editor ya no avisa por aquí al copiar,
+        // que era lo que sacaba al usuario al menú. Guardar sí termina la
+        // edición, así que se adopta el resultado y se cierra.
         outcome = result
         editing = false
       }}
