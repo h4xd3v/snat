@@ -118,6 +118,71 @@ desconocido; con ella, la reputación se acumula sobre el certificado.
 La que resuelve el bloqueo con certeza es la **lista de confianza**: que
 seguridad añada la exclusión. Ver más abajo.
 
+## Firmar con Microsoft (Trusted Signing)
+
+Es lo que suele querer decir un equipo de seguridad con «fírmalo con Microsoft»:
+**Microsoft Trusted Signing**, un servicio de Azure donde el certificado lo
+emite una autoridad de Microsoft. Es la opción que mejor resuelve este problema,
+porque Windows confía en esa cadena desde la primera instalación en vez de
+esperar a que se acumule reputación.
+
+### Lo que hay que tener antes de empezar
+
+No es solo configurar algo; hay requisitos que dependen de la empresa y conviene
+saberlos antes de prometer una fecha:
+
+- **Una suscripción de Azure.** El servicio se factura ahí, por uso mensual.
+- **Verificación de la identidad de la organización.** Microsoft comprueba que
+  la empresa existe y que quien pide el certificado la representa. Para el nivel
+  estándar se pide que la organización tenga **tres años de antigüedad
+  verificable**; si no los tiene, hay un nivel para particulares con otras
+  condiciones.
+- **Un rol con permiso** sobre la cuenta de firma (`Trusted Signing Certificate
+  Profile Signer`).
+
+La verificación tarda: cuenta con días, no con horas. Es lo que hace que la
+firma valga algo, así que no hay forma de saltárselo.
+
+### Cómo se firma una vez concedido
+
+Se necesitan dos cosas en la máquina que compila: la biblioteca que habla con el
+servicio y un JSON que dice a qué cuenta y perfil.
+
+```json
+{
+  "Endpoint": "https://eus.codesigning.azure.net/",
+  "CodeSigningAccountName": "nombre-de-la-cuenta",
+  "CertificateProfileName": "nombre-del-perfil"
+}
+```
+
+```powershell
+$env:SNAT_TS_METADATA = "C:\ruta\metadata.json"
+$env:SNAT_TS_DLIB     = "C:\ruta\Azure.CodeSigning.Dlib.dll"
+
+# Autenticación de Azure: az login, o las variables del principal de servicio
+# AZURE_TENANT_ID / AZURE_CLIENT_ID / AZURE_CLIENT_SECRET.
+
+npm run build:firmado
+```
+
+El sello de tiempo por defecto pasa a ser el de Microsoft
+(`http://timestamp.acs.microsoft.com`); se puede cambiar con `SNAT_TS_SELLO`.
+
+**Esta rama no se ha podido probar de extremo a extremo**: hace falta una cuenta
+del servicio y la verificación de la organización, y en la máquina donde se
+escribió no hay ninguna de las dos. Lo que sí está comprobado es que las
+comprobaciones previas avisan de lo que falta —el JSON, la biblioteca— en vez de
+dejar que `signtool` falle con un error suyo. La forma del comando es la que
+documenta Microsoft.
+
+### Qué esperar de los certificados de Trusted Signing
+
+Duran tres días y se renuevan solos en cada firma. Suena raro y es a propósito:
+una clave que vive tres días vale poco si alguien la roba. Por eso el sello de
+tiempo no es opcional aquí —sin él, lo firmado dejaría de validar en tres
+días— y el script lo pone siempre.
+
 ## Firmar Snat cuando haya certificado
 
 El proyecto ya está preparado. No hay que tocar código: se compila con la
