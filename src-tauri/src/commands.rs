@@ -1225,27 +1225,19 @@ pub struct PanoramaStatus {
 /// [`AppError::WrongState`] si ya había una sesión abierta.
 #[tauri::command]
 pub async fn start_panorama(window_id: u32, app: AppHandle) -> Result<PanoramaStatus> {
-    // Se prueba la ventana **en otro proceso** antes de tocarla aquí.
+    // # Ojo: aquí puede morir el proceso (incidencia 0001)
     //
-    // Es el único sitio de la aplicación donde se captura una ventana concreta
+    // Este es el único sitio de la aplicación que captura una ventana concreta
     // con Windows Graphics Capture, y hay ventanas que WGC rechaza lanzando una
-    // excepción del sistema que Rust no puede atrapar: se lleva Snat por
-    // delante sin dejar rastro. Ver `sonda` y la incidencia 0001.
+    // excepción del sistema que Rust no puede atrapar: se lleva Snat por delante
+    // sin dejar rastro.
     //
-    // La comprobación cuesta un proceso y unas décimas; perder la panorámica de
-    // una ventana rara es mucho mejor que perder la aplicación con lo que el
-    // usuario tuviera a medias.
-    let segura =
-        tauri::async_runtime::spawn_blocking(move || crate::sonda::ventana_capturable(window_id))
-            .await
-            .map_err(|err| AppError::Task { reason: err.to_string() })?;
-
-    if !segura {
-        return Err(AppError::Capture(snat_capture::CaptureError::WindowNotFound {
-            id: window_id,
-        }));
-    }
-
+    // Hubo una protección: probar la ventana en un proceso hijo antes de
+    // tocarla, de modo que si reventaba, reventaba el hijo. Se **retiró a
+    // petición del usuario**, porque un ejecutable que se relanza a sí mismo es
+    // un patrón que Defender y los EDR marcan, y en su entorno pesa más no
+    // llamar la atención que evitar este cierre. Es un intercambio consciente,
+    // no un descuido: ver la incidencia 0001.
     let session =
         tauri::async_runtime::spawn_blocking(move || snat_capture::Panorama::start(window_id))
             .await

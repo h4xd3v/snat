@@ -1,8 +1,9 @@
 # Incidencia 0001 — Snat se cierra de golpe
 
 - **Abierta:** 2026-08-26
-- **Estado:** cerrada. Las cinco causas, incluida la captura que abortaba el
-  proceso
+- **Estado:** reabierta la quinta causa. Cuatro cerradas; la captura que aborta
+  el proceso vuelve a quedar sin protección — ver «La protección se retiró a
+  petición» más abajo.
 - **Reportado por:** el usuario («se crashea y se cierra el Snat»), al capturar
   imagen, al grabar pantalla y en el editor o la galería.
 
@@ -259,8 +260,31 @@ cambiara de modo gráfico a mitad, por ejemplo. No se conoce ningún caso así.
 
 Y `todas_las_ventanas_ofrecidas_se_pueden_capturar` sigue recorriendo la lista
 real: es una prueba, corre fuera de la aplicación, y si aparece un disparador
-nuevo lo dice abortando y nombrando la ventana. Que esa prueba aborte ya no
-significa que la aplicación pueda caerse por lo mismo.
+nuevo lo dice abortando y nombrando la ventana.
+
+## La protección se retiró a petición
+
+El proceso hijo se ha quitado. Con él, **la panorámica de una ventana que WGC
+rechace vuelve a poder cerrar Snat de golpe**, como antes de que existiera esta
+protección.
+
+El motivo es de otro frente, no técnico: en un equipo gestionado con Defender y
+EDR, **un ejecutable que se relanza a sí mismo es un patrón que esos sistemas
+marcan**. El usuario pidió reducir todo lo que llame la atención de su EDR, y en
+su balance pesa más que Snat no lo dispare que evitar este cierre concreto —que
+solo ocurre al abrir una panorámica sobre una ventana rara, no en el uso
+corriente.
+
+Es un intercambio consciente entre dos cosas que el usuario ha pedido en
+momentos distintos: «sin crasheos» y «lo menos detectable posible». Se ha
+elegido lo segundo, sabiendo lo que cuesta.
+
+Si algún día deja de pesar el EDR, el arreglo está en el historial de git
+(`sonda.rs` y su uso en `start_panorama`) y se puede reponer tal cual.
+
+Lo que **no** ha vuelto son las otras cuatro causas: los dos filtros de ventana,
+el gancho de pánico y el registro en disco siguen en su sitio. Un cierre por
+otra vía sigue dejando rastro para leerlo.
 
 ## Cómo comprobarlo
 

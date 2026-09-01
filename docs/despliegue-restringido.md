@@ -30,10 +30,25 @@ que un antivirus busca:
 - **Registra atajos globales**, o sea que ve pulsaciones fuera de su ventana.
 - **Vive en la bandeja** y sigue activo con la ventana cerrada.
 - **Escribe archivos** en carpetas del usuario sin que este los pida uno a uno.
-- **Lanza un proceso externo** (FFmpeg) para codificar vídeo.
+- **Lanza un proceso externo** (FFmpeg) para codificar vídeo, y **la primera
+  grabación lo descarga de internet** si no está ya instalado. Esto último es lo
+  que más se parece a un descargador de malware; se evita por completo
+  instalando FFmpeg y apuntándolo con `SNAT_FFMPEG`, y entonces Snat no toca la
+  red por este motivo.
 
 Cada cosa por separado es normal. Juntas son el perfil de un programa espía, y
 un heurístico no distingue intenciones.
+
+Lo que Snat **no** hace, para acotar el perfil:
+
+- **No pide privilegios de administrador.** Corre como el usuario que lo lanza
+  (`asInvoker`); no hay manifiesto que eleve.
+- **No se relanza a sí mismo.** Un ejecutable que ejecuta copias de sí mismo con
+  argumentos es un patrón que los EDR marcan. Hubo una excepción —una
+  comprobación de ventana en un proceso hijo— y **se retiró justo por esto**;
+  ver la incidencia 0001.
+- **No engancha el teclado a bajo nivel** (ver más abajo), **no abre puertos** y
+  **no lee el portapapeles salvo cuando el usuario lo pide** con su atajo.
 
 ## Los dos puntos que más fricción causan, y qué se ha hecho
 
