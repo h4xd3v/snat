@@ -162,6 +162,7 @@ fn main() {
             commands::export_gif,
             commands::encoder_ready,
             commands::open_path,
+            commands::copy_capture,
             commands::reveal_in_explorer,
         ])
         .on_window_event(|window, event| {

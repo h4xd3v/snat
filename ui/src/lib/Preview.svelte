@@ -2,7 +2,14 @@
   /** Vista previa de la última captura, con sus datos y el acceso al archivo. */
   import { confirm, open } from '@tauri-apps/plugin-dialog'
 
-  import { assetUrl, revealInExplorer, sendTo, shareDestinations, uploadTarget } from './ipc'
+  import {
+    assetUrl,
+    copyCapture,
+    revealInExplorer,
+    sendTo,
+    shareDestinations,
+    uploadTarget,
+  } from './ipc'
   import {
     toAppError,
     type AppError,
@@ -37,6 +44,36 @@
       await revealInExplorer(path)
     } catch (error) {
       onerror(toAppError(error))
+    }
+  }
+
+  /** Aviso breve tras copiar, o `null`. Se borra solo. */
+  let copiado = $state<string | null>(null)
+  let copiando = $state(false)
+
+  $effect(() => {
+    if (copiado === null) return
+    const id = setTimeout(() => (copiado = null), 2500)
+    return () => clearTimeout(id)
+  })
+
+  /**
+   * Copia esta captura al portapapeles.
+   *
+   * Se copia la **vista previa**, que ya lleva la marca compuesta —por eso
+   * `applyWatermark: false`, para no ponerla dos veces—. Faltaba poder copiar a
+   * demanda: hasta ahora solo llegaba al portapapeles si el ajuste automático
+   * estaba puesto.
+   */
+  async function copiar() {
+    copiando = true
+    try {
+      await copyCapture(outcome.previewPath, false)
+      copiado = 'Copiada al portapapeles'
+    } catch (error) {
+      onerror(toAppError(error))
+    } finally {
+      copiando = false
     }
   }
 
@@ -142,11 +179,20 @@
       {/if}
     </dl>
 
-    {#if outcome.savedPath}
-      <button type="button" class="reveal" onclick={() => reveal(outcome.savedPath!)}>
-        Mostrar en el Explorador
+    <div class="acciones">
+      <button type="button" class="reveal" disabled={copiando} onclick={() => void copiar()}>
+        {copiando ? 'Copiando…' : 'Copiar'}
       </button>
-    {:else}
+      {#if outcome.savedPath}
+        <button type="button" class="reveal" onclick={() => reveal(outcome.savedPath!)}>
+          Mostrar en el Explorador
+        </button>
+      {/if}
+    </div>
+    {#if copiado !== null}
+      <p class="sent" role="status">{copiado}</p>
+    {/if}
+    {#if !outcome.savedPath}
       <p class="unsaved">Sin guardar: el guardado automático está desactivado.</p>
     {/if}
 
@@ -282,6 +328,12 @@
     margin: 0;
     color: var(--text-primary);
     font-size: var(--text-sm);
+  }
+
+  .acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
   .reveal {

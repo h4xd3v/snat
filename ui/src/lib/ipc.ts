@@ -629,6 +629,17 @@ export function revealInExplorer(path: string): Promise<void> {
 }
 
 /**
+ * Copia una captura al portapapeles desde su archivo.
+ *
+ * @param applyWatermark si el archivo está limpio y hay que componerle la marca
+ * al copiar (biblioteca), o si ya la trae y se copia tal cual (vista de
+ * resultado). Ver `copy_capture` en el backend.
+ */
+export function copyCapture(path: string, applyWatermark: boolean): Promise<void> {
+  return call<void>('copy_capture', { path, applyWatermark })
+}
+
+/**
  * Exporta varias capturas a un solo PDF, una por página (HU-29).
  *
  * @returns la ruta del archivo escrito.

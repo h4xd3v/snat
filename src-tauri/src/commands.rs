@@ -734,6 +734,51 @@ pub fn open_path(path: PathBuf, app: AppHandle) -> Result<()> {
     })
 }
 
+/// Copia una captura al portapapeles a demanda, desde su archivo.
+///
+/// Lo usan el botón «Copiar» de la vista de resultado y el del panel de detalle
+/// de la biblioteca: hasta ahora una captura solo llegaba al portapapeles si el
+/// ajuste automático estaba puesto, y no había forma de copiar una ya hecha.
+///
+/// # La marca de agua, y por qué el frontend decide si se pone
+///
+/// Copiar es sacar la imagen de Snat, así que debe llevar la marca configurada
+/// —igual que el PDF o el portapapeles de una captura recién hecha—. Pero según
+/// de dónde venga la ruta, la marca ya puede estar o no:
+///
+///   - En la vista de resultado la ruta es la vista previa, que **ya** se
+///     compuso con la marca. Recomponerla pondría dos, así que se copia tal
+///     cual: `apply_watermark = false`.
+///   - En la biblioteca la ruta es el archivo original, **limpio** —la marca es
+///     una capa que solo se ve en pantalla—, así que hay que componerla al
+///     copiar: `apply_watermark = true`. Salvo en las capturas que ya la llevan
+///     quemada dentro, donde el frontend pasa `false` para no duplicarla.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Capture`] si el archivo no se puede leer, y el error del
+/// portapapeles si otra aplicación lo tiene tomado.
+#[tauri::command]
+pub async fn copy_capture(path: PathBuf, apply_watermark: bool, app: AppHandle) -> Result<()> {
+    let config = app.state::<AppState>().config();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let shot =
+            snat_capture::Screenshot::from_file(&path, snat_capture::CaptureSource::Imported)?;
+
+        // `watermarked` ya respeta si la marca está encendida y si hay logo; el
+        // `apply_watermark` de aquí solo distingue «este archivo está limpio» de
+        // «este archivo ya la trae».
+        let marcada = if apply_watermark { flow::watermarked(&shot, &config) } else { None };
+        let visible = marcada.as_ref().unwrap_or(&shot);
+
+        snat_capture::copy_image(visible)?;
+        Ok::<_, AppError>(())
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
 /// Abre el Explorador de Windows con el archivo indicado seleccionado.
 ///
 /// # Errors

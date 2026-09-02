@@ -17,6 +17,7 @@
     editCapture,
     compositionTemplates,
     combineCaptures,
+    copyCapture,
     createAlbum,
     deleteAlbum,
     exportPdf,
@@ -117,6 +118,22 @@
   let loading = $state(true)
   /** Captura cuyo panel de detalle está abierto. */
   let openId = $state<number | null>(null)
+  /** `true` un momento tras copiar desde el detalle, para confirmar. */
+  let copiadoDetalle = $state(false)
+
+  // El aviso se borra solo a los pocos segundos.
+  $effect(() => {
+    if (!copiadoDetalle) return
+    const id = setTimeout(() => (copiadoDetalle = false), 2500)
+    return () => clearTimeout(id)
+  })
+
+  // Y también al cambiar de captura: si no, quedaría pegado en el detalle de
+  // otra que no se ha copiado.
+  $effect(() => {
+    void openId
+    copiadoDetalle = false
+  })
   /** Etiqueta que se está escribiendo en el panel de detalle. */
   let draftTag = $state('')
   /** `true` si Windows puede reconocer texto; si no, el botón sobra. */
@@ -1239,10 +1256,28 @@
         >
           {editingId === owner.id ? 'Abriendo…' : 'Anotar'}
         </button>
+        <button
+          type="button"
+          title="Copiar la imagen al portapapeles"
+          onclick={() =>
+            act(async () => {
+              // El archivo de la biblioteca está limpio: la marca es una capa
+              // que solo se ve en pantalla. Al copiar hay que componerla —salvo
+              // en las que ya la llevan quemada dentro, donde ponerla otra vez
+              // haría dos—. Ver `copy_capture`.
+              await copyCapture(owner.path, owner.watermark === null)
+              copiadoDetalle = true
+            })}
+        >
+          Copiar
+        </button>
         <button type="button" onclick={() => act(() => openPath(owner.path))}>Abrir</button>
         <button type="button" onclick={() => act(() => revealInExplorer(owner.path))}>
           Ver en la carpeta
         </button>
+        {#if copiadoDetalle}
+          <span class="copiado-aviso" role="status">Copiada</span>
+        {/if}
         <button
           type="button"
           class="danger"
@@ -1606,6 +1641,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Confirmación breve de «Copiada», junto a los botones del detalle. */
+  .copiado-aviso {
+    align-self: center;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
   }
 
   .ocr {

@@ -1850,6 +1850,38 @@ prueba(
 )
 
 prueba(
+  'se puede copiar una captura desde la biblioteca',
+  'HU-30: copiar al portapapeles a demanda, no solo automático',
+  async (app) => {
+    // Pedido: en el detalle que se despliega al abrir una captura en la
+    // biblioteca faltaba el botón de copiar. Se comprueba que está y que copia.
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li').length > 0"))))
+      throw new Error('la biblioteca salió vacía; haz alguna captura antes')
+
+    // Abrir el detalle de la primera captura.
+    await app.evalua(`(() => {
+      document.querySelector('.grid > li .shot').click()
+      return true
+    })()`)
+    if (!(await app.evalua(espera("document.querySelector('.detail') !== null", 5))))
+      throw new Error('el panel de detalle no se abrió')
+
+    // El botón «Copiar» tiene que estar en el detalle.
+    const boton = `[...document.querySelectorAll('.detail button')]
+      .find((b) => b.textContent.trim() === 'Copiar')`
+    if (!(await app.evalua(`${boton} !== undefined`)))
+      throw new Error('falta el botón «Copiar» en el detalle de la biblioteca')
+
+    await app.evalua(`(${boton}).click()`)
+
+    // Sale la confirmación «Copiada»; solo aparece si el backend copió.
+    if (!(await app.evalua(espera(`document.querySelector('.copiado-aviso') !== null`, 5))))
+      throw new Error('no salió el aviso de copiada: la copia no llegó a hacerse')
+  },
+)
+
+prueba(
   'una nota se puede agrandar arrastrando su tirador',
   'HU-15: texto sobre la captura',
   async (app) => {
