@@ -24,6 +24,14 @@ pub struct PendingCapture {
     /// lado del que el usuario está moviendo se ve como un error. Solo se
     /// compone sobre el recorte final.
     pub cursor: Option<CursorImage>,
+    /// Si al terminar hay que abrir el editor con el resultado y traer Snat
+    /// al frente, en vez de entregar según los ajustes (HU-33).
+    ///
+    /// Lo pone el atajo de región: quien pulsa Ctrl+Alt+5 quiere anotar lo
+    /// que recorta, igual que quien pulsa Ctrl+Alt+1 quiere anotar lo que
+    /// pegó. Se guarda aquí porque el overlay termina en otro comando, mucho
+    /// después de que el atajo haya dejado de existir.
+    pub open_editor: bool,
 }
 
 /// Estado vivo de la aplicación.
@@ -346,7 +354,12 @@ mod tests {
             Rect::new(0, 0, 4, 4),
             CaptureSource::VirtualDesktop,
         );
-        state.set_pending(PendingCapture { desktop: shot, windows: Vec::new(), cursor: None });
+        state.set_pending(PendingCapture {
+            desktop: shot,
+            windows: Vec::new(),
+            cursor: None,
+            open_editor: false,
+        });
 
         assert!(state.take_pending().is_some());
         assert!(state.take_pending().is_none(), "la segunda toma debe salir vacía");

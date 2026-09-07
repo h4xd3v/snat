@@ -55,6 +55,13 @@ export interface CaptureOutcome {
   captureId: number | null
   /** Documento del editor que esa captura tenía guardado, en JSON (HU-15). */
   edits: string | null
+  /**
+   * Imagen aplanada de la edición guardada, si la hay (HU-34).
+   *
+   * Es lo que hace que «Copiar editado» exista fuera del editor. `null` en
+   * toda captura recién hecha y en las que nunca se editaron.
+   */
+  edited: string | null
 }
 
 /** Qué se captura. Refleja `snat_core::CaptureKind`. */
@@ -285,6 +292,14 @@ export interface Capture {
   watermark: string | null
   /** Documento del editor guardado para esta captura, en JSON (HU-15). */
   edits: string | null
+  /**
+   * Imagen aplanada de la edición guardada (HU-34).
+   *
+   * `null` si nunca se editó, si se volvió al original, o si la edición se
+   * guardó con una versión de Snat anterior a esta imagen: en ese caso hay
+   * `edits` pero no `edited`, y la galería lo dice.
+   */
+  edited: string | null
   /** Etiquetas del usuario, en orden alfabético. */
   tags: string[]
 }

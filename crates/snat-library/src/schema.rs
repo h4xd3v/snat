@@ -138,6 +138,23 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE captures ADD COLUMN edits TEXT;
     ",
+    // v6 — la edición también como imagen, además de como documento (HU-34).
+    //
+    // # Por qué vuelve a haber un PNG si la v5 lo quitó
+    //
+    // La v5 dejó la edición como documento para que el archivo siguiera siendo
+    // el original. Eso resolvió la integridad, pero dejó una pregunta sin
+    // respuesta fuera del editor: «copia la versión editada». La galería no
+    // sabe dibujar el documento —solo el lienzo del editor sabe—, así que la
+    // única forma de copiarla era abrir el editor y pulsar Copiar.
+    //
+    // Esta columna guarda la **ruta** de la imagen ya aplanada que el editor
+    // manda al guardar la edición. No sustituye al documento: el documento
+    // sigue siendo la verdad y lo que se reabre; la imagen es una copia
+    // derivada, como la miniatura, y se borra con la edición.
+    "
+    ALTER TABLE captures ADD COLUMN edited TEXT;
+    ",
 ];
 
 /// Versión del esquema que entiende este binario.
@@ -466,6 +483,25 @@ mod tests {
             connection.query_row("SELECT watermark FROM captures", [], |row| row.get(0)).unwrap();
 
         assert_eq!(marca, None, "una captura anterior a la columna no lleva marca");
+    }
+
+    #[test]
+    fn migrar_desde_la_version_1_anade_la_columna_de_la_imagen_editada() {
+        let connection = en_la_version_1();
+        assert!(
+            connection.execute("SELECT edited FROM captures", []).is_err(),
+            "la v1 no debería tener la columna todavía"
+        );
+
+        prepare(&connection).unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes, edited)
+                 VALUES ('C:\\x.png', '2026-01-01T00:00:00+00:00', 'Región', 1, 1, 1, 'C:\\e.png')",
+                [],
+            )
+            .expect("la columna debería existir tras migrar");
     }
 
     #[test]

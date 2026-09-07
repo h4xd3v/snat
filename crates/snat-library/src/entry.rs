@@ -64,6 +64,14 @@ pub struct Capture {
     /// que permite abrir el editor donde se dejó sin haber tocado el archivo:
     /// las anotaciones viven aquí y la imagen sigue siendo la que se capturó.
     pub edits: Option<String>,
+    /// Imagen ya aplanada de la edición guardada (HU-34).
+    ///
+    /// Es lo que la galería copia cuando se pide «la versión editada»: el
+    /// documento de [`Capture::edits`] solo lo sabe dibujar el editor. Va y
+    /// viene con él: guardar la edición la escribe, volver al original la
+    /// borra. `None` también en las ediciones guardadas por una versión de Snat
+    /// anterior a esta columna, hasta que se vuelvan a guardar.
+    pub edited: Option<PathBuf>,
     /// Etiquetas del usuario, en orden alfabético (HU-26).
     pub tags: Vec<String>,
 }
@@ -149,6 +157,7 @@ mod tests {
             text: None,
             watermark: None,
             edits: None,
+            edited: None,
             tags: Vec::new(),
         };
 

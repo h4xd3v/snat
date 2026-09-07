@@ -111,6 +111,11 @@ pub struct CaptureOutcome {
     /// Viaja con el resultado para que abrir el editor sea un solo viaje: con
     /// la imagen ya viene lo que había dibujado encima.
     pub edits: Option<String>,
+    /// Imagen aplanada de la edición guardada, si la hay (HU-34).
+    ///
+    /// Es lo que permite a la vista de resultado ofrecer «copiar editado» sin
+    /// preguntar a la biblioteca cada vez. `None` en toda captura recién hecha.
+    pub edited: Option<PathBuf>,
 }
 
 /// A dónde va la captura. Se deriva de la configuración o del preset en uso.
@@ -298,6 +303,7 @@ pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result
         // biblioteca; aquí todavía no se sabe si esto va a indexarse.
         capture_id: None,
         edits: None,
+        edited: None,
     })
 }
 

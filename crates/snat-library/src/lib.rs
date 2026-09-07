@@ -47,7 +47,7 @@ pub use query::{DEFAULT_LIMIT, Query};
 /// Columnas de una captura, en el orden en que las lee [`read_capture`].
 const COLUMNS: &str = "c.id, c.path, c.thumbnail, c.captured_at, c.source,
                        c.width, c.height, c.bytes, c.favorite, c.text, c.watermark,
-                       c.edits";
+                       c.edits, c.edited";
 
 /// El índice de capturas.
 pub struct Library {
@@ -451,9 +451,34 @@ impl Library {
     ///
     /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada.
     pub fn set_edits(&self, id: i64, edits: Option<&str>) -> Result<()> {
-        let changed = self
-            .connection
-            .execute("UPDATE captures SET edits = ?1 WHERE id = ?2", params![edits, id])?;
+        // Sin documento no hay imagen editada que valga: la ruta se vacía a la
+        // vez, para que «volver al original» no deje una imagen huérfana que la
+        // galería seguiría ofreciendo como «la versión editada» (HU-34).
+        let changed = self.connection.execute(
+            "UPDATE captures
+             SET edits = ?1, edited = CASE WHEN ?1 IS NULL THEN NULL ELSE edited END
+             WHERE id = ?2",
+            params![edits, id],
+        )?;
+
+        if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
+    }
+
+    /// Anota dónde quedó la imagen aplanada de la edición guardada (HU-34).
+    ///
+    /// Solo tiene sentido con un documento guardado: si la captura no tiene
+    /// edición, se rechaza, porque una imagen «editada» de algo que no se
+    /// editó no significa nada y la galería la ofrecería igual.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada o
+    /// no tiene ninguna edición guardada.
+    pub fn set_edited(&self, id: i64, edited: Option<&Path>) -> Result<()> {
+        let changed = self.connection.execute(
+            "UPDATE captures SET edited = ?1 WHERE id = ?2 AND edits IS NOT NULL",
+            params![edited.map(path_to_text), id],
+        )?;
 
         if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
     }
@@ -790,6 +815,7 @@ fn read_capture(row: &rusqlite::Row<'_>) -> rusqlite::Result<Capture> {
         text: row.get(9)?,
         watermark: row.get(10)?,
         edits: row.get(11)?,
+        edited: row.get::<_, Option<String>>(12)?.map(PathBuf::from),
         tags: Vec::new(),
     })
 }

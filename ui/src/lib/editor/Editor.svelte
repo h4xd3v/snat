@@ -14,9 +14,12 @@
 
   import {
     assetUrl,
+    copyCapture,
+    copyOriginal,
     discardEdits,
     exportEdited,
     saveEdits,
+    saveEditedImage,
     healCapture,
     simplifyCapture,
     type ExportTargets,
@@ -57,11 +60,21 @@
      * a través de este mismo aviso, era el defecto reportado.
      */
     onexported: (outcome: CaptureOutcome) => void
+    /**
+     * La edición guardada de esta captura cambió (HU-34).
+     *
+     * Se avisa al guardar la edición y al volver al original, con el documento
+     * y la ruta de la imagen aplanada —o `null` en las dos si ya no hay
+     * edición—. `App` lo refleja en la captura actual para que, al cerrar el
+     * editor, la vista de resultado sepa si puede ofrecer «Copiar editado» sin
+     * volver a preguntar a la biblioteca.
+     */
+    onedition: (edits: string | null, edited: string | null) => void
     onerror: (error: AppError) => void
     onclose: () => void
   }
 
-  let { outcome, marca, logo, onexported, onerror, onclose }: Props = $props()
+  let { outcome, marca, logo, onexported, onedition, onerror, onclose }: Props = $props()
 
   /**
    * El documento con el que se arranca: el que la captura tuviera guardado.
@@ -226,10 +239,67 @@
       const json = JSON.stringify(doc)
       await saveEdits(id, json)
       guardado = json
+
+      // Y la imagen ya dibujada, para que «Copiar editado» exista fuera de
+      // aquí (HU-34). Va después del documento a propósito: el documento es la
+      // verdad y es lo que se reabre; la imagen es una copia derivada, y si
+      // fallara, la edición seguiría guardada y solo faltaría poder copiarla
+      // desde la galería —que es lo que dice el error—.
+      const editada = await saveEditedImage(id, await rasteriza())
+      onedition(json, editada)
     } catch (failure) {
       onerror(toAppError(failure))
     } finally {
       guardando = false
+    }
+  }
+
+  /**
+   * Copia al portapapeles la captura **sin lo dibujado** (HU-34).
+   *
+   * Si la captura está en la biblioteca, se resuelve allí, para que sea la
+   * misma imagen que da «Copiar original» en la galería. Si no —una captura
+   * recién hecha con el guardado automático apagado—, la vista previa es lo
+   * único que hay, y ya lleva la marca compuesta.
+   */
+  async function copiaElOriginal() {
+    busy = true
+    try {
+      if (outcome.captureId !== null) await copyOriginal(outcome.captureId)
+      else await copyCapture(outcome.previewPath, false)
+      copiado = 'Original copiado al portapapeles'
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      busy = false
+    }
+  }
+
+  /**
+   * Aplana lo que se ve en el lienzo a un PNG a la resolución real de la captura.
+   *
+   * Lo comparten guardar la edición, copiar y exportar: si cada uno rasterizara
+   * por su cuenta, la imagen que se copia y la que se guarda podrían diferir en
+   * un detalle, y eso es justo lo que no puede pasar.
+   */
+  async function rasteriza(): Promise<Uint8Array> {
+    if (stage === null || uiLayer === null) throw new Error('el lienzo todavía no existe')
+
+    // Los tiradores de selección no forman parte de la imagen.
+    uiLayer.visible(false)
+    try {
+      // El escenario está reducido para caber en la ventana; se exporta a la
+      // resolución real de la captura deshaciendo ese factor.
+      const canvas = stage.toCanvas({ pixelRatio: 1 / scale })
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob((result) => resolve(result), 'image/png')
+      })
+      if (blob === null) throw new Error('el lienzo no devolvió ninguna imagen')
+
+      return new Uint8Array(await blob.arrayBuffer())
+    } finally {
+      uiLayer.visible(true)
+      uiLayer.batchDraw()
     }
   }
 
@@ -256,6 +326,7 @@
       guardado = null
       history = model.startHistory()
       selectedId = null
+      onedition(null, null)
     } catch (failure) {
       onerror(toAppError(failure))
     } finally {
@@ -963,19 +1034,8 @@
     cancelRegion()
 
     busy = true
-    // Los tiradores de selección no forman parte de la imagen.
-    uiLayer.visible(false)
     try {
-      // El escenario está reducido para caber en la ventana; se exporta a la
-      // resolución real de la captura deshaciendo ese factor.
-      const canvas = stage.toCanvas({ pixelRatio: 1 / scale })
-      const blob = await new Promise<Blob | null>((resolve) => {
-        canvas.toBlob((result) => resolve(result), 'image/png')
-      })
-      if (blob === null) throw new Error('el lienzo no devolvió ninguna imagen')
-
-
-      const resultado = await exportEdited(new Uint8Array(await blob.arrayBuffer()), targets)
+      const resultado = await exportEdited(await rasteriza(), targets)
 
       // Guardar termina la edición y sale; copiar no.
       //
@@ -989,7 +1049,7 @@
         onexported(resultado)
       } else if (targets.clipboard) {
         copiado = resultado.copiedToClipboard
-          ? 'Copiado al portapapeles'
+          ? 'Versión editada copiada al portapapeles'
           : 'No se pudo copiar; el portapapeles estaba ocupado'
       }
     } catch (failure) {
@@ -1006,8 +1066,6 @@
           : toAppError(failure),
       )
     } finally {
-      uiLayer.visible(true)
-      uiLayer.batchDraw()
       busy = false
     }
   }
@@ -1124,6 +1182,7 @@
       detail = next
     }}
     onsimplify={() => void simplify()}
+    oncopyoriginal={() => void copiaElOriginal()}
     {onclose}
   />
 

@@ -46,6 +46,8 @@
     ondetail: (detail: SimplifyDetail) => void
     /** Sustituir el contenido por bloques de color (HU-19). */
     onsimplify: () => void
+    /** Copiar la captura tal como se tomó, sin lo dibujado (HU-34). */
+    oncopyoriginal: () => void
     onclose: () => void
   }
 
@@ -81,6 +83,7 @@
     detail,
     ondetail,
     onsimplify,
+    oncopyoriginal,
     onclose,
   }: Props = $props()
 
@@ -453,13 +456,26 @@
     <button type="button" class="ghost" onclick={onclose} title="Volver sin exportar (Esc)">
       Cerrar
     </button>
+    <!--
+      Dos «copiar», no uno (HU-34). Lo normal es querer la anotada, pero a
+      veces hace falta pegar la captura limpia sin deshacer lo dibujado; antes
+      la única forma era cerrar el editor e ir a buscarla.
+    -->
+    <button
+      type="button"
+      disabled={busy}
+      onclick={oncopyoriginal}
+      title="Copiar la captura tal como se tomó, sin lo dibujado"
+    >
+      Copiar original
+    </button>
     <button
       type="button"
       disabled={busy}
       onclick={() => onexport({ save: false, clipboard: true })}
-      title="Copiar la imagen anotada al portapapeles"
+      title="Copiar la imagen con las anotaciones al portapapeles"
     >
-      Copiar
+      Copiar editado
     </button>
     <button
       type="button"

@@ -131,6 +131,20 @@ pub enum AppError {
         action: &'static str,
     },
 
+    /// Se pidió la versión editada de una captura que no tiene ninguna guardada.
+    ///
+    /// Lleva el remedio en el mensaje porque el caso típico es una edición
+    /// guardada con una versión de Snat anterior a la HU-34: el documento está,
+    /// pero la imagen aplanada no, y la única forma de tenerla es volver a
+    /// guardar desde el editor.
+    #[error(
+        "la captura {id} no tiene ninguna versión editada guardada; ábrela con «Anotar» y pulsa «Guardar edición»"
+    )]
+    NoEdition {
+        /// Identificador de la captura en la biblioteca.
+        id: i64,
+    },
+
     /// La función existe en el plan pero todavía no está implementada.
     #[error("{feature}")]
     NotImplemented {
@@ -163,6 +177,7 @@ impl AppError {
             Self::Record(_) => "record",
             Self::NoRecording => "no-recording",
             Self::WrongState { .. } => "wrong-state",
+            Self::NoEdition { .. } => "no-edition",
             Self::NotImplemented { .. } => "unsupported",
         }
     }

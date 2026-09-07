@@ -53,6 +53,22 @@
   let busy = $state(false)
   /** `true` mientras el editor de anotaciones ocupa la ventana (HU-15). */
   let editing = $state(false)
+  /**
+   * Cuántas veces se ha cerrado el editor; la galería lo usa para releer (HU-35).
+   *
+   * Mientras se anota, las vistas de debajo **se quedan montadas y ocultas**,
+   * no se desmontan. Es lo que hace que cerrar el editor devuelva al usuario a
+   * la misma pestaña, la misma captura abierta y la misma búsqueda que dejó:
+   * antes el editor sustituía toda la ventana, la galería se volvía a montar de
+   * cero al volver y parecía que Snat lo mandaba a la portada.
+   */
+  let refresco = $state(0)
+
+  /** Termina la edición y avisa a lo que estaba debajo de que releea. */
+  function cierraElEditor() {
+    editing = false
+    refresco += 1
+  }
   /** Segundos que quedan de temporizador, o `null` si no hay ninguno en marcha. */
   let countdown = $state<number | null>(null)
 
@@ -91,7 +107,13 @@
         outcome = result
         error = null
         countdown = null
-        view = 'capture'
+        // Con el editor abierto, la pestaña no se toca (HU-35). Este mismo
+        // evento lo emite «Guardar» del editor —exporta un archivo nuevo y el
+        // backend lo anuncia como cualquier captura—, y cambiar aquí a
+        // «Capturar» era lo que sacaba de la biblioteca a quien había abierto
+        // el editor desde ella. Con el editor cerrado sí: la captura llegó de
+        // un atajo o de la bandeja y el resultado es lo que hay que ver.
+        if (!editing) view = 'capture'
         // La captura llegó de un atajo o de la bandeja; si el usuario pidió
         // editarlas, el editor es lo que tiene que encontrarse al mirar.
         //
@@ -110,7 +132,9 @@
         outcome = result
         error = null
         countdown = null
-        view = 'capture'
+        // Igual que arriba: la pestaña de debajo se respeta si ya se estaba
+        // anotando; el editor la tapa de todos modos.
+        if (!editing) view = 'capture'
         editing = true
       },
       onFailure: (failure) => {
@@ -187,10 +211,16 @@
         // que era lo que sacaba al usuario al menú. Guardar sí termina la
         // edición, así que se adopta el resultado y se cierra.
         outcome = result
-        editing = false
+        cierraElEditor()
+      }}
+      onedition={(edits, edited) => {
+        // La captura actual se entera de que ahora tiene —o ya no tiene— una
+        // versión editada, para que la vista de resultado ofrezca «Copiar
+        // editado» nada más cerrar el editor (HU-34).
+        if (outcome) outcome = { ...outcome, edits, edited }
       }}
       onerror={(failure) => (error = failure)}
-      onclose={() => (editing = false)}
+      onclose={cierraElEditor}
     />
   </div>
 
@@ -203,8 +233,13 @@
       <button type="button" onclick={() => (error = null)}>Descartar</button>
     </div>
   {/if}
-{:else}
-<div class="shell">
+{/if}
+
+<!--
+  Las vistas de siempre no se desmontan mientras el editor está delante: se
+  esconden (HU-35). Ver `refresco`.
+-->
+<div class="shell" class:oculta={editing && outcome !== null}>
   <header>
     <div class="brand">
       <svg class="mark" viewBox="0 0 256 256" aria-hidden="true">
@@ -341,6 +376,7 @@
       <Library
         marca={config?.watermark ?? null}
         logo={logoDeLaMarca}
+        {refresco}
         onerror={(failure) => (error = failure)}
         onedit={(result) => {
           // Anotar una captura vieja pasa por el mismo sitio que anotar una
@@ -364,8 +400,6 @@
     </section>
   {/if}
 </div>
-
-{/if}
 
 {#if countdown !== null}
   <Countdown secondsLeft={countdown} />
@@ -564,6 +598,16 @@
   .editor-shell {
     padding: var(--space-4);
     overflow: hidden;
+  }
+
+  /*
+   * Las vistas de debajo, mientras el editor está delante. `display: none` y
+   * no `visibility`: siguen montadas con su estado —qué captura está abierta,
+   * qué se buscaba, hasta dónde se había bajado—, pero no ocupan sitio ni
+   * reciben el teclado, que es del editor.
+   */
+  .shell.oculta {
+    display: none;
   }
 
   .error.floating {

@@ -102,6 +102,8 @@ POR_MODULO: dict[str, str] = {
     # El crate del OCR tiene sus pruebas en el módulo raíz, que se llama `tests`
     # como el de todos los demás; se resuelve por el nombre del binario.
     "snat_ocr": "HU-23",
+    # Copiar original y copiar editado
+    "edited": "HU-34",
     # Fase 6 · Compartir y salida
     "export": "HU-29",
     "pdf": "HU-29",
@@ -172,6 +174,8 @@ POR_NOMBRE: tuple[tuple[str | None, str, str], ...] = (
     # comprueban que un álbum no se lleva sus capturas contarían como cobertura
     # de la galería.
     ("schema", "album", "HU-31"),
+    # HU-34 · La imagen editada vive en la biblioteca, junto al documento.
+    ("schema", "imagen_editada", "HU-34"),
     ("query", "album", "HU-31"),
     ("library", "album", "HU-31"),
 )

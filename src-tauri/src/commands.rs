@@ -61,7 +61,9 @@ pub async fn capture_desktop(app: AppHandle) -> Result<Option<CaptureOutcome>> {
 /// Falla si el escritorio no se puede congelar o el overlay no se puede abrir.
 #[tauri::command]
 pub async fn start_region_capture(app: AppHandle) -> Result<()> {
-    overlay::open(&app, overlay::Mode::Region).await
+    // Desde el botón de la ventana se entrega según los ajustes; el atajo es
+    // el que pide el editor. Ver [`crate::actions::Action::Annotate`].
+    overlay::open(&app, overlay::Mode::Region, false).await
 }
 
 /// Abre el overlay para elegir una ventana (HU-03).
@@ -71,7 +73,7 @@ pub async fn start_region_capture(app: AppHandle) -> Result<()> {
 /// Igual que [`start_region_capture`].
 #[tauri::command]
 pub async fn start_window_capture(app: AppHandle) -> Result<()> {
-    overlay::open(&app, overlay::Mode::Window).await
+    overlay::open(&app, overlay::Mode::Window, false).await
 }
 
 /// Recorta la región elegida en el overlay y la entrega (HU-02).
@@ -90,6 +92,7 @@ pub async fn finish_region_capture(region: Rect, app: AppHandle) -> Result<Captu
 
     close_overlay(&app);
 
+    let open_editor = pending.open_editor;
     let indexer = app.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let mut cropped = snat_capture::crop_to(&pending.desktop, region)?;
@@ -101,8 +104,23 @@ pub async fn finish_region_capture(region: Rect, app: AppHandle) -> Result<Captu
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;
 
-    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    announce_capture(&app, &outcome, open_editor);
     Ok(outcome)
+}
+
+/// Cuenta a la interfaz que hay una captura nueva, y de qué manera.
+///
+/// Con `open_editor` se pide el editor y se trae la ventana al frente: es lo
+/// que espera quien pulsó un atajo para anotar (HU-33), igual que con «abrir
+/// del portapapeles». Sin él, se anuncia como cualquier captura y la interfaz
+/// decide según el ajuste «abrir el editor tras capturar».
+fn announce_capture(app: &AppHandle, outcome: &CaptureOutcome, open_editor: bool) {
+    if open_editor {
+        let _ = app.emit(events::OPEN_EDITOR, outcome.clone());
+        crate::tray::show_main_window(app);
+    } else {
+        let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    }
 }
 
 /// Recorta la ventana elegida en el overlay y la entrega (HU-03).
@@ -130,6 +148,7 @@ pub async fn finish_window_capture(window_id: u32, app: AppHandle) -> Result<Cap
         .map(|window| window.bounds)
         .ok_or(snat_capture::CaptureError::WindowNotFound { id: window_id })?;
 
+    let open_editor = pending.open_editor;
     let indexer = app.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || {
         let mut cropped = snat_capture::crop_to(&pending.desktop, bounds)?;
@@ -141,7 +160,7 @@ pub async fn finish_window_capture(window_id: u32, app: AppHandle) -> Result<Cap
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;
 
-    let _ = app.emit(events::CAPTURE_DONE, outcome.clone());
+    announce_capture(&app, &outcome, open_editor);
     Ok(outcome)
 }
 
@@ -330,6 +349,7 @@ pub(crate) async fn open_for_editing(
             // lee como «se han perdido».
             capture_id: Some(id),
             edits: capture.edits,
+            edited: capture.edited,
         })
     })
     .await
@@ -435,6 +455,7 @@ pub fn forget_capture(id: i64, delete_file: bool, app: AppHandle) -> Result<()> 
 
     with_library(&app, |library| library.forget(id))?;
     crate::library::forget_thumbnail(capture.thumbnail.as_deref());
+    crate::edited::forget(capture.edited.as_deref());
 
     if delete_file {
         if let Err(err) = std::fs::remove_file(&capture.path) {
@@ -499,7 +520,53 @@ pub fn save_edits(id: i64, edits: String, app: AppHandle) -> Result<()> {
 /// Igual que [`search_library`], más la captura inexistente.
 #[tauri::command]
 pub fn discard_edits(id: i64, app: AppHandle) -> Result<()> {
-    with_library(&app, |library| library.set_edits(id, None))
+    // La imagen aplanada se va con la edición (HU-34). Primero la ficha, que es
+    // lo que la galería consulta; el archivo es una copia derivada y borrarlo
+    // después no puede dejar nada a medias.
+    let capture = with_library(&app, |library| library.get(id))?;
+    with_library(&app, |library| library.set_edits(id, None))?;
+    crate::edited::forget(capture.edited.as_deref());
+    Ok(())
+}
+
+/// Guarda la imagen aplanada de la edición que se acaba de guardar (HU-34).
+///
+/// El editor la manda justo después de [`save_edits`], con los píxeles ya
+/// dibujados: es la única forma de tener «la versión editada» fuera del editor
+/// sin un segundo motor de dibujo. El porqué entero está en [`crate::edited`].
+///
+/// Va con el cuerpo binario de la petición, como [`export_edited`], y por el
+/// mismo motivo; la captura a la que pertenece viaja en una cabecera.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Export`] si el cuerpo o la cabecera no valen, los
+/// errores de captura si el PNG no se puede decodificar, y los de la biblioteca
+/// si la captura ya no existe o no tiene edición guardada.
+#[tauri::command]
+pub async fn save_edited_image(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+) -> Result<PathBuf> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::Export {
+            reason: "se esperaba la imagen editada en el cuerpo de la petición".to_owned(),
+        });
+    };
+    export::validate(bytes)?;
+    let id = crate::edited::capture_id_from(request.headers())?;
+    let bytes = bytes.clone();
+
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        let shot = snat_capture::Screenshot::from_png(&bytes, snat_capture::CaptureSource::Edited)?;
+        crate::edited::write(id, &shot)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })??;
+
+    with_library(&app, |library| library.set_edited(id, Some(&path)))?;
+    tracing::info!(id, path = %path.display(), "imagen editada guardada");
+    Ok(path)
 }
 
 // Aquí vivían `count_without_watermark` y `apply_watermark_to_library`, que
@@ -761,7 +828,58 @@ pub fn open_path(path: PathBuf, app: AppHandle) -> Result<()> {
 #[tauri::command]
 pub async fn copy_capture(path: PathBuf, apply_watermark: bool, app: AppHandle) -> Result<()> {
     let config = app.state::<AppState>().config();
+    copy_file_to_clipboard(path, apply_watermark, config).await
+}
 
+/// Copia al portapapeles **la captura tal como se tomó** (HU-34).
+///
+/// Es el «copiar original» de la galería, del editor y de la vista de resultado
+/// cuando la captura está en la biblioteca. Resuelve desde la ficha en vez de
+/// recibir la ruta para que las tres pantallas hagan exactamente lo mismo: leer
+/// el archivo limpio y componerle la marca, salvo en las capturas que ya la
+/// llevan quemada dentro.
+///
+/// # Errors
+///
+/// Igual que [`search_library`] si la captura ya no está indexada, y los de
+/// [`copy_capture`].
+#[tauri::command]
+pub async fn copy_capture_original(id: i64, app: AppHandle) -> Result<()> {
+    let capture = with_library(&app, |library| library.get(id))?;
+    let config = app.state::<AppState>().config();
+    copy_file_to_clipboard(capture.path, capture.watermark.is_none(), config).await
+}
+
+/// Copia al portapapeles **la versión editada** de una captura (HU-34).
+///
+/// La imagen sale de la copia aplanada que el editor dejó al guardar la edición
+/// (ver [`crate::edited`]). Lleva la misma marca que el original, y por la
+/// misma regla: se compone al copiar, salvo que el archivo ya la traiga dentro.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::NoEdition`] si la captura no tiene ninguna edición
+/// guardada —o la tiene de una versión de Snat que todavía no aplanaba la
+/// imagen—, y los de [`copy_capture`] si el archivo no se puede leer.
+#[tauri::command]
+pub async fn copy_capture_edited(id: i64, app: AppHandle) -> Result<()> {
+    let capture = with_library(&app, |library| library.get(id))?;
+    let Some(edited) = capture.edited else {
+        return Err(AppError::NoEdition { id });
+    };
+    let config = app.state::<AppState>().config();
+    copy_file_to_clipboard(edited, capture.watermark.is_none(), config).await
+}
+
+/// Lee un archivo de imagen y lo deja en el portapapeles, con o sin la marca.
+///
+/// Fuera del hilo de la interfaz: decodificar un PNG grande y componerle la
+/// marca tarda lo bastante como para notarse.
+async fn copy_file_to_clipboard(
+    path: PathBuf,
+    apply_watermark: bool,
+    config: Config,
+) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let shot =
             snat_capture::Screenshot::from_file(&path, snat_capture::CaptureSource::Imported)?;

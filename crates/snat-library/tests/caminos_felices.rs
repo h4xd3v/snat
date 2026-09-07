@@ -215,6 +215,35 @@ fn hu15_editar_no_toca_el_archivo_y_se_puede_volver_al_original() {
 }
 
 #[test]
+fn hu34_la_imagen_editada_va_y_viene_con_la_edicion() {
+    // Lo que la galería copia como «versión editada» es una imagen aparte del
+    // archivo, y su vida está atada a la edición: sin documento no hay imagen,
+    // y volver al original la suelta a la vez que el documento.
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("captura", 9)).unwrap();
+    let editada = PathBuf::from(r"C:\Snat\editadas\1.png");
+
+    // Sin edición guardada, la imagen editada no tiene de qué ser.
+    assert!(library.set_edited(id, Some(&editada)).is_err(), "aceptó una imagen sin edición");
+    assert_eq!(library.get(id).unwrap().edited, None);
+
+    library.set_edits(id, Some(r#"{"annotations":[{"kind":"rect"}]}"#)).unwrap();
+    library.set_edited(id, Some(&editada)).unwrap();
+    assert_eq!(library.get(id).unwrap().edited.as_deref(), Some(editada.as_path()));
+
+    // Guardar otra vez el documento no pierde la imagen: se reescribirá justo
+    // después, y entre medias la galería sigue teniendo algo que copiar.
+    library.set_edits(id, Some(r#"{"annotations":[]}"#)).unwrap();
+    assert_eq!(library.get(id).unwrap().edited.as_deref(), Some(editada.as_path()));
+
+    // Volver al original se lleva las dos cosas.
+    library.set_edits(id, None).unwrap();
+    let vuelta = library.get(id).unwrap();
+    assert_eq!(vuelta.edits, None);
+    assert_eq!(vuelta.edited, None, "la imagen editada sobrevivió a volver al original");
+}
+
+#[test]
 fn hu15_la_edicion_sobrevive_a_cerrar_y_abrir_snat() {
     // Una edición que se pierde al cerrar el programa no sirve para «volver a
     // la última edición», que es justo lo que se pide.

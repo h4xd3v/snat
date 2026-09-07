@@ -51,7 +51,9 @@ fn bindings_from(config: &Config) -> Vec<(String, Action)> {
 
     let general = [
         (&config.hotkeys.fullscreen, Action::Capture(CaptureKind::Monitor)),
-        (&config.hotkeys.region, Action::Capture(CaptureKind::Region)),
+        // El de región termina en el editor, como «abrir del portapapeles»:
+        // se pidió así, con Ctrl+Alt+5 y Ctrl+Alt+1 comportándose igual.
+        (&config.hotkeys.region, Action::Annotate(CaptureKind::Region)),
         (&config.hotkeys.window, Action::Capture(CaptureKind::Window)),
         (&config.hotkeys.clipboard, Action::OpenFromClipboard),
         (&config.hotkeys.latest, Action::OpenLatest),
@@ -183,7 +185,8 @@ mod tests {
         let bindings = bindings_from(&config);
 
         let esperado = [
-            ("Ctrl+Alt+5", Action::Capture(CaptureKind::Region)),
+            // Región abre el editor: es el criterio añadido el 2026-09-07.
+            ("Ctrl+Alt+5", Action::Annotate(CaptureKind::Region)),
             ("Ctrl+Alt+6", Action::Capture(CaptureKind::Monitor)),
             ("Ctrl+Alt+1", Action::OpenFromClipboard),
             ("Ctrl+Alt+0", Action::OpenLatest),
@@ -268,7 +271,7 @@ mod tests {
 
         assert_eq!(
             action_for(&bindings, &config.hotkeys.region),
-            Some(Action::Capture(CaptureKind::Region))
+            Some(Action::Annotate(CaptureKind::Region))
         );
     }
 

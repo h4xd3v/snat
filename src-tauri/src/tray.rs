@@ -120,7 +120,11 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
 }
 
 /// Muestra y enfoca la ventana principal, restaurándola si estaba minimizada.
-fn show_main_window(app: &AppHandle) {
+///
+/// La usan la bandeja y los atajos que abren el editor (HU-33): pulsar
+/// «abrir del portapapeles» tiene que dejar a Snat delante, con el editor a la
+/// vista, no abrirlo en una ventana que sigue escondida en la bandeja.
+pub(crate) fn show_main_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         tracing::warn!("no existe la ventana «main»");
         return;

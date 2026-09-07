@@ -8,7 +8,7 @@
 | **Plataforma** | Windows 10 / 11 (x64) |
 | **Lenguaje** | Rust (backend/motor) + TypeScript (UI del editor vía Tauri) |
 | **Equipo** | 1 desarrollador |
-| **Alcance** | 32 historias de usuario (HU-01 a HU-32); HU-31 y HU-32 pedidas después del cierre inicial |
+| **Alcance** | 35 historias de usuario (HU-01 a HU-35); HU-31 a HU-35 pedidas después del cierre inicial |
 | **Duración estimada** | ~12 meses hasta v1.0 (MVP usable en el mes 3) |
 
 ---
@@ -110,6 +110,12 @@ snat/
 - HU-21 Combinar capturas: lienzo multi-imagen con alineación y guías.
 - HU-29 (parcial) Exportar PNG, JPG, BMP, WebP y PDF de una imagen.
 - Deshacer/rehacer ilimitado; guardar proyecto editable (formato propio `.snat` = JSON + PNGs en zip).
+- HU-34 (añadida) Donde haya un «Copiar» hay dos: **Copiar original** —la captura tal como se
+  tomó— y **Copiar editado** —con la edición guardada—, en el editor, la galería y la vista de
+  resultado. Para que la versión editada exista fuera del editor, al guardar la edición se
+  guarda también su imagen aplanada (ADR 0018).
+- HU-35 (añadida) Cerrar o guardar en el editor devuelve a la sección desde la que se abrió,
+  con la misma captura, búsqueda y desplazamiento, en vez de saltar a «Capturar».
 
 **Entregable:** v0.3 — flujo captura → editar → exportar completo.
 

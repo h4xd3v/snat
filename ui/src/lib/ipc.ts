@@ -640,6 +640,50 @@ export function copyCapture(path: string, applyWatermark: boolean): Promise<void
 }
 
 /**
+ * Copia al portapapeles la captura **tal como se tomó**, sin anotaciones (HU-34).
+ *
+ * Resuelve desde la biblioteca: el backend lee el archivo original y decide él
+ * si le compone la marca, así que la galería, el editor y la vista de resultado
+ * copian exactamente lo mismo.
+ */
+export function copyOriginal(id: number): Promise<void> {
+  return call<void>('copy_capture_original', { id })
+}
+
+/**
+ * Copia al portapapeles la **versión editada** guardada de una captura (HU-34).
+ *
+ * @throws {AppError} de tipo `no-edition` si la captura no tiene ninguna
+ * edición guardada, o la tiene de una versión de Snat que todavía no dejaba la
+ * imagen aplanada: el remedio —volver a guardar desde el editor— va en el
+ * mensaje.
+ */
+export function copyEdited(id: number): Promise<void> {
+  return call<void>('copy_capture_edited', { id })
+}
+
+/**
+ * Guarda la imagen aplanada de la edición que se acaba de guardar (HU-34).
+ *
+ * El editor la manda justo después de `saveEdits`, con las anotaciones ya
+ * dibujadas: es lo que permite «Copiar editado» desde la galería sin abrir el
+ * editor. Viaja como cuerpo binario, igual que `exportEdited` y por lo mismo.
+ *
+ * @returns la ruta en disco de la imagen escrita.
+ * @throws {AppError} si el backend rechaza la imagen o la captura no tiene
+ * edición guardada.
+ */
+export async function saveEditedImage(id: number, png: Uint8Array): Promise<string> {
+  try {
+    return await invoke<string>('save_edited_image', png, {
+      headers: { 'x-snat-capture-id': String(id) },
+    })
+  } catch (error) {
+    throw toAppError(error)
+  }
+}
+
+/**
  * Exporta varias capturas a un solo PDF, una por página (HU-29).
  *
  * @returns la ruta del archivo escrito.

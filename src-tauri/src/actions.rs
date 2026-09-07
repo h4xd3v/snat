@@ -20,6 +20,14 @@ use crate::state::AppState;
 pub enum Action {
     /// Capturar con los ajustes globales.
     Capture(CaptureKind),
+    /// Capturar y abrir el resultado en el editor, con Snat al frente (HU-33).
+    ///
+    /// Es lo que hace el atajo de región: pulsar Ctrl+Alt+5 es querer anotar
+    /// lo que se recorta, igual que Ctrl+Alt+1 es querer anotar lo que se
+    /// pegó. La entrega —guardar, indexar, portapapeles— sigue siendo la de los
+    /// ajustes; lo que cambia es que al terminar el editor se abre siempre, sin
+    /// mirar «abrir el editor tras capturar», y la ventana viene delante.
+    Annotate(CaptureKind),
     /// Ejecutar un preset por su identificador (HU-07).
     RunPreset(String),
     /// Abrir en el editor la imagen que haya en el portapapeles (HU-33).
@@ -47,7 +55,11 @@ async fn execute(app: &AppHandle, action: Action) -> Result<(), AppError> {
     match action {
         Action::Capture(kind) => {
             let delivery = Delivery::from_config(&app.state::<AppState>().config());
-            capture(app, kind, delivery).await
+            capture(app, kind, delivery, false).await
+        }
+        Action::Annotate(kind) => {
+            let delivery = Delivery::from_config(&app.state::<AppState>().config());
+            capture(app, kind, delivery, true).await
         }
         Action::RunPreset(id) => run_preset(app, &id).await,
         Action::OpenFromClipboard => open_from_clipboard(app).await,
@@ -91,7 +103,21 @@ async fn open_from_clipboard(app: &AppHandle) -> Result<(), AppError> {
     // el editor tras capturar»: quien pulsa «abrir desde el portapapeles» está
     // diciendo que quiere abrirlo, no capturando.
     let _ = app.emit(events::OPEN_EDITOR, outcome);
+    editor_al_frente(app);
     Ok(())
+}
+
+/// Trae la ventana principal delante, con el editor ya abierto.
+///
+/// Los atajos que abren el editor llegan con Snat escondido en la bandeja o
+/// detrás de la aplicación desde la que se pulsó. Sin esto el editor se abría
+/// **en segundo plano**: la imagen quedaba cargada en una ventana que nadie
+/// veía y el usuario tenía que ir a buscarla a mano. Se reportó justamente así.
+///
+/// Va después de emitir el evento a propósito: lo que se enseña al traer la
+/// ventana es ya el editor, no la pestaña de capturar durante un instante.
+fn editor_al_frente(app: &AppHandle) {
+    crate::tray::show_main_window(app);
 }
 
 /// Abre en el editor la última captura de la biblioteca (HU-33).
@@ -117,23 +143,40 @@ async fn open_latest(app: &AppHandle) -> Result<(), AppError> {
 
     let outcome = crate::commands::open_for_editing(app, captura).await?;
     let _ = app.emit(events::OPEN_EDITOR, outcome);
+    // Mismo trato que «abrir del portapapeles»: abrir el editor es querer verlo.
+    editor_al_frente(app);
     Ok(())
 }
 
 /// Ejecuta una captura del tipo indicado.
 ///
 /// Los tipos que necesitan elegir algo abren el overlay; el resto capturan ya.
-async fn capture(app: &AppHandle, kind: CaptureKind, delivery: Delivery) -> Result<(), AppError> {
+/// Con `annotate`, el resultado abre el editor y trae Snat al frente en vez de
+/// anunciarse como una captura más (ver [`Action::Annotate`]).
+async fn capture(
+    app: &AppHandle,
+    kind: CaptureKind,
+    delivery: Delivery,
+    annotate: bool,
+) -> Result<(), AppError> {
     if let Some(target) = flow::target_for(kind) {
+        // Con el editor pedido, la ventana tiene que volver aunque los ajustes
+        // no lo digan: es donde va a abrirse.
+        let delivery = Delivery { show_window: delivery.show_window || annotate, ..delivery };
         if let Some(outcome) = flow::run(app, target, delivery).await? {
-            let _ = app.emit(events::CAPTURE_DONE, outcome);
+            if annotate {
+                let _ = app.emit(events::OPEN_EDITOR, outcome);
+                editor_al_frente(app);
+            } else {
+                let _ = app.emit(events::CAPTURE_DONE, outcome);
+            }
         }
         return Ok(());
     }
 
     match kind {
-        CaptureKind::Region => overlay::open(app, overlay::Mode::Region).await,
-        CaptureKind::Window => overlay::open(app, overlay::Mode::Window).await,
+        CaptureKind::Region => overlay::open(app, overlay::Mode::Region, annotate).await,
+        CaptureKind::Window => overlay::open(app, overlay::Mode::Window, annotate).await,
         // La captura con desplazamiento llega en la Fase 5; hasta entonces el
         // usuario merece un mensaje claro en vez de un botón que no hace nada.
         CaptureKind::Scrolling => Err(AppError::NotImplemented {
@@ -155,7 +198,7 @@ async fn run_preset(app: &AppHandle, id: &str) -> Result<(), AppError> {
 
     tracing::info!(preset = %preset.name, "ejecutando preset");
     let delivery = Delivery::from_destinations(&preset.destinations);
-    capture(app, preset.kind, delivery).await
+    capture(app, preset.kind, delivery, false).await
 }
 
 /// Comunica un fallo a la interfaz y al log.

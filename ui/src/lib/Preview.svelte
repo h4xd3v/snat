@@ -5,6 +5,8 @@
   import {
     assetUrl,
     copyCapture,
+    copyEdited,
+    copyOriginal,
     revealInExplorer,
     sendTo,
     shareDestinations,
@@ -69,7 +71,50 @@
     copiando = true
     try {
       await copyCapture(outcome.previewPath, false)
-      copiado = 'Copiada al portapapeles'
+      copiado = 'Original copiado al portapapeles'
+    } catch (error) {
+      onerror(toAppError(error))
+    } finally {
+      copiando = false
+    }
+  }
+
+  /**
+   * Copia la **versión editada** guardada de esta captura (HU-34).
+   *
+   * Solo se ofrece cuando la captura tiene una imagen editada, que es lo que
+   * `App` mantiene al día cuando el editor guarda o vuelve al original. Se
+   * resuelve en la biblioteca, igual que desde la galería, para que las dos
+   * pantallas copien la misma imagen.
+   */
+  async function copiarEditado() {
+    if (outcome.captureId === null) return
+
+    copiando = true
+    try {
+      await copyEdited(outcome.captureId)
+      copiado = 'Versión editada copiada al portapapeles'
+    } catch (error) {
+      onerror(toAppError(error))
+    } finally {
+      copiando = false
+    }
+  }
+
+  /**
+   * Copia la captura tal como se tomó (HU-34).
+   *
+   * Si está en la biblioteca, se resuelve allí, para que sea la misma imagen
+   * que da «Copiar original» en la galería y en el editor; si no, la vista
+   * previa es lo único que hay.
+   */
+  async function copiarOriginal() {
+    if (outcome.captureId === null) return copiar()
+
+    copiando = true
+    try {
+      await copyOriginal(outcome.captureId)
+      copiado = 'Original copiado al portapapeles'
     } catch (error) {
       onerror(toAppError(error))
     } finally {
@@ -180,9 +225,26 @@
     </dl>
 
     <div class="acciones">
-      <button type="button" class="reveal" disabled={copiando} onclick={() => void copiar()}>
-        {copiando ? 'Copiando…' : 'Copiar'}
+      <button
+        type="button"
+        class="reveal"
+        disabled={copiando}
+        title="Copiar la captura tal como se tomó, sin lo dibujado"
+        onclick={() => void copiarOriginal()}
+      >
+        {copiando ? 'Copiando…' : 'Copiar original'}
       </button>
+      {#if outcome.edited !== null}
+        <button
+          type="button"
+          class="reveal"
+          disabled={copiando}
+          title="Copiar la imagen con la edición guardada"
+          onclick={() => void copiarEditado()}
+        >
+          Copiar editado
+        </button>
+      {/if}
       {#if outcome.savedPath}
         <button type="button" class="reveal" onclick={() => reveal(outcome.savedPath!)}>
           Mostrar en el Explorador

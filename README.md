@@ -113,9 +113,31 @@ dentro. Depende de que el sistema tenga instalado algún idioma de
 reconocimiento (Configuración › Hora e idioma › Idioma); si no lo tiene, el
 botón no aparece.
 
+## Copiar original y copiar editado
+
+Donde hay un «Copiar» hay dos. **Copiar original** copia la captura tal como se
+tomó, sin nada de lo dibujado; **Copiar editado** copia la imagen con la edición
+guardada. Están en el editor, en el detalle de la galería y bajo la última
+captura, y las tres pantallas copian exactamente lo mismo porque lo resuelve la
+biblioteca, no cada pantalla.
+
+Las dos llevan la marca de agua compuesta igual que cualquier cosa que sale de
+Snat, salvo en las capturas que ya la traen quemada dentro.
+
+La versión editada solo se ofrece cuando existe. Se crea al pulsar **Guardar
+edición** en el editor, que además del documento guarda la imagen ya aplanada en
+`%APPDATA%\snat\editadas`; **Volver al original** la borra. Una edición guardada
+con una versión anterior de Snat tiene documento pero no imagen: el botón sale
+deshabilitado y dice cómo obtenerla —abrir y volver a guardar—. El porqué está en
+[`docs/adr/0018`](docs/adr/0018-copiar-original-y-editado.md).
+
+Y cerrar el editor —o guardar desde él— devuelve a la sección desde la que se
+abrió: la galería con la misma captura abierta y la misma búsqueda, no la
+pestaña de capturar.
+
 ## Seguimiento del avance
 
-`docs/seguimiento-hu.xlsx` lleva el estado de las 30 historias: descripción,
+`docs/seguimiento-hu.xlsx` lleva el estado de las 35 historias: descripción,
 criterios de aceptación, estado, si tiene pruebas, fechas y commit.
 
 **Se genera, no se edita a mano.** El origen es `tools/seguimiento.py`; para

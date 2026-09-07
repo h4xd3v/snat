@@ -18,6 +18,7 @@
     compositionTemplates,
     combineCaptures,
     copyCapture,
+    copyEdited,
     createAlbum,
     deleteAlbum,
     exportPdf,
@@ -82,9 +83,18 @@
      * de logos una vez por pantalla y las dos podían discrepar un instante.
      */
     logo: string | null
+    /**
+     * Contador que `App` sube cada vez que el editor se cierra (HU-35).
+     *
+     * La galería ya no se desmonta mientras se anota —así se vuelve a la misma
+     * captura, búsqueda y desplazamiento que se dejaron—, pero lo que pasó en
+     * el editor cambia lo que hay que enseñar: una edición guardada, un archivo
+     * nuevo exportado. Este número es la señal de releer.
+     */
+    refresco?: number
   }
 
-  let { onerror, onedit, marca, logo }: Props = $props()
+  let { onerror, onedit, marca, logo, refresco = 0 }: Props = $props()
 
   let captures = $state<Capture[]>([])
   let tags = $state<TagCount[]>([])
@@ -324,11 +334,12 @@
   })
 
   $effect(() => {
-    // Estas cuatro lecturas son las que disparan una búsqueda nueva.
+    // Estas cinco lecturas son las que disparan una búsqueda nueva.
     void search
     void activeTag
     void activeAlbum
     void favoritesOnly
+    void refresco
     void reload()
   })
 
@@ -1258,7 +1269,7 @@
         </button>
         <button
           type="button"
-          title="Copiar la imagen al portapapeles"
+          title="Copiar la captura tal como se tomó, sin lo dibujado"
           onclick={() =>
             act(async () => {
               // El archivo de la biblioteca está limpio: la marca es una capa
@@ -1269,8 +1280,30 @@
               copiadoDetalle = true
             })}
         >
-          Copiar
+          Copiar original
         </button>
+        <!--
+          La versión editada solo se ofrece cuando existe (HU-34). Con una
+          edición guardada por una versión anterior de Snat hay documento pero
+          no imagen: el botón se ve, deshabilitado, y el título dice qué hacer.
+          Esconderlo dejaría al usuario buscando algo que la galería promete.
+        -->
+        {#if owner.edits !== null}
+          <button
+            type="button"
+            disabled={owner.edited === null}
+            title={owner.edited === null
+              ? 'Esta edición se guardó con una versión anterior: ábrela con «Anotar» y pulsa «Guardar edición» para poder copiarla'
+              : 'Copiar la imagen con la edición guardada'}
+            onclick={() =>
+              act(async () => {
+                await copyEdited(owner.id)
+                copiadoDetalle = true
+              })}
+          >
+            Copiar editado
+          </button>
+        {/if}
         <button type="button" onclick={() => act(() => openPath(owner.path))}>Abrir</button>
         <button type="button" onclick={() => act(() => revealInExplorer(owner.path))}>
           Ver en la carpeta

@@ -52,11 +52,15 @@ pub struct OverlayContext {
 ///
 /// Debe llamarse desde el runtime asíncrono: la captura del escritorio bloquea.
 ///
+/// `open_editor` dice qué pasa al terminar: con `true`, el recorte abre el
+/// editor y trae Snat al frente; con `false`, se entrega según los ajustes.
+/// Ver [`PendingCapture::open_editor`].
+///
 /// # Errors
 ///
 /// Falla si el escritorio no se puede capturar, si la vista previa no se puede
 /// escribir o si la ventana del overlay no se puede crear.
-pub async fn open(app: &AppHandle, mode: Mode) -> Result<()> {
+pub async fn open(app: &AppHandle, mode: Mode, open_editor: bool) -> Result<()> {
     // Reabrir sobre un overlay ya abierto dejaría dos ventanas capturando clics.
     if app.get_webview_window(LABEL).is_some() {
         tracing::debug!("el overlay ya estaba abierto");
@@ -90,7 +94,12 @@ pub async fn open(app: &AppHandle, mode: Mode) -> Result<()> {
             Mode::Window => snat_capture::list_windows().unwrap_or_default(),
             Mode::Region => Vec::new(),
         };
-        Ok::<_, snat_capture::CaptureError>(PendingCapture { desktop, windows, cursor })
+        Ok::<_, snat_capture::CaptureError>(PendingCapture {
+            desktop,
+            windows,
+            cursor,
+            open_editor,
+        })
     })
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;

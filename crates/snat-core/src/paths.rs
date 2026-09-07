@@ -54,6 +54,20 @@ pub fn thumbnails_dir() -> Result<PathBuf> {
     Ok(config_dir()?.join("miniaturas"))
 }
 
+/// Carpeta con la imagen aplanada de cada edición guardada: `%APPDATA%\snat\editadas`.
+///
+/// Va junto a las miniaturas y por el mismo motivo: es una copia derivada, no
+/// un documento del usuario. El archivo de la captura sigue siendo el original;
+/// esto es lo que permite **copiar la versión editada** desde la galería sin
+/// tener que abrir el editor y volver a dibujarla (HU-34).
+///
+/// # Errors
+///
+/// Igual que [`config_dir`].
+pub fn edited_dir() -> Result<PathBuf> {
+    Ok(config_dir()?.join("editadas"))
+}
+
 /// Carpeta de logos para la marca de agua: `%APPDATA%\snat\logos` (HU-32).
 ///
 /// Van junto a la configuración y no junto a las capturas porque **son del

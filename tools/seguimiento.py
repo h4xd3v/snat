@@ -495,18 +495,71 @@ HISTORIAS: list[Historia] = [
         "Ctrl+Alt+1 abrir del portapapeles, Ctrl+Alt+0 abrir la última; cada "
         "uno se puede cambiar o dejar en blanco para quedarse sin él; ninguno "
         "choca con otro; una combinación tomada por otra aplicación se omite "
-        "sin impedir que las demás funcionen.",
+        "sin impedir que las demás funcionen; los atajos que abren el editor "
+        "(Ctrl+Alt+1 y Ctrl+Alt+0) traen la ventana de Snat al frente con el "
+        "editor a la vista, aunque estuviera en la bandeja o minimizada; "
+        "Ctrl+Alt+5 termina igual: la región recortada se abre en el editor "
+        "con la ventana delante, sin depender del ajuste «abrir el editor tras "
+        "capturar», y el botón «Región…» de la ventana sigue respetándolo.",
         "Completada", "Sí",
         "Pruebas de los aceleradores de fábrica, de reasignación, de dejarlos "
-        "en blanco, de que no se solapen, y de la lectura del portapapeles",
-        "2026-08-30", "2026-08-30", "2026-08-30", "",
+        "en blanco, de que no se solapen, y de la lectura del portapapeles. "
+        "Traer la ventana al frente solo se comprueba usando la aplicación.",
+        "2026-08-30", "2026-08-30", "2026-09-07", "",
         "Pedida por el usuario a partir del menú de otra herramienta, con esos "
         "cuatro números. El de ventana se dejó en Ctrl+Shift+W: no estaba en la "
         "lista y cambiarlo dejaría sin atajo a quien ya lo tuviera aprendido. "
         "«Abrir del portapapeles» obliga a leer el portapapeles, que hasta "
         "ahora Snat solo escribía; se lee únicamente al pulsar el atajo, nunca "
         "en segundo plano, y está anotado en docs/despliegue-restringido.md "
-        "porque ese documento afirmaba lo contrario.",
+        "porque ese documento afirmaba lo contrario. Criterio añadido el "
+        "2026-09-07: Ctrl+Alt+1 abría el editor en segundo plano, con la "
+        "ventana escondida en la bandeja, y había que ir a buscarla a mano; "
+        "ahora los dos atajos que abren el editor traen la ventana al frente. "
+        "El mismo día se pidió que Ctrl+Alt+5 hiciera lo mismo: el atajo de "
+        "región dispara ahora la acción «Annotate», que al cerrar el overlay "
+        "abre el editor y trae la ventana, en vez de anunciarse como una "
+        "captura corriente.",
+    ),
+    Historia(
+        "HU-34", "2 · Editor", "Copiar original y copiar editado",
+        "Donde haya un «Copiar» —editor, galería y vista de resultado— tiene "
+        "que haber dos: la captura tal como se tomó y la versión con la "
+        "edición guardada.",
+        "«Copiar original» copia el archivo limpio sin lo dibujado, con la marca "
+        "compuesta salvo en las que ya la llevan dentro; «Copiar editado» copia "
+        "la imagen con la edición guardada; en el editor «Copiar editado» copia "
+        "lo que se ve en el lienzo; la versión editada solo se ofrece cuando "
+        "existe, y con una edición de una versión anterior se dice cómo "
+        "obtenerla; volver al original la borra.",
+        "Completada", "Sí",
+        "Pruebas de la migración de la biblioteca, de que la imagen editada va "
+        "y viene con la edición, y de la cabecera con la que el editor la manda",
+        "2026-09-07", "2026-09-07", "2026-09-07", "",
+        "Pedida por el usuario. Obligó a guardar, además del documento de la "
+        "edición, su imagen aplanada (columna «edited», carpeta "
+        "%APPDATA%\\snat\\editadas): fuera del editor nadie sabe dibujar el "
+        "documento y no se quiso un segundo motor de dibujo. Ver ADR 0018.",
+    ),
+    Historia(
+        "HU-35", "2 · Editor", "Cerrar el editor vuelve donde se estaba",
+        "Al cerrar o guardar en el editor, Snat tiene que quedarse en la "
+        "sección desde la que se abrió —la galería con su captura, búsqueda y "
+        "desplazamiento— y no saltar a «Capturar».",
+        "Cerrar el editor abierto desde la galería devuelve a la galería con "
+        "el mismo detalle abierto y los mismos filtros; guardar desde el editor "
+        "tampoco cambia de pestaña; la galería se relee al volver para "
+        "reflejar lo guardado; una captura que llega por atajo con el editor "
+        "cerrado sigue llevando a «Capturar».",
+        "Completada", "Parcial",
+        "Sin prueba automatizada propia: es navegación de la interfaz y solo "
+        "se comprueba usando la aplicación",
+        "2026-09-07", "2026-09-07", "2026-09-07", "",
+        "Pedida por el usuario. Dos causas: el editor sustituía toda la "
+        "ventana y la galería se volvía a montar de cero al volver, y «Guardar» "
+        "del editor emite el mismo evento que una captura nueva, que cambiaba "
+        "la pestaña a «Capturar». Ahora las vistas se ocultan sin desmontarse y "
+        "el evento respeta la pestaña mientras el editor está abierto.",
     ),
 ]
 

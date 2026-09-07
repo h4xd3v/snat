@@ -10,6 +10,7 @@ mod actions;
 mod commands;
 mod diagnostico;
 mod draw;
+mod edited;
 mod error;
 mod events;
 mod export;
@@ -137,7 +138,10 @@ fn main() {
             commands::add_tag,
             commands::remove_tag,
             commands::save_edits,
+            commands::save_edited_image,
             commands::discard_edits,
+            commands::copy_capture_original,
+            commands::copy_capture_edited,
             commands::forget_capture,
             commands::forget_captures,
             commands::list_albums,
