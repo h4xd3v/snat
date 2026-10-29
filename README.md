@@ -43,12 +43,19 @@ Snat/
 │   ├── snat-capture/   # Motor de captura sobre Windows Graphics Capture.
 │   ├── snat-library/   # Índice SQLite: galería, búsqueda, etiquetas, favoritos.
 │   ├── snat-ocr/       # Reconocimiento de texto sobre Windows.Media.Ocr.
-│   └── snat-record/    # Grabación de pantalla: fotogramas en vivo y FFmpeg.
+│   ├── snat-record/    # Grabación de pantalla: fotogramas en vivo y FFmpeg.
+│   └── snat-mcp/       # Servidor MCP: capturar y consultar desde un agente.
 ├── src-tauri/          # Aplicación Tauri 2: comandos, bandeja, estado.
 ├── ui/                 # Frontend Svelte 5 + TypeScript.
-│   └── src/lib/editor/ # Editor de anotaciones: modelo puro + lienzo Konva.
+│   ├── src/tokens.css  # Valores de marca. Los importan las tres ventanas.
+│   ├── src/controles.css # Botones, campos, pastillas y estados vacíos. Una sola vez.
+│   ├── src/lib/icons/  # Sprite de iconos Fluent y el componente <Icono>.
+│   ├── src/lib/editor/ # Editor de anotaciones: modelo puro + lienzo Konva.
+│   └── src/lib/codigo/ # Imágenes de código: resaltado propio, temas y dibujo.
 ├── assets/brand/       # SVG de marca y guía de estilo. Fuente de la verdad del branding.
-├── tools/icon-gen/     # Rasteriza los SVG a PNG/ICO. Fuera del workspace a propósito.
+├── assets/icons/fluent/ # Iconos de Fluent vendorizados + iconos.lista, que los declara.
+├── tools/icon-gen/     # Rasteriza los SVG de marca a PNG/ICO. Fuera del workspace.
+├── tools/fluent-gen/   # Convierte los iconos de Fluent en el sprite de la interfaz.
 └── docs/adr/           # Decisiones de arquitectura y su porqué.
 ```
 
@@ -66,12 +73,37 @@ Todos los crates que describe el plan existen ya.
 | `cargo clippy --workspace --all-targets -- -D warnings` | Lo mismo que exige la CI. |
 | `cargo fmt --all` | Formatea. |
 | `npm run tauri build` | Genera el instalador NSIS en `target/release/bundle/`. |
+| `node tools/pruebas-de-uso.mjs` | Conduce la aplicación como una persona. Pide Snat abierto con el puerto de depuración. |
 
-Los iconos se regeneran solo cuando cambia la marca:
+La batería de uso **captura la pantalla** del equipo donde corre, del orden de
+quince veces por pasada, y esas imágenes entran en la carpeta de capturas y en
+la biblioteca del usuario. Al terminar se las lleva, con su archivo: todo lo que
+entró en la biblioteca mientras corría se retira. Lo de antes no se toca.
+
+Dicho de otro modo: mientras corre, no uses Snat para nada tuyo — lo que
+captures en ese rato se irá con la limpieza.
+
+Los iconos de la aplicación —los PNG e ICO del instalador y la bandeja— se
+regeneran solo cuando cambia la marca:
 
 ```powershell
 cargo run --release --manifest-path tools/icon-gen/Cargo.toml
 ```
+
+Los iconos de la **interfaz** son otra cosa: vienen de
+[Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT),
+se declaran en `assets/icons/fluent/iconos.lista` y se compilan a un sprite que la
+interfaz usa como `<Icono nombre="…" />`. Al añadir uno:
+
+```powershell
+bash tools/traer-iconos.sh                               # descarga lo que falte
+cargo run --manifest-path tools/fluent-gen/Cargo.toml    # genera el sprite y los tipos
+python tools/revisa-iconos.py                            # avisa de lo que sobra o falta
+```
+
+Lo generado se versiona, así que ni la compilación normal ni la CI tocan la red. El
+porqué de cada decisión está en los skills `fluentui-system-icons` y
+`rust-svg-font-icons`.
 
 ## Convenciones
 
@@ -81,6 +113,18 @@ cargo run --release --manifest-path tools/icon-gen/Cargo.toml
   la ruta o el identificador implicado dentro de la variante.
 - **La lógica no vive en el frontend.** El WebView no toca la pantalla ni el
   disco: todo pasa por un `#[tauri::command]`.
+- **Un control se define una vez.** Botones, campos, pastillas de filtro, opciones
+  segmentadas y estados vacíos viven en `ui/src/controles.css`, y los componentes
+  los usan por su clase (`btn`, `btn-primario`, `campo`, `chip`, `opcion`, `vacio`).
+  Un componente que necesite algo distinto añade una clase propia encima; lo que no
+  hace es declarar otro `button {}`. Antes seis lo hacían y cinco traían su propia
+  copia del botón primario, con el resultado de que el mismo botón medía distinto
+  según la pantalla. Las barras del editor y del lápiz son la excepción declarada:
+  son más apretadas a propósito y lo dicen en un comentario.
+- **Los valores de marca se importan, no se copian.** `ui/src/tokens.css` es el
+  único sitio donde viven, y lo importan las tres ventanas. `draw.css` llegó a
+  tener su propia copia derivada con `--action: #e63946`, que con texto hueso
+  encima da 3.9:1 y no llega al 4.5:1 de AA.
 - **Las imágenes no viajan por IPC.** Se escriben en `%TEMP%\snat` y al frontend
   le llega la ruta, que carga con el protocolo `asset:`. La única excepción es la
   exportación del editor, y el porqué está en
@@ -113,6 +157,40 @@ dentro. Depende de que el sistema tenga instalado algún idioma de
 reconocimiento (Configuración › Hora e idioma › Idioma); si no lo tiene, el
 botón no aparece.
 
+## Acercarse para editar
+
+En el editor, **Ctrl y la rueda** amplía la vista alrededor del puntero; la rueda
+sola desplaza. Hay botones de acercar, alejar y volver a la imagen entera en la
+barra, y los atajos Ctrl+más, Ctrl+menos y Ctrl+0. Es de la vista, no de la
+imagen: el «Tamaño» de la barra cambia lo que se exporta, y esto solo cuánto se
+ve. Lo exportado sale siempre a la resolución real.
+
+## Lupa
+
+La herramienta **Lupa** (tecla `Z`) es para los apartados que no se ven: un menú
+de doce píxeles, un icono, un número en una tabla. Se encuadra la zona y aparece
+al lado su copia al doble, con un marco que las une. La copia nace en el primer
+lado donde quepa —derecha, izquierda, debajo o encima—, así que una zona al filo
+de la imagen no la deja fuera.
+
+Por dónde se coja decide qué se mueve: **arrastrar la copia mueve solo la
+copia**, para llevársela a donde no estorbe; **arrastrar la zona de origen mueve
+la lupa entera**. Pulsar sobre la zona de origen le da sus propios tiradores,
+los ocho: se estira por donde sea y la copia la sigue con el mismo aumento. De
+modo que la zona decide **qué** se amplía y la copia **cuánto** —estirar la copia
+es ampliar más—, y lo ampliado nunca sale deformado. La casilla **Marco** de la
+barra quita el borde, el recuadro de la zona y la línea, y deja solo la copia
+ampliada flotando. Sale en la imagen exportada, que es la diferencia con acercar
+la vista: esto es para quien vaya a mirar la captura, no para quien la está
+anotando.
+
+## Cajas de texto
+
+Una nota de texto seleccionada tiene tiradores en las esquinas y en los lados.
+Las esquinas cambian el cuerpo de la letra. **Los lados fijan el ancho de la
+caja**, y desde entonces el texto se parte en líneas para caber. Una nota a la
+que nunca se le tocó el ancho mide lo que dice, como siempre.
+
 ## Copiar original y copiar editado
 
 Donde hay un «Copiar» hay dos. **Copiar original** copia la captura tal como se
@@ -135,9 +213,113 @@ Y cerrar el editor —o guardar desde él— devuelve a la sección desde la que
 abrió: la galería con la misma captura abierta y la misma búsqueda, no la
 pestaña de capturar.
 
+## Imágenes de código
+
+La pestaña **Código** fabrica una imagen a partir de texto: se pega el código, se
+elige el lenguaje, el tema y el marco, y lo que se ve es exactamente el PNG que
+se va a guardar. Es lo que hace falta para pegar un fragmento en una incidencia,
+en una guía o en una presentación sin capturar la pantalla del editor y sin que
+se vea el resto de la ventana.
+
+Hay catorce lenguajes más «Texto sin resaltar»: TypeScript, JavaScript, Rust,
+Python, SQL, JSON, YAML, Bash, PowerShell, HTML, CSS, Java, C# y Go. El marco
+puede ser una **ventana de macOS** —con sus tres botones—, una **barra con
+título** o ninguno; los temas son Noche, Día, Tinta y Papel, y los cuatro
+cumplen 4,5:1 en todos sus colores de sintaxis, que es lo que hace que el código
+se lea también proyectado o impreso. Si escribes la extensión en el título
+(`main.rs`, `consulta.sql`) el lenguaje se elige solo, hasta que lo elijas a
+mano.
+
+### Imagen y texto, no solo imagen
+
+Al guardar, la imagen entra en la biblioteca como una captura más —se etiqueta,
+se busca, se anota, se comparte— y **además se guarda el código del que salió**.
+Eso es lo que permite volver semanas después, pulsar **Editar código** en su
+ficha, cambiar una línea y regenerar la imagen. De un PNG no se saca el texto de
+vuelta: por eso el fragmento se guarda aparte, en el índice, igual que el
+documento del editor (HU-15).
+
+Regenerar **reescribe el mismo archivo**, y la ficha conserva sus etiquetas, su
+álbum y su favorito. Si cada regenerado escribiera un archivo nuevo, arreglar una
+línea dejaría un PNG huérfano en la carpeta y una ficha más en la galería.
+
+Las imágenes de código siempre son PNG, aunque la salida esté en JPEG: un bloque
+de código es texto fino sobre fondo plano, el caso exacto en el que el JPEG
+ensucia los bordes de las letras.
+
+### El resaltado es propio
+
+No hay dependencia de resaltado. Un solo analizador recorre el texto y todo lo
+que cambia de un lenguaje a otro son datos: palabras reservadas, tipos,
+comentarios, cadenas y unas pocas reglas propias —el atributo de Rust, el cmdlet
+de PowerShell, la clave de un JSON—. Añadir un lenguaje es añadir una entrada en
+`ui/src/lib/codigo/lenguajes.ts`.
+
+No es una gramática y hay casos que saldrán aproximados; para una imagen de doce
+líneas, reconocer comentarios, cadenas, números, palabras clave y llamadas es lo
+que se nota. Las tres decisiones de esta pantalla —pestaña propia, analizador
+propio y el texto en el índice y no dentro del PNG— están en
+[`docs/adr/0019`](docs/adr/0019-imagenes-de-codigo.md).
+
+## Usar Snat desde un agente (MCP)
+
+`snat-mcp` es un servidor [MCP](https://modelcontextprotocol.io) sin ventana:
+habla por la entrada y la salida estándar y le da a un agente cinco
+herramientas. Funciona con Snat cerrado —enlaza los mismos crates que la
+aplicación, que no dependen de Tauri— y también con Snat abierto.
+
+```powershell
+cargo build --release -p snat-mcp
+# queda en target\release\snat-mcp.exe
+```
+
+En la configuración del cliente MCP, como servidor de tipo stdio:
+
+```json
+{
+  "mcpServers": {
+    "snat": { "command": "C:\\Users\\dev\\Documents\\Snat\\Snat\\target\\release\\snat-mcp.exe" }
+  }
+}
+```
+
+| Herramienta | Qué hace |
+|---|---|
+| `listar_monitores` | Los monitores, con su identificador y su tamaño. |
+| `listar_ventanas` | Las ventanas visibles, de delante hacia atrás, con aplicación y título. |
+| `capturar` | Pantalla, escritorio entero, un monitor, una ventana o una región por coordenadas. Devuelve la ruta; con `devolver_imagen` también la imagen, reducida, dentro de la respuesta. |
+| `buscar_capturas` | Busca en la biblioteca por texto —incluido lo reconocido por OCR—, etiqueta, álbum o favoritas. |
+| `extraer_texto` | Lee el texto de una captura de la biblioteca o de cualquier imagen del disco. |
+
+**Ninguna escribe en la biblioteca**, y no es una promesa: el índice se abre en
+una conexión que SQLite rechaza para cualquier escritura. Capturar sí deja el
+archivo en tu carpeta de capturas, con tu plantilla de nombre y tu formato, pero
+no lo anota en el índice; lo recogerá el escaneo de carpeta.
+
+Lo que **no** puede hacer un agente por aquí: elegir una región o una ventana
+arrastrando —eso es el overlay, y aquí no hay ventana— ni dibujar anotaciones o
+imágenes de código, que las dibuja el lienzo del WebView. El porqué de cada
+decisión está en [`docs/adr/0020`](docs/adr/0020-servidor-mcp.md).
+
+### Lo que conviene saber antes de enchufarlo
+
+Esto le da a un agente la capacidad de **ver tu pantalla**: lo que tengas
+delante en ese momento acaba en el modelo que lo pidió, y la herramienta no
+distingue lo sensible de lo que no. Por eso cada captura queda anotada en el
+registro —que sale por `stderr` y tu cliente enseña— y la imagen solo viaja
+dentro de la respuesta si se pide; por defecto solo va la ruta. Con `SNAT_LOG`
+se sube el detalle del registro.
+
+## Versiones
+
+La versión se enseña en la cabecera de la ventana y va en el nombre del
+instalador. Vive en `Cargo.toml` y tiene que coincidir en tres archivos más;
+`node tools/version.mjs X.Y.Z` los cambia todos. Cada versión publicada tiene su
+entrada en [`CHANGELOG.md`](CHANGELOG.md), que también explica cómo se numera.
+
 ## Seguimiento del avance
 
-`docs/seguimiento-hu.xlsx` lleva el estado de las 35 historias: descripción,
+`docs/seguimiento-hu.xlsx` lleva el estado de las 38 historias: descripción,
 criterios de aceptación, estado, si tiene pruebas, fechas y commit.
 
 **Se genera, no se edita a mano.** El origen es `tools/seguimiento.py`; para
@@ -215,8 +397,8 @@ habría bastado un olvido para acabar con dos pasos «3».
 ## Sellos
 
 La herramienta **Sello** (tecla `M`) pone un icono de un clic: **visto**, **aspa**,
-**aviso** o **estrella**. Es lo que en una captura se dibujaría a mano cada vez y
-nunca sale igual dos veces.
+**aviso**, **estrella** o **peligro** (una calavera). Es lo que en una captura se
+dibujaría a mano cada vez y nunca sale igual dos veces.
 
 Se dibujan con trazos y no con imágenes, así que valen a cualquier tamaño sin
 pixelarse y toman el color que tengas elegido en la barra. A diferencia de una

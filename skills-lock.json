@@ -13,6 +13,12 @@
       "skillPath": "skills/devops-engineer/SKILL.md",
       "computedHash": "b5fefdd43470cf510937c882440fb0759327adfe4a21b511829e545e5faa988e"
     },
+    "fluentui-system-icons": {
+      "source": "microsoft/fluentui-system-icons",
+      "sourceType": "local",
+      "skillPath": ".claude/skills/fluentui-system-icons/SKILL.md",
+      "computedHash": "0dff591fb8ae638528126e8437c45c48ac86c3e53a14218d4985b1d4e3702068"
+    },
     "frontend-design": {
       "source": "anthropics/skills",
       "sourceType": "github",
@@ -24,6 +30,12 @@
       "sourceType": "github",
       "skillPath": "skills/rust-best-practices/SKILL.md",
       "computedHash": "5ae68ae0241d65dac8a73f06139457206dde55912aecd4c36cd462fa85570513"
+    },
+    "rust-svg-font-icons": {
+      "source": "snat",
+      "sourceType": "local",
+      "skillPath": ".claude/skills/rust-svg-font-icons/SKILL.md",
+      "computedHash": "68083bd6884b3afeb02970206777a607216e7236fa2bd1b463708e4b6e6f893e"
     },
     "rust-testing": {
       "source": "affaan-m/everything-claude-code",

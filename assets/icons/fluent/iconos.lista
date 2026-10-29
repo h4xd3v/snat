@@ -1,0 +1,130 @@
+# Iconos de Fluent que usa Snat.
+#
+# Única fuente de verdad: la leen `tools/traer-iconos.sh` (para descargarlos) y
+# `tools/fluent-gen` (para generar el sprite). Si añades una línea aquí y ejecutas
+# las dos, el icono ya está disponible en la interfaz como <Icono nombre="…">.
+#
+# Columnas, separadas por espacios:
+#
+#   nombre      Vocabulario de Snat. Es lo que se escribe en <Icono nombre="…">
+#               y el id del símbolo (`i-<nombre>`). ASCII, kebab-case.
+#   fluent      Nombre snake_case del icono upstream.
+#   tamaño      Tamaño nativo. 20 junto a texto, 24 solo pulsable, 16 en denso.
+#               Nunca se escala: cada tamaño es un dibujo distinto.
+#   variantes   `regular`, o `regular,filled` si hace falta el estado activo.
+#   carpeta     Opcional. Solo cuando la carpeta upstream no se deduce del nombre
+#               snake_case, que pasa con los acrónimos: `document_pdf` vive en
+#               `Document PDF`, no en `Document Pdf`.
+#
+# Todos los nombres de este archivo están verificados contra la rama `main` de
+# microsoft/fluentui-system-icons. Ver .claude/skills/fluentui-system-icons/.
+
+# --- Navegación. Llevan filled porque la pestaña activa se rellena, no se colorea.
+capturar          camera                20  regular,filled
+biblioteca        image_multiple        20  regular,filled
+presets           bookmark_multiple     20  regular,filled
+ajustes           settings              20  regular,filled
+# La pestaña de las imagenes de codigo (HU-39). `code` no existe en 28, asi que
+# esta pantalla no tiene icono grande de estado vacio: no lo necesita, porque
+# siempre hay una vista previa delante.
+codigo            code                  20  regular,filled
+
+# --- Captura
+pantalla          desktop               20  regular
+region            crop                  20  regular
+ventana           window                20  regular
+monitores         dual_screen           20  regular
+# «Página completa…» la recorre Snat sola (HU-04); la «Panorámica…» la desplaza el
+# usuario (HU-05). El nombre del icono es el de la etiqueta del botón, no el del
+# componente que lo pinta —que están cruzados: ScrollingCapture.svelte es la
+# automática y Panorama.svelte la manual—.
+pagina-completa   page_fit              20  regular
+panoramica        swipe_down            20  regular
+
+# --- Vídeo. record y pause en filled: es el estado «en curso» sin usar rojo.
+grabar            record                20  regular,filled
+pausa             pause                 20  regular,filled
+reanudar          play                  20  regular
+parar             stop                  20  regular
+
+# --- Editor de anotaciones. Iconos solos: 24, y cada botón con aria-label y title.
+flecha            arrow_up_right        24  regular
+linea             line_horizontal_1     24  regular
+rectangulo        rectangle_landscape   24  regular
+elipse            oval                  24  regular
+seleccionar       cursor                24  regular
+texto             text_t                24  regular
+resaltar          highlight             24  regular
+difuminar         blur                  24  regular
+ocultar           eye_off               24  regular
+pasos             number_symbol         24  regular
+lupa              zoom_in               24  regular
+sello             checkmark_starburst   24  regular
+pixelar           grid                  24  regular
+deshacer          arrow_undo            20  regular
+rehacer           arrow_redo            20  regular
+borrar            delete                20  regular
+
+# --- Archivo y acciones
+guardar           save                  20  regular
+copiar            copy                  20  regular
+carpeta           folder_open           20  regular
+abrir             open                  20  regular
+# «Copiar ruta» del editor. No usa `copiar` a secas porque en ese mismo grupo
+# estan «Copiar original» y «Copiar editado»: lo que se lleva al portapapeles
+# aqui es texto, no la imagen, y el enlace del portapapeles lo dice.
+copiar-ruta       clipboard_link        20  regular
+
+# --- Biblioteca
+buscar            search                20  regular
+etiqueta          tag                   16  regular
+ocr               scan_text             20  regular
+sin-imagen        image_off             20  regular
+
+# --- Variantes de otro tamaño.
+#
+# Convención de sufijos: sin sufijo es el tamaño propio del papel que hace el icono
+# (20 junto a texto, 24 solo pulsable); `-chico` es 16, para notas y filas densas;
+# `-grande` es 28, para los estados vacíos. Son entradas propias y no el mismo icono
+# escalado porque cada tamaño de Fluent es un dibujo distinto, redibujado para su
+# rejilla: el de 20 bajado a 16 da trazos de 0,8 px que salen grises y sucios, y
+# estirado a 28 sale desvaído.
+
+# Nota del temporizador, junto a texto de 12 px.
+temporizador-chico timer                 16  regular
+
+# Para las pastillas de filtro de la biblioteca, que son más bajas que un botón.
+favorito-chico     star                  16  regular,filled
+imagen-chico       image                 16  regular
+agregar-chico      add                   16  regular
+filtrar-chico      filter                16  regular
+
+# Vacío de «ningún resultado»: la lupa grande, no la biblioteca.
+buscar-grande      search                28  regular
+
+# --- Variantes grandes para los estados vacíos.
+#
+# Un estado vacío lleva un icono grande y apagado arriba. Son entradas propias y no
+# el mismo icono pintado más grande porque cada tamaño de Fluent es un dibujo
+# distinto: el de 20 estirado a 28 sale con el trazo proporcionalmente más fino y se
+# ve desvaído al lado del texto. 28 es el tamaño nativo que tienen los cuatro
+# (`camera` no existe en 32, de ahí 28 y no 32).
+pantalla-grande    desktop               28  regular
+capturar-grande    camera                28  regular
+biblioteca-grande  image_multiple        28  regular
+
+# --- Chrome y mensajes
+cerrar            dismiss               20  regular
+recargar          arrow_clockwise       20  regular
+agregar           add                   20  regular
+quitar            subtract              20  regular
+editar            edit                  20  regular
+girar             arrow_rotate_clockwise 20 regular
+# «Volver al original» del editor. No es `girar`: ese rota la imagen, y usar el
+# mismo dibujo para rotar y para revertir era pedir que se confundieran.
+revertir          arrow_counterclockwise 20 regular
+simplificar       grid                  20  regular
+atajo             keyboard              20  regular
+error             error_circle          20  regular
+hecho             checkmark_circle      20  regular
+chevron-abajo     chevron_down          16  regular

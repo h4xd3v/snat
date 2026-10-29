@@ -1,28 +1,19 @@
 /*
- * El lápiz de pantalla no comparte hoja de estilos con la interfaz principal:
- * son dos ventanas transparentes sobre el escritorio del usuario, y lo único
- * que heredan son los colores de la marca y las medidas.
+ * El lápiz de pantalla: dos ventanas transparentes sobre el escritorio del usuario.
+ *
+ * De la interfaz principal hereda los valores de marca y los controles, y nada más:
+ * aquí no hay cromo, ni fondo, ni desplazamiento.
+ *
+ * Los tokens se importan, no se copian. Antes esta hoja llevaba su propia copia y
+ * había derivado: `--surface-2`, `--line-strong` y `--text-secondary` no coincidían
+ * con los de la ventana principal, y `--action` era `#e63946`, que con texto hueso
+ * encima da 3.9:1 —por debajo del 4.5:1 de AA, y expresamente prohibido en la guía
+ * de marca—. Al compartir `tokens.css` el botón primario del lápiz pasó a `#be2d39`,
+ * que da 5.4:1.
  */
 
-:root {
-  --snat-red: #e63946;
-  --snat-bone: #f1faee;
-  --font-ui: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-
-  --surface-2: #16233a;
-  --line-strong: #33415c;
-  --text-primary: #f1faee;
-  --text-secondary: #b9c4d4;
-  --action: #e63946;
-
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --radius: 8px;
-  --text-sm: 13px;
-
-  color-scheme: dark;
-}
+@import './tokens.css';
+@import './controles.css';
 
 * {
   box-sizing: border-box;

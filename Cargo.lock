@@ -4361,7 +4361,7 @@ checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 
 [[package]]
 name = "snat"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "image",
@@ -4387,7 +4387,7 @@ dependencies = [
 
 [[package]]
 name = "snat-capture"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "ab_glyph",
  "arboard",
@@ -4405,7 +4405,7 @@ dependencies = [
 
 [[package]]
 name = "snat-core"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "directories",
@@ -4418,7 +4418,7 @@ dependencies = [
 
 [[package]]
 name = "snat-library"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -4431,8 +4431,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "snat-mcp"
+version = "0.4.2"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "snat-capture",
+ "snat-core",
+ "snat-library",
+ "snat-ocr",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "snat-ocr"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "image",
  "snat-capture",
@@ -4444,7 +4459,7 @@ dependencies = [
 
 [[package]]
 name = "snat-record"
-version = "0.1.0"
+version = "0.4.2"
 dependencies = [
  "chrono",
  "ffmpeg-sidecar",

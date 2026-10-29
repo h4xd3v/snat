@@ -8,7 +8,7 @@
 | **Plataforma** | Windows 10 / 11 (x64) |
 | **Lenguaje** | Rust (backend/motor) + TypeScript (UI del editor vía Tauri) |
 | **Equipo** | 1 desarrollador |
-| **Alcance** | 35 historias de usuario (HU-01 a HU-35); HU-31 a HU-35 pedidas después del cierre inicial |
+| **Alcance** | 38 historias de usuario (HU-01 a HU-38); HU-31 a HU-38 pedidas después del cierre inicial |
 | **Duración estimada** | ~12 meses hasta v1.0 (MVP usable en el mes 3) |
 
 ---
@@ -116,6 +116,12 @@ snat/
   guarda también su imagen aplanada (ADR 0018).
 - HU-35 (añadida) Cerrar o guardar en el editor devuelve a la sección desde la que se abrió,
   con la misma captura, búsqueda y desplazamiento, en vez de saltar a «Capturar».
+- HU-36 (añadida) Ampliar la vista dentro del editor —Ctrl y rueda, botones, Ctrl+más/menos/0—
+  para anotar con precisión; no cambia la imagen ni lo exportado.
+- HU-37 (añadida) Caja de texto redimensionable: los tiradores laterales fijan el ancho y el
+  texto se parte en líneas; las esquinas siguen escalando la letra.
+- HU-38 (añadida) Lupa: encuadrar una zona pequeña y verla ampliada al lado, dentro de la
+  imagen exportada; la copia se mueve y se estira, la zona de origen se queda.
 
 **Entregable:** v0.3 — flujo captura → editar → exportar completo.
 

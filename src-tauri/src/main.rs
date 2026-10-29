@@ -7,6 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod codigo;
 mod commands;
 mod diagnostico;
 mod draw;
@@ -139,6 +140,8 @@ fn main() {
             commands::remove_tag,
             commands::save_edits,
             commands::save_edited_image,
+            commands::save_code_image,
+            commands::save_snippet,
             commands::discard_edits,
             commands::copy_capture_original,
             commands::copy_capture_edited,
@@ -167,6 +170,7 @@ fn main() {
             commands::encoder_ready,
             commands::open_path,
             commands::copy_capture,
+            commands::copy_text,
             commands::reveal_in_explorer,
         ])
         .on_window_event(|window, event| {

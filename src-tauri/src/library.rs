@@ -82,7 +82,10 @@ pub fn index(app: &AppHandle, shot: &Screenshot, outcome: &CaptureOutcome) -> Op
 ///
 /// Devuelve `None` si algo falla: la galería sabe enseñar una ficha sin
 /// miniatura, y no vale la pena perder el índice por una imagen de cortesía.
-fn write_thumbnail(shot: &Screenshot, capture_path: &std::path::Path) -> Option<PathBuf> {
+pub(crate) fn write_thumbnail(
+    shot: &Screenshot,
+    capture_path: &std::path::Path,
+) -> Option<PathBuf> {
     let dir = snat_core::paths::thumbnails_dir().ok()?;
     snat_core::paths::ensure_dir(&dir).ok()?;
 

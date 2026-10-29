@@ -300,8 +300,28 @@ export interface Capture {
    * `edits` pero no `edited`, y la galería lo dice.
    */
   edited: string | null
+  /**
+   * El fragmento de código del que salió esta imagen, en JSON (HU-39).
+   *
+   * Solo lo tienen las imágenes que Snat fabricó desde código. Es lo que hace
+   * que la galería pueda ofrecer «Editar código»: con esto se reabre la
+   * pantalla, se cambia el texto y se regenera el PNG. `null` en una captura de
+   * pantalla, que no vino de ningún texto.
+   */
+  snippet: string | null
   /** Etiquetas del usuario, en orden alfabético. */
   tags: string[]
+}
+
+/** Lo que queda de guardar una imagen de código (HU-39). */
+export interface ImagenDeCodigo {
+  /** Ficha de la biblioteca a la que pertenece la imagen. */
+  id: number
+  /** Archivo escrito. */
+  path: string
+  width: number
+  height: number
+  bytes: number
 }
 
 /** Filtros de la galería. Refleja `snat_library::Query`. */

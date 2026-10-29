@@ -4,13 +4,14 @@ members = [
     "crates/snat-core",
     "crates/snat-capture",
     "crates/snat-library",
+    "crates/snat-mcp",
     "crates/snat-ocr",
     "crates/snat-record",
     "src-tauri",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.4.2"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Snat"]
@@ -22,6 +23,7 @@ repository = "https://github.com/snat-app/snat"
 snat-core = { path = "crates/snat-core" }
 snat-capture = { path = "crates/snat-capture" }
 snat-library = { path = "crates/snat-library" }
+snat-mcp = { path = "crates/snat-mcp" }
 snat-ocr = { path = "crates/snat-ocr" }
 snat-record = { path = "crates/snat-record" }
 
@@ -57,6 +59,12 @@ windows = { version = "0.62.2", features = [
     # Esperar al compositor antes de capturar (HU-01). Sin esto solo queda
     # dormir un rato y confiar en que la ventana ya se haya retirado.
     "Win32_Graphics_Dwm",
+    # Decirle a Windows que este proceso entiende de escalado. Lo necesita el
+    # servidor MCP, que no es una ventana de Tauri y por tanto no hereda la
+    # declaración del manifiesto: sin esto, Windows le enseña una pantalla
+    # virtual reducida y sus capturas saldrían más pequeñas que las de la
+    # aplicación sobre el mismo monitor.
+    "Win32_UI_HiDpi",
     # Reconocimiento de texto (HU-23).
     "Media_Ocr",
     "Graphics_Imaging",

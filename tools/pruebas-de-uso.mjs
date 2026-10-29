@@ -47,6 +47,13 @@
 //
 // Estas pruebas usan la aplicación. Son pocas y lentas comparadas con las otras,
 // y cubren lo que las otras no pueden.
+//
+// # Lo que se lleva al irse
+//
+// Una pasada completa captura la pantalla del usuario del orden de quince
+// veces, y esas capturas entran en **su** carpeta y en **su** biblioteca. Al
+// terminar se retiran, con su archivo: ver [`recogeLoSuyo`], que explica por
+// qué hizo falta escribirlo y qué costó no tenerlo.
 
 const PUERTO = Number(process.argv[2] ?? 9223)
 
@@ -70,11 +77,29 @@ const SOLO = process.env.SNAT_SOLO ?? null
 
 // --- Conexión con la ventana ---
 
+/**
+ * Las páginas que expone el depurador, probando las dos direcciones.
+ *
+ * `localhost` primero, que es lo que siempre ha funcionado desde Node: el
+ * depurador de WebView2 unas veces escucha en IPv4 y otras solo en `[::1]`, y
+ * `fetch` resuelve las dos. El respaldo a `127.0.0.1` es para los clientes que
+ * no lo hacen —se vio con `Invoke-RestMethod` de PowerShell, que elige `[::1]`
+ * y se queda ahí—, y por si algún día la resolución cambia.
+ */
+async function objetivosDe(puerto) {
+  let ultimo
+  for (const host of ['localhost', '127.0.0.1']) {
+    try {
+      return await (await fetch(`http://${host}:${puerto}/json/list`)).json()
+    } catch (fallo) {
+      ultimo = fallo
+    }
+  }
+  throw new Error(`no se pudo listar el puerto ${puerto}: ${ultimo?.message ?? 'sin motivo'}`)
+}
+
 async function conecta(puerto) {
-  // `localhost` y no `127.0.0.1`: el depurador de WebView2 unas veces escucha en
-  // IPv4 y otras solo en `[::1]`, y con la dirección fija a secas la conexión
-  // sale rechazada y parece que la aplicación no está abierta.
-  const objetivos = await (await fetch(`http://localhost:${puerto}/json/list`)).json()
+  const objetivos = await objetivosDe(puerto)
   // La ventana **principal**, no cualquier página de Snat.
   //
   // El overlay de selección y el lápiz de pantalla son páginas propias
@@ -96,6 +121,18 @@ async function conecta(puerto) {
     )
   }
 
+  return mandosDe(pagina)
+}
+
+/**
+ * Abre una sesión con una página concreta y devuelve los mandos para conducirla.
+ *
+ * Está separado de `conecta` porque el lápiz de pantalla (HU-13) vive en **otras
+ * dos ventanas** —`draw.html` con papel `canvas` y `tools`— y su caso necesita
+ * medirlas: leer la barra de mandos y dibujar en el lienzo son dos páginas
+ * distintas, y ninguna es la principal.
+ */
+async function mandosDe(pagina) {
   const ws = new WebSocket(pagina.webSocketDebuggerUrl)
   const pendientes = new Map()
   let siguiente = 1
@@ -304,8 +341,40 @@ async function pulsaEn(app, punto) {
   await respira()
 }
 
-/** Arrastra el raton por la pagina, paso a paso. */
-async function arrastra(app, desde, hasta) {
+/**
+ * Llama a un comando del backend, como lo hace la propia aplicacion.
+ *
+ * Hay casos que necesitan preguntarle algo a la biblioteca —cuantas fichas hay,
+ * que guarda una— y hacerlo por la interfaz obligaria a abrir pantallas que no
+ * tienen nada que ver con lo que se comprueba. El error vuelve con el nombre
+ * del comando delante, que es lo que hace falta para saber donde mirar.
+ */
+async function ipc(app, comando, argumentos) {
+  const crudo = await app.evalua(`(async () => {
+    try {
+      const valor = await window.__TAURI_INTERNALS__.invoke(
+        ${JSON.stringify(comando)},
+        ${JSON.stringify(argumentos)},
+      )
+      return JSON.stringify({ ok: true, valor })
+    } catch (fallo) {
+      return JSON.stringify({ ok: false, error: String(fallo?.message ?? fallo).slice(0, 200) })
+    }
+  })()`)
+
+  const { ok, valor, error } = JSON.parse(crudo)
+  if (!ok) throw new Error(`${comando}: ${error}`)
+  return valor
+}
+
+/**
+ * Arrastra el raton por la pagina, paso a paso.
+ *
+ * `enMedio` se llama a mitad del gesto, con el boton todavia pulsado. Es la
+ * unica forma de comprobar lo que la aplicacion dibuja *mientras* se arrastra,
+ * que es justo donde estaba el defecto de la lupa.
+ */
+async function arrastra(app, desde, hasta, enMedio) {
   const comun = { button: 'left', clickCount: 1 }
 
   // Una pausa entre cada paso, como la mano de una persona.
@@ -331,6 +400,7 @@ async function arrastra(app, desde, hasta) {
       buttons: 1,
     })
     await respira()
+    if (i === 4 && enMedio !== undefined) await enMedio()
   }
 
   await app.raton('mouseReleased', { ...hasta, ...comun, buttons: 0 })
@@ -626,7 +696,7 @@ async function carpetaDeCapturas() {
 async function cierraElOverlay(puerto) {
   let paginas
   try {
-    paginas = await (await fetch(`http://localhost:${puerto}/json/list`)).json()
+    paginas = await objetivosDe(puerto)
   } catch {
     return
   }
@@ -654,6 +724,7 @@ async function cierraElOverlay(puerto) {
 
 async function alInicio(app) {
   await cierraElOverlay(PUERTO)
+  await cierraElLapiz(app)
 
   // El editor tapa la aplicación entera; se cierra si está abierto.
   await app.evalua(`(() => {
@@ -672,7 +743,11 @@ prueba(
   'HU-25: la biblioteca muestra las capturas',
   async (app) => {
     if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
-    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li').length > 0"))))
+    // `li.card` y no `li` a secas: la rejilla lleva al final un `<li class="mas">`
+    // con la cuenta y el botón de «Mostrar más». Contarlo como una ficha dejaba
+    // todos los recuentos uno por encima, y los casos que esperaban ver una
+    // captura veían dos.
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
       throw new Error('la biblioteca salió vacía; haz alguna captura antes')
 
     // Que haya un <img> no basta: una miniatura bloqueada por el ámbito del
@@ -745,10 +820,10 @@ prueba(
       if (!escrito) throw new Error('no se encontró el campo de búsqueda de la biblioteca')
 
       const aparecio = await app.evalua(
-        espera("document.querySelectorAll('.grid > li').length === 1", 25),
+        espera("document.querySelectorAll('.grid > li.card').length === 1", 25),
       )
       if (!aparecio) {
-        const cuantas = await app.evalua("document.querySelectorAll('.grid > li').length")
+        const cuantas = await app.evalua("document.querySelectorAll('.grid > li.card').length")
         throw new Error(
           `la imagen dejada en la carpeta no llegó a la galería: buscándola salen ${cuantas} fichas`,
         )
@@ -776,6 +851,25 @@ prueba(
     } finally {
       // La carpeta es la del usuario: no se deja basura de las pruebas.
       rmSync(destino, { force: true })
+
+      // Y tampoco en el índice. Borrar el archivo no quita su ficha —la
+      // biblioteca conserva la de una captura que ya no está en disco, a
+      // propósito—, así que cada pasada dejaba una ficha fantasma en la
+      // biblioteca del usuario. Se saca por el mismo comando que usa el botón
+      // «Quitar del índice», sin tocar ningún archivo.
+      await app
+        .evalua(
+          `(async () => {
+            const fichas = await window.__TAURI_INTERNALS__.invoke('search_library', {
+              query: { text: ${JSON.stringify(nombre)} },
+            })
+            const mia = fichas.find((c) => (c.path ?? '').includes(${JSON.stringify(nombre)}))
+            if (!mia) return 'no estaba'
+            await window.__TAURI_INTERNALS__.invoke('forget_capture', { id: mia.id, deleteFile: false })
+            return 'quitada'
+          })()`,
+        )
+        .catch(() => 'no se pudo')
 
       // Y la galería como estaba. Salir de la pestaña la desmonta, que borra de
       // una vez el filtro escrito y el detalle abierto.
@@ -815,7 +909,7 @@ prueba(
     // lo mete, y ve solo eso. Reescrita para el desplegable: etiquetas y álbumes
     // dejaron de ser un chip cada uno —no escalaba— y pasaron a MenuBuscable.
     if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
-    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li').length > 0"))))
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
       throw new Error('la biblioteca salió vacía; haz alguna captura antes')
 
     const nombre = `Prueba de uso ${process.pid}`
@@ -847,8 +941,18 @@ prueba(
       return true
     })()`
 
-    // Crear el álbum. El campo aparece al pulsar «+ Álbum».
-    if (!(await app.evalua(pulsa('+ Álbum')))) throw new Error('no hay botón para crear un álbum')
+    // Crear el álbum.
+    //
+    // Por `title` y no por texto: el botón lleva un icono y la etiqueta «Álbum»,
+    // y buscar por texto chocaría con el desplegable de álbumes, que empieza
+    // igual. El título es el único rótulo que distingue a este.
+    const creaAlbum = `(() => {
+      const b = document.querySelector('button[title^="Agrupa capturas por proyecto"]')
+      if (!b) return false
+      b.click()
+      return true
+    })()`
+    if (!(await app.evalua(creaAlbum))) throw new Error('no hay botón para crear un álbum')
     if (!(await app.evalua(espera("document.querySelector('.new-album') !== null", 5))))
       throw new Error('no apareció el campo del nombre del álbum')
 
@@ -877,11 +981,11 @@ prueba(
     await app.evalua(`document.querySelector('.menu .fondo')?.click()`)
 
     try {
-      const total = await app.evalua(`document.querySelectorAll('.grid > li').length`)
+      const total = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
 
       // Marcar la primera captura y meterla con el desplegable «Mover a…».
       await app.evalua(`(() => {
-        document.querySelector('.grid > li .pick input[type=checkbox]').click()
+        document.querySelector('.grid > li.card .pick input[type=checkbox]').click()
         return true
       })()`)
       if (!(await app.evalua(espera(abreMenu('Mover a'), 5))))
@@ -895,8 +999,8 @@ prueba(
       if (!(await app.evalua(espera(eligeOpcion(nombre), 5))))
         throw new Error('el álbum no aparece para filtrar')
 
-      if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li').length === 1`, 8)))) {
-        const ahora = await app.evalua(`document.querySelectorAll('.grid > li').length`)
+      if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li.card').length === 1`, 8)))) {
+        const ahora = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
         throw new Error(`ver el álbum tenía que enseñar 1 de las ${total} y enseña ${ahora}`)
       }
     } finally {
@@ -1343,7 +1447,7 @@ prueba(
   'HU-15: las anotaciones se aplican sobre una captura',
   async (app) => {
     if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
-    await app.evalua(espera("document.querySelectorAll('.grid > li').length > 0"))
+    await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))
 
     // Abrir el detalle de la primera captura.
     await app.evalua("document.querySelector('.grid button.shot').click()")
@@ -1818,14 +1922,19 @@ prueba(
     const antes = await app.evalua(cuenta)
     if (antes < 1) throw new Error('no se pudo dibujar nada que copiar')
 
-    // Pulsar «Copiar».
+    // Pulsar el que copia lo anotado.
+    //
+    // Desde la HU-34 son dos —«Copiar original» y «Copiar editado»— y este caso
+    // va del segundo: el que se lleva al portapapeles lo dibujado. Buscaba un
+    // botón llamado solo «Copiar», que dejó de existir con esa historia.
     const pulsado = await app.evalua(`(() => {
-      const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'Copiar')
+      const b = [...document.querySelectorAll('button')]
+        .find((x) => x.textContent.trim() === 'Copiar editado')
       if (!b) return false
       b.click()
       return true
     })()`)
-    if (!pulsado) throw new Error('no hay botón Copiar en el editor')
+    if (!pulsado) throw new Error('no hay botón «Copiar editado» en el editor')
 
     // 1. El editor **sigue abierto**: es lo que fallaba.
     await app.evalua(espera('true', 1))
@@ -1856,22 +1965,26 @@ prueba(
     // Pedido: en el detalle que se despliega al abrir una captura en la
     // biblioteca faltaba el botón de copiar. Se comprueba que está y que copia.
     if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
-    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li').length > 0"))))
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
       throw new Error('la biblioteca salió vacía; haz alguna captura antes')
 
     // Abrir el detalle de la primera captura.
     await app.evalua(`(() => {
-      document.querySelector('.grid > li .shot').click()
+      document.querySelector('.grid > li.card .shot').click()
       return true
     })()`)
     if (!(await app.evalua(espera("document.querySelector('.detail') !== null", 5))))
       throw new Error('el panel de detalle no se abrió')
 
-    // El botón «Copiar» tiene que estar en el detalle.
+    // El botón de copiar tiene que estar en el detalle.
+    //
+    // «Copiar original» desde la HU-34: es la captura tal como se tomó, que es
+    // de lo que habla esta historia. Antes se buscaba un botón llamado solo
+    // «Copiar», que ya no existe.
     const boton = `[...document.querySelectorAll('.detail button')]
-      .find((b) => b.textContent.trim() === 'Copiar')`
+      .find((b) => b.textContent.trim() === 'Copiar original')`
     if (!(await app.evalua(`${boton} !== undefined`)))
-      throw new Error('falta el botón «Copiar» en el detalle de la biblioteca')
+      throw new Error('falta el botón «Copiar original» en el detalle de la biblioteca')
 
     await app.evalua(`(${boton}).click()`)
 
@@ -1923,9 +2036,36 @@ prueba(
     const antes = JSON.parse(await app.evalua(cuerpoDeLetra))
     if (antes.error) throw new Error(`no se puede medir la nota: ${antes.error}`)
 
-    // Seleccionarla para que salgan los tiradores.
+    // Seleccionarla **pulsando sobre el texto**, no en el punto donde se hizo
+    // clic para crearla.
+    //
+    // Son dos sitios distintos: la nota se dibuja con su esquina superior
+    // izquierda en el punto del clic, así que ese punto cae justo en el borde de
+    // su caja, y la detección de impactos de Konva no lo cuenta. Medido: en la
+    // esquina exacta `getIntersection` devuelve nada y en el centro devuelve la
+    // anotación, de modo que el caso fallaba con «no hay nada seleccionado»
+    // hablando de la aplicación cuando el problema era dónde pulsaba.
+    //
+    // El centro se calcula del `getClientRect` del nodo, que ya viene en píxeles
+    // del escenario —no hay que volver a escalarlo—, así que esto funciona con
+    // cualquier cuerpo de letra y con cualquier ajuste a la ventana.
     await eligeHerramienta(app, 'Seleccionar')
-    await pulsaEn(app, punto)
+    const sobreLaNota = JSON.parse(
+      await app.evalua(`(() => {
+        const e = ${VIVO}
+        const n = e.getLayers()[0].getChildren().filter((x) => x.name() === 'annotation').pop()
+        if (!n) return JSON.stringify({ error: 'no hay nota que pulsar' })
+        const c = e.container().getBoundingClientRect()
+        const r = n.getClientRect()
+        return JSON.stringify({
+          x: Math.round(c.left + r.x + r.width / 2),
+          y: Math.round(c.top + r.y + r.height / 2),
+        })
+      })()`),
+    )
+    if (sobreLaNota.error) throw new Error(sobreLaNota.error)
+
+    await pulsaEn(app, sobreLaNota)
     await app.evalua(espera('true', 1))
 
     const tirador = JSON.parse(await app.evalua(tiradorEsquina))
@@ -1945,11 +2085,792 @@ prueba(
   },
 )
 
+/**
+ * Cierra el lápiz de pantalla si quedó abierto. Es inofensivo si no lo está.
+ *
+ * Hace falta entre casos por lo mismo que `cierraElOverlay`: las dos ventanas
+ * del lápiz van siempre encima y la del trazo ocupa el escritorio entero, así
+ * que una olvidada se queda con los clics y **todos los casos siguientes
+ * fallarían** por algo que no es un defecto de la aplicación.
+ */
+async function cierraElLapiz(app) {
+  try {
+    await app.evalua(`window.__TAURI_INTERNALS__.invoke('set_screen_drawing', { drawing: false })`)
+  } catch {
+    // Si no hay lápiz abierto el backend contesta que no toca; da igual.
+  }
+  try {
+    await app.evalua(`window.__TAURI_INTERNALS__.invoke('close_screen_draw', {})`)
+  } catch {
+    // Igual: cerrar lo que ya está cerrado no es un fallo.
+  }
+}
+
+/**
+ * Las ventanas del lápiz, cada una con sus mandos, por su papel.
+ *
+ * Espera a que estén las dos. La segunda tarda en aparecer en el depurador
+ * —es un WebView2 nuevo— y cuánto tarda depende de lo cargada que esté la
+ * máquina: mirar una sola vez tras una pausa fija de 1,5 s daba un fallo que no
+ * habla de la aplicación. Se vio exactamente así, con el caso pasando al
+ * ejecutarlo solo y fallando al final de la tanda completa.
+ */
+async function ventanasDelLapiz(puerto, segundos = 15) {
+  const porPapel = {}
+
+  for (let intento = 0; intento * 0.25 < segundos; intento++) {
+    const paginas = (await objetivosDe(puerto)).filter(
+      (t) => t.type === 'page' && (t.url ?? '').includes('draw.html'),
+    )
+
+    for (const pagina of paginas) {
+      const sesion = await mandosDe(pagina)
+      const papel = await sesion.evalua(`document.body.dataset.role`)
+      // Una ventana cuyo papel ya se tiene, o que todavía no lo dice porque su
+      // documento no ha llegado, se suelta y se vuelve a mirar.
+      if ((papel === 'canvas' || papel === 'tools') && porPapel[papel] === undefined) {
+        porPapel[papel] = sesion
+      } else {
+        sesion.cierra()
+      }
+    }
+
+    if (porPapel.canvas !== undefined && porPapel.tools !== undefined) break
+    await new Promise((listo) => setTimeout(listo, 250))
+  }
+
+  return porPapel
+}
+
+/**
+ * Lo que solo Win32 puede contestar sobre las ventanas del lápiz.
+ *
+ * Devuelve, por ventana, si lleva `WS_EX_NOACTIVATE` y su sitio en el z-order
+ * real del sistema. No hay forma de preguntarlo desde la página: son propiedades
+ * de la ventana, no del documento, y son justo donde estaba el defecto.
+ */
+async function estilosDelLapiz() {
+  const { execFileSync } = await import('node:child_process')
+  const guion = `
+    Add-Type -TypeDefinition @'
+    using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+    public class V {
+      public delegate bool P(IntPtr h, IntPtr p);
+      [DllImport("user32.dll")] public static extern bool EnumWindows(P cb, IntPtr p);
+      [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+      [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+      [DllImport("user32.dll")] public static extern IntPtr GetWindowLongPtrW(IntPtr h, int i);
+      [StructLayout(LayoutKind.Sequential)] public struct RECT { public int left, top, right, bottom; }
+      [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+      [DllImport("user32.dll")] public static extern IntPtr GetTopWindow(IntPtr h);
+      [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+      public static List<IntPtr> Todas() { var l = new List<IntPtr>(); EnumWindows((h,p) => { l.Add(h); return true; }, IntPtr.Zero); return l; }
+      public static List<IntPtr> Z() { var l = new List<IntPtr>(); IntPtr h = GetTopWindow(IntPtr.Zero); while (h != IntPtr.Zero) { l.Add(h); h = GetWindow(h, 2); } return l; }
+    }
+'@
+    $z = [V]::Z()
+    $r = @()
+    foreach ($h in [V]::Todas()) {
+      if (-not [V]::IsWindowVisible($h)) { continue }
+      $sb = New-Object System.Text.StringBuilder 512
+      [void][V]::GetWindowTextW($h, $sb, 512)
+      if ($sb.ToString() -notlike '*piz de pantalla de Snat*') { continue }
+      $c = New-Object V+RECT
+      [void][V]::GetWindowRect($h, [ref]$c)
+      $ex = [int64][V]::GetWindowLongPtrW($h, -20)
+      $r += [pscustomobject]@{
+        ancho = $c.right - $c.left
+        alto = $c.bottom - $c.top
+        noactivate = (($ex -band 0x08000000) -ne 0)
+        z = $z.IndexOf($h)
+      }
+    }
+    ConvertTo-Json -InputObject @($r) -Compress
+  `
+  const salida = execFileSync(
+    'powershell',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', guion],
+    { encoding: 'utf8', timeout: 30000 },
+  )
+  return JSON.parse(salida.trim())
+}
+
+prueba(
+  'del lápiz de pantalla se puede salir',
+  'HU-13: dibujar sobre la pantalla sin bloquear el escritorio',
+  async (app) => {
+    // El defecto que cierra: una vez puesto a dibujar, ni «Salir» ni Esc
+    // respondían, y como el lápiz no tiene atajo global ni entrada en la bandeja,
+    // la única salida era matar el proceso.
+    //
+    // Las dos ventanas van siempre encima. Al pulsar para dibujar, Windows
+    // **activaba** la del trazo y al activarla la subía por encima de la barra de
+    // mandos; desde ahí la barra quedaba debajo de algo que ocupa la pantalla
+    // entera y se queda con los clics. La corrección es que la ventana del trazo
+    // no sea activable, y eso no se puede comprobar desde la página: se pregunta
+    // a Win32.
+    try {
+      await app.evalua(`window.__TAURI_INTERNALS__.invoke('open_screen_draw', {})`)
+
+      // Sin pausa fija: esperar es trabajo de `ventanasDelLapiz`, que mira
+      // hasta que las dos ventanas están.
+      const { canvas, tools } = await ventanasDelLapiz(PUERTO)
+      try {
+        if (!canvas || !tools) {
+          throw new Error(
+            `se esperaban las dos ventanas del lápiz; encontradas: ${[canvas && 'trazo', tools && 'mandos'].filter(Boolean).join(', ') || 'ninguna'}`,
+          )
+        }
+
+        // --- La barra tiene que enseñar «Salir» entero.
+        //
+        // Vive en una ventana de ancho fijo que recorta lo que no cabe, y en una
+        // fila lo que no cabe es lo último: el botón de salir. Pasó al ponerle
+        // iconos a «Borrar» y «Salir».
+        const barra = JSON.parse(
+          await tools.evalua(`(() => {
+            const caja = document.querySelector('.tools')
+            const salir = [...document.querySelectorAll('button')]
+              .find((b) => b.textContent.trim() === 'Salir')
+            const fuera = caja.getBoundingClientRect()
+            const dentro = salir?.getBoundingClientRect() ?? null
+            return JSON.stringify({
+              desborda: caja.scrollWidth - caja.clientWidth,
+              salirAncho: dentro?.width ?? 0,
+              salirDerecha: dentro?.right ?? null,
+              barraDerecha: fuera.right,
+            })
+          })()`),
+        )
+
+        if (barra.salirAncho === 0) throw new Error('no hay botón «Salir» en la barra')
+        if (barra.desborda > 0) {
+          throw new Error(
+            `la barra recorta ${barra.desborda} px de su contenido: lo que se pierde es «Salir»`,
+          )
+        }
+        if (barra.salirDerecha > barra.barraDerecha + 0.5) {
+          throw new Error(
+            `«Salir» se sale de la barra: acaba en ${barra.salirDerecha} y la barra en ${barra.barraDerecha}`,
+          )
+        }
+
+        // --- El trazo no puede robar la activación ni subirse por encima.
+        const ventanas = await estilosDelLapiz()
+        if (ventanas.length !== 2) {
+          throw new Error(`Win32 ve ${ventanas.length} ventanas del lápiz y debería ver 2`)
+        }
+        const [trazo, mandos] = [...ventanas].sort((a, b) => b.ancho * b.alto - a.ancho * a.alto)
+
+        if (!trazo.noactivate) {
+          throw new Error(
+            'la ventana del trazo es activable: al pulsar para dibujar se subirá por ' +
+              'encima de la barra de mandos y el lápiz se quedará sin salida',
+          )
+        }
+        if (mandos.noactivate) {
+          throw new Error('la barra de mandos no es activable: su Esc no recibiría el teclado')
+        }
+        if (mandos.z > trazo.z) {
+          throw new Error(
+            `la barra de mandos está por debajo del trazo en el z-order (mandos ${mandos.z}, trazo ${trazo.z}): sus botones no se pueden pulsar`,
+          )
+        }
+
+        // --- Y encendido, el lienzo sigue recibiendo el ratón.
+        //
+        // Es el riesgo de la corrección: una ventana no activable que dejara de
+        // recibir el ratón no dibujaría nada. Va con entrada sintética y no
+        // moviendo el ratón de verdad, para no secuestrar el cursor de quien
+        // corra la batería.
+        await app.evalua(
+          `window.__TAURI_INTERNALS__.invoke('set_screen_drawing', { drawing: true })`,
+        )
+
+        const zona = { x: 700, y: 400, w: 400, h: 220 }
+        const cuenta = `(() => {
+          const c = document.querySelector('canvas')
+          const d = c.getContext('2d').getImageData(${zona.x}, ${zona.y}, ${zona.w}, ${zona.h}).data
+          let n = 0
+          for (let i = 3; i < d.length; i += 4) if (d[i] > 10) n++
+          return n
+        })()`
+
+        const antes = await canvas.evalua(cuenta)
+        await canvas.raton('mousePressed', { x: 760, y: 430, button: 'left', clickCount: 1 })
+        for (let i = 1; i <= 8; i++) {
+          await canvas.raton('mouseMoved', {
+            x: 760 + i * 35,
+            y: 430 + i * 17,
+            button: 'left',
+            buttons: 1,
+          })
+        }
+        await canvas.raton('mouseReleased', { x: 1040, y: 566, button: 'left', clickCount: 1 })
+
+        const despues = await canvas.evalua(cuenta)
+        if (despues <= antes + 200) {
+          throw new Error(
+            `arrastrar sobre el lienzo no pintó nada: ${antes} px antes, ${despues} después`,
+          )
+        }
+      } finally {
+        canvas?.cierra()
+        tools?.cierra()
+      }
+
+      // --- Cerrar el lápiz se lleva las dos ventanas.
+      await cierraElLapiz(app)
+      await new Promise((listo) => setTimeout(listo, 800))
+      const quedan = (await objetivosDe(PUERTO)).filter((t) =>
+        (t.url ?? '').includes('draw.html'),
+      )
+      if (quedan.length > 0) {
+        throw new Error(`cerrar el lápiz dejó ${quedan.length} ventana(s) abiertas`)
+      }
+    } finally {
+      // Un lápiz olvidado tapa el escritorio y haría fallar todo lo que venga
+      // detrás por algo que no es un defecto.
+      await cierraElLapiz(app)
+    }
+  },
+)
+
+prueba(
+  'el recuadro de una marca numerada rodea al número',
+  'HU-16: las marcas de paso se ponen de un clic',
+  async (app) => {
+    // Lo reportado: «los bordes para cambiar el tamaño de las marcas numeradas
+    // no van acorde al tamaño del número, son muy pequeños».
+    //
+    // Konva saca los tiradores de `getSelfRect()`, y para una figura sin `width`
+    // ni `height` devuelve cero. La marca se dibuja con `arc(0, 0, radio)`, así
+    // que su recuadro medía 1×1 px en el centro del círculo: los tiradores
+    // salían amontonados en un punto. Y como el editor descarta las cajas de
+    // menos de 5 px, redimensionar desde ahí casi no respondía.
+    //
+    // Se mide el recuadro propio, en píxeles de la imagen, y no el del
+    // transformador: ese va en coordenadas de pantalla y cambia con el ajuste a
+    // la ventana, así que dependería del tamaño del monitor.
+    const caja = await abreElEditor(app)
+
+    await eligeHerramienta(app, 'Paso')
+    const donde = { x: caja.x + Math.round(caja.w * 0.25), y: caja.y + Math.round(caja.h * 0.3) }
+    await pulsaEn(app, donde)
+    await app.evalua(espera('true', 1))
+
+    await eligeHerramienta(app, 'Seleccionar')
+    await pulsaEn(app, donde)
+    await app.evalua(espera('true', 1))
+
+    const medida = JSON.parse(
+      await app.evalua(`(() => {
+        const e = ${VIVO}
+        if (!e) return JSON.stringify({ error: 'no hay escenario vivo' })
+        const n = e.getLayers()[0].getChildren().filter((x) => x.name() === 'annotation')[0]
+        if (!n) return JSON.stringify({ error: 'no se puso ninguna marca' })
+        const t = e.find('Transformer')[0]
+        const r = n.getSelfRect()
+        return JSON.stringify({
+          caja: { x: r.x, y: r.y, w: r.width, h: r.height },
+          seleccionados: t ? t.nodes().length : 0,
+        })
+      })()`),
+    )
+    if (medida.error) throw new Error(medida.error)
+
+    if (medida.seleccionados !== 1) {
+      throw new Error(`pulsar la marca tenía que seleccionarla y hay ${medida.seleccionados} nodos con tiradores`)
+    }
+
+    // El círculo tiene de radio `max(10, cuerpo de letra)`, así que su caja mide
+    // al menos 20. Lo que se vigila es que no vuelva a ser un punto.
+    if (medida.caja.w < 20 || medida.caja.h < 20) {
+      throw new Error(
+        `el recuadro de la marca mide ${medida.caja.w}x${medida.caja.h}: los tiradores saldrían ` +
+          'amontonados en el centro del número en vez de rodearlo',
+      )
+    }
+    // Y que esté centrado en la marca, que es lo que dice su `at`.
+    if (medida.caja.x !== -medida.caja.w / 2 || medida.caja.y !== -medida.caja.h / 2) {
+      throw new Error(
+        `el recuadro no está centrado en la marca: ${JSON.stringify(medida.caja)}`,
+      )
+    }
+
+    // Y con ese recuadro, redimensionar responde.
+    const tirador = JSON.parse(
+      await app.evalua(`(() => {
+        const e = ${VIVO}
+        const a = e.find('Transformer')[0]?.findOne('.bottom-right')
+        if (!a) return JSON.stringify({ error: 'la marca no ofrece tirador de esquina' })
+        const p = a.getAbsolutePosition()
+        const c = e.container().getBoundingClientRect()
+        return JSON.stringify({ x: Math.round(c.left + p.x), y: Math.round(c.top + p.y) })
+      })()`),
+    )
+    if (tirador.error) throw new Error(tirador.error)
+
+    await arrastra(app, tirador, { x: tirador.x + 40, y: tirador.y + 40 })
+    await app.evalua(espera('true', 1))
+
+    const despues = await app.evalua(`(() => {
+      const e = ${VIVO}
+      const n = e.getLayers()[0].getChildren().filter((x) => x.name() === 'annotation')[0]
+      return n.getSelfRect().width
+    })()`)
+    if (despues <= medida.caja.w) {
+      throw new Error(
+        `arrastrar el tirador no agrandó la marca: seguía en ${medida.caja.w} y quedó en ${despues}`,
+      )
+    }
+  },
+)
+
+prueba(
+  'la zona que amplía la lupa se puede redimensionar',
+  'HU-38: la lupa amplía una zona de la captura',
+  async (app) => {
+    // Lo reportado, en tres entregas: «solo se me está permitiendo cambiar de
+    // tamaño al segundo cuadro y no al cuadro donde está el zoom», «solo
+    // aumenta todo el cuadro sin poder aumentar solo el ancho o el alto» y «el
+    // borde no se actualiza [...] solo cuando dejo de presionar clic».
+    //
+    // Una lupa son dos recuadros pero un solo nodo de Konva: el nodo **es la
+    // copia**, y la zona de origen se pinta dentro de su `sceneFunc`. El
+    // transformador solo podía rodear la copia, así que la zona se elegía al
+    // crear la lupa y no había vuelta atrás. Este caso cubre las tres cosas: que
+    // la zona se pueda agarrar, que se estire por un solo eje y que el dibujo
+    // vaya con el ratón y no espere a que se suelte.
+    const caja = await abreElEditor(app)
+
+    await eligeHerramienta(app, 'Lupa')
+    const desde = { x: caja.x + Math.round(caja.w * 0.55), y: caja.y + Math.round(caja.h * 0.3) }
+    const hasta = { x: caja.x + Math.round(caja.w * 0.65), y: caja.y + Math.round(caja.h * 0.45) }
+    await arrastra(app, desde, hasta)
+    await app.evalua(espera('true', 1))
+    await eligeHerramienta(app, 'Seleccionar')
+
+    // Se miden los dos recuadros con su escala aplicada: a mitad de un arrastre
+    // el transformador deja la escala en el nodo y el tamaño sin tocar.
+    const estado = `(() => {
+      const e = ${VIVO}
+      const n = e.getLayers()[0].getChildren().filter((x) => x.name() === 'annotation').pop()
+      if (!n) return JSON.stringify({ error: 'no se creó ninguna lupa' })
+      const sup = e.find('#lupa-origen')[0]
+      const mide = (x) => ({
+        w: Math.round(x.width() * x.scaleX()),
+        h: Math.round(x.height() * x.scaleY()),
+      })
+      return JSON.stringify({ copia: mide(n), origen: sup ? mide(sup) : null })
+    })()`
+
+    // Pulsar la zona de origen —donde se arrastró— tiene que darle los tiradores.
+    const centroDelOrigen = {
+      x: Math.round((desde.x + hasta.x) / 2),
+      y: Math.round((desde.y + hasta.y) / 2),
+    }
+    await pulsaEn(app, centroDelOrigen)
+    await app.evalua(espera('true', 1))
+
+    const antes = JSON.parse(await app.evalua(estado))
+    if (antes.error) throw new Error(antes.error)
+    if (antes.origen === null) {
+      throw new Error(
+        'pulsar la zona de origen no le pone tiradores: solo se puede redimensionar la copia',
+      )
+    }
+
+    // Se tira del tirador del lado derecho, no de una esquina: es el que prueba
+    // que la zona se estira por un solo eje. Que exista ya es parte de lo que
+    // se vigila; con la proporción atada solo había esquinas.
+    const tirador = JSON.parse(
+      await app.evalua(`(() => {
+        const e = ${VIVO}
+        const a = e.find('Transformer')[0]?.findOne('.middle-right')
+        if (!a) return JSON.stringify({ error: 'la zona de origen no ofrece tirador de lado: solo se puede escalar entera' })
+        const p = a.getAbsolutePosition()
+        const c = e.container().getBoundingClientRect()
+        return JSON.stringify({ x: Math.round(c.left + p.x), y: Math.round(c.top + p.y) })
+      })()`),
+    )
+    if (tirador.error) throw new Error(tirador.error)
+
+    // A mitad del arrastre, con el botón aún pulsado, el dibujo ya tiene que
+    // haberse movido: lo que se reportó es que no cambiaba nada hasta soltar.
+    let enVuelo = null
+    await arrastra(app, tirador, { x: tirador.x + 70, y: tirador.y }, async () => {
+      enVuelo = JSON.parse(await app.evalua(estado))
+    })
+    await app.evalua(espera('true', 1))
+
+    if (enVuelo === null || enVuelo.error) {
+      throw new Error(enVuelo?.error ?? 'no se pudo medir la lupa a mitad del arrastre')
+    }
+    if (enVuelo.copia.w <= antes.copia.w) {
+      throw new Error(
+        `a mitad del arrastre la lupa seguía dibujada igual (copia de ${enVuelo.copia.w} px de ` +
+          'ancho): el recuadro solo se actualiza al soltar el ratón',
+      )
+    }
+
+    const despues = JSON.parse(await app.evalua(estado))
+    if (despues.origen === null) throw new Error('la zona de origen perdió sus tiradores al soltar')
+    if (despues.origen.w <= antes.origen.w) {
+      throw new Error(
+        `arrastrar el tirador no agrandó la zona: seguía en ${antes.origen.w} px de ancho`,
+      )
+    }
+    // Un tirador de lado toca un eje y solo uno. Se deja un píxel de holgura
+    // por el redondeo del ajuste a la ventana.
+    if (Math.abs(despues.origen.h - antes.origen.h) > 1) {
+      throw new Error(
+        `estirar la zona a lo ancho le cambió el alto (de ${antes.origen.h} a ${despues.origen.h}): ` +
+          'el gesto sigue escalando el cuadro entero',
+      )
+    }
+    // Y la copia sigue a la zona para que lo ampliado no salga deformado: el
+    // aumento es la relación entre los dos tamaños, así que las dos formas
+    // tienen que coincidir.
+    const formaOrigen = despues.origen.w / despues.origen.h
+    const formaCopia = despues.copia.w / despues.copia.h
+    if (Math.abs(formaOrigen - formaCopia) > 0.05 * formaOrigen) {
+      throw new Error(
+        `la copia (${despues.copia.w}x${despues.copia.h}) no tiene la forma de la zona ` +
+          `(${despues.origen.w}x${despues.origen.h}): lo ampliado saldría estirado`,
+      )
+    }
+  },
+)
+
+prueba(
+  'tras recortar la captura se puede guardar la edición',
+  'HU-18: la captura se puede recortar',
+  async (app) => {
+    // Lo reportado: «al recortar imagen luego no me aparece guardar editado».
+    //
+    // El botón de guardar mira si hay algo que guardar, y lo medía contando
+    // anotaciones. Un recorte no es una anotación: vive en el documento, igual
+    // que el giro, el margen o el acabado, así que para esa cuenta recortar y
+    // no hacer nada eran lo mismo y el botón se quedaba inactivo.
+    const caja = await abreElEditor(app)
+
+    const guardarEdicion = `(() => {
+      const b = [...document.querySelectorAll('button')].find((x) =>
+        x.textContent.trim().startsWith('Guardar edición'),
+      )
+      return JSON.stringify(b === undefined ? { hay: false } : { hay: true, inactivo: b.disabled })
+    })()`
+
+    // Se deshace lo que hayan dejado los casos anteriores: así «inactivo»
+    // significa de verdad «no hay nada que guardar» y no «no queda rastro».
+    const limpio = await app.evalua(`(async () => {
+      for (let i = 0; i < 80; i++) {
+        const b = [...document.querySelectorAll('button')].find((x) =>
+          x.textContent.trim().startsWith('Deshacer'),
+        )
+        if (!b) return false
+        if (b.disabled) return true
+        b.click()
+        await new Promise((r) => setTimeout(r, 60))
+      }
+      return false
+    })()`)
+    if (!limpio) throw new Error('no se pudo dejar el editor sin cambios con «Deshacer»')
+
+    const antes = JSON.parse(await app.evalua(guardarEdicion))
+    if (!antes.hay) {
+      throw new Error(
+        'el editor no ofrece «Guardar edición»: esa captura no está en la biblioteca',
+      )
+    }
+    if (!antes.inactivo) {
+      throw new Error('con el editor sin cambios, «Guardar edición» tendría que estar inactivo')
+    }
+
+    // Recortar: se pide la zona, se arrastra y se confirma.
+    if (!(await app.evalua(pulsa('Recortar…')))) throw new Error('no hay botón «Recortar…»')
+    await arrastra(
+      app,
+      { x: caja.x + Math.round(caja.w * 0.25), y: caja.y + Math.round(caja.h * 0.25) },
+      { x: caja.x + Math.round(caja.w * 0.75), y: caja.y + Math.round(caja.h * 0.7) },
+    )
+    if (!(await app.evalua(pulsa('Recortar')))) throw new Error('no hay botón para confirmar el recorte')
+
+    const recortado = await app.evalua(
+      espera(`document.querySelector('.toolbar [aria-label="Zona"]') === null`, 10),
+    )
+    if (!recortado) throw new Error('la barra se quedó pidiendo la zona: el recorte no se aplicó')
+
+    const despues = JSON.parse(await app.evalua(guardarEdicion))
+    if (despues.inactivo) {
+      throw new Error('tras recortar, «Guardar edición» sigue inactivo: el recorte no se puede guardar')
+    }
+
+    // Y guardar de verdad: el aviso de debajo pasa a decir que hay una edición.
+    if (!(await app.evalua(pulsa('Guardar edición')))) throw new Error('no se pudo pulsar «Guardar edición»')
+    const avisado = await app.evalua(
+      espera(
+        `(document.querySelector('.version .nota')?.textContent ?? '').includes('Hay una edición guardada')`,
+        20,
+      ),
+    )
+    if (!avisado) {
+      const nota = await app.evalua(
+        `JSON.stringify(document.querySelector('.version .nota')?.textContent?.trim() ?? null)`,
+      )
+      throw new Error(`guardar el recorte no llegó a confirmarse; el aviso dice: ${nota}`)
+    }
+  },
+)
+
+prueba(
+  'una imagen de código se guarda con su texto y se vuelve a editar',
+  'HU-39: imágenes de código con resaltado de sintaxis',
+  async (app) => {
+    // Lo pedido: escribir código, elegir lenguaje, tema y marco, y guardarlo en
+    // la biblioteca «no solo como imagen sino como imagen texto», para poder
+    // cambiar el texto después y regenerar la imagen.
+    //
+    // El recorrido entero, porque es donde está el riesgo: el PNG lo dibuja el
+    // lienzo del WebView y lo escribe Rust, el fragmento viaja por otro comando,
+    // y lo que une las dos cosas es la ficha de la biblioteca.
+    if (!(await app.evalua(ve('Código')))) throw new Error('no hay pestaña Código')
+    if (!(await app.evalua(espera("document.querySelector('.codigo canvas') !== null", 10))))
+      throw new Error('la pantalla de código no llegó a montarse')
+
+    // La pantalla puede venir editando una imagen de antes: este mismo caso
+    // acaba pulsando «Editar código», y la pestaña no se desmonta al salir de
+    // ella. Se suelta primero, que es lo que hace el botón «Empezar una nueva».
+    //
+    // Hizo falta: el caso pasaba solo y fallaba al final de la tanda con «no
+    // hay botón de guardar», porque el botón decía «Actualizar la imagen».
+    await app.evalua(pulsa('Empezar una nueva'))
+    await app.evalua(espera('true', 1))
+
+    const CODIGO = 'fn main() {\n    println!("hola");\n}'
+
+    // Se escribe como lo haría una persona: el valor y su evento. Sin el evento,
+    // Svelte no se enteraría y la vista previa se quedaría con la muestra.
+    const escribe = (selector, valor, evento) => `(() => {
+      const campo = document.querySelector(${JSON.stringify(selector)})
+      if (!campo) return false
+      campo.value = ${JSON.stringify(valor)}
+      campo.dispatchEvent(new Event(${JSON.stringify(evento)}, { bubbles: true }))
+      return true
+    })()`
+
+    if (!(await app.evalua(escribe('.codigo textarea', CODIGO, 'input'))))
+      throw new Error('no hay dónde escribir el código')
+
+    const selects = '.codigo .mandos select'
+    if (!(await app.evalua(escribe(`${selects}:nth-of-type(1)`, 'rust', 'change')))) {
+      // Los tres desplegables son hermanos dentro de sus etiquetas, así que se
+      // eligen por orden: lenguaje, tema, marco.
+      throw new Error('no hay desplegable de lenguaje')
+    }
+
+    const puestos = JSON.parse(
+      await app.evalua(`(() => {
+        const todos = [...document.querySelectorAll(${JSON.stringify(selects)})]
+        if (todos.length < 3) return JSON.stringify({ error: 'esperaba tres desplegables' })
+        const pon = (indice, valor) => {
+          todos[indice].value = valor
+          todos[indice].dispatchEvent(new Event('change', { bubbles: true }))
+        }
+        pon(0, 'rust')
+        pon(1, 'dia')
+        pon(2, 'mac')
+        return JSON.stringify({ valores: todos.map((s) => s.value) })
+      })()`),
+    )
+    if (puestos.error) throw new Error(puestos.error)
+    if (puestos.valores[0] !== 'rust') {
+      throw new Error(`el lenguaje no se quedó en rust: ${JSON.stringify(puestos.valores)}`)
+    }
+
+    await app.evalua(escribe('.codigo input[type="text"]', 'main.rs', 'input'))
+    await app.evalua(espera('true', 1))
+
+    // La vista previa es la imagen: el lienzo tiene que medir algo y haber
+    // crecido con las tres líneas de código.
+    //
+    // La barra de `\\s` va **doblada**, y las de cualquier expresión regular que
+    // se cuele aquí dentro también: todo esto viaja en una plantilla de
+    // JavaScript, donde `\s` es una secuencia de escape y se queda en `s`.
+    // Escrito sencillo, lo que llega a la página es `/s+/g`, que en vez de
+    // juntar espacios borra las eses: el fallo decía «3 línea» en vez de
+    // «3 líneas» y parecía un error de la aplicación.
+    const medida = JSON.parse(
+      await app.evalua(`(() => {
+        const c = document.querySelector('.codigo canvas')
+        // Los espacios se juntan: la plantilla de Svelte parte la línea entre
+        // el número y la palabra, y lo que se comprueba es lo que se lee. Ver
+        // la nota de abajo sobre la barra doblada.
+        const crudo = document.querySelector('.codigo .medida')?.textContent ?? ''
+        const texto = crudo.replace(/\\s+/g, ' ').trim()
+        return JSON.stringify({ ancho: c.width, alto: c.height, texto })
+      })()`),
+    )
+    if (medida.ancho < 100 || medida.alto < 60) {
+      throw new Error(`el lienzo salió de ${medida.ancho}x${medida.alto}: no hay imagen`)
+    }
+    if (!medida.texto.includes('3 líneas')) {
+      throw new Error(`la pantalla no dice el tamaño de la imagen: «${medida.texto}»`)
+    }
+
+    // Guardar: la imagen al disco y el fragmento a la ficha.
+    const antes = (await ipc(app, 'count_library', {})) ?? 0
+    if (!(await app.evalua(pulsa('Guardar en la biblioteca')))) {
+      // Con la lista de botones delante se ve en qué pantalla se quedó; sin
+      // ella, «no hay botón» no dice dónde mirar. Es la misma idea que en
+      // `abreElEditor`, y hizo falta por lo mismo: este caso pasaba solo y
+      // fallaba al final de la tanda.
+      const botones = await app.evalua(
+        `JSON.stringify([...document.querySelectorAll('button')]
+          .map((b) => b.textContent.trim()).filter(Boolean).slice(0, 20))`,
+      )
+      throw new Error(`no hay botón de guardar la imagen de código; en pantalla hay: ${botones}`)
+    }
+
+    if (!(await app.evalua(espera(`document.querySelector('.codigo .aviso') !== null`, 20))))
+      throw new Error('guardar la imagen de código no llegó a confirmarse')
+
+    const despues = (await ipc(app, 'count_library', {})) ?? 0
+    if (despues !== antes + 1) {
+      throw new Error(`la biblioteca pasó de ${antes} a ${despues} fichas; esperaba una más`)
+    }
+
+    // La ficha tiene que llevar el código, que es lo que la hace editable.
+    const fichas = await ipc(app, 'search_library', { query: { limit: 3, offset: 0 } })
+    const ficha = fichas.find((cada) => cada.snippet !== null && cada.source === 'Código')
+    if (ficha === undefined) {
+      throw new Error('ninguna ficha reciente es una imagen de código con su texto')
+    }
+
+    const guardado = JSON.parse(ficha.snippet)
+    if (guardado.codigo !== CODIGO) {
+      throw new Error(`el código guardado no es el que se escribió: ${JSON.stringify(guardado.codigo)}`)
+    }
+    if (guardado.lenguaje !== 'rust' || guardado.marco !== 'mac') {
+      throw new Error(`se perdieron las opciones: ${JSON.stringify(guardado)}`)
+    }
+    if (!ficha.path.endsWith('.png')) {
+      throw new Error(`una imagen de código tiene que ser PNG, y es ${ficha.path}`)
+    }
+    if (ficha.width !== medida.ancho || ficha.height !== medida.alto) {
+      throw new Error(
+        `la ficha dice ${ficha.width}x${ficha.height} y la imagen medía ` +
+          `${medida.ancho}x${medida.alto}`,
+      )
+    }
+
+    try {
+      // Y desde la galería se vuelve al código: es la otra mitad de lo pedido.
+      if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+      if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
+        throw new Error('la biblioteca salió vacía')
+
+      await app.evalua(`(() => {
+        document.querySelector('.grid > li.card .shot').click()
+        return true
+      })()`)
+      if (!(await app.evalua(espera("document.querySelector('.detail') !== null", 5))))
+        throw new Error('el detalle de la imagen no se abrió')
+
+      const editar = `[...document.querySelectorAll('.detail button')]
+        .find((b) => b.textContent.trim() === 'Editar código')`
+      if (!(await app.evalua(`${editar} !== undefined`))) {
+        throw new Error('la imagen de código no ofrece «Editar código» en la galería')
+      }
+      await app.evalua(`(${editar}).click()`)
+
+      const vuelta = await app.evalua(
+        espera(
+          `(document.querySelector('.codigo textarea')?.value ?? '') === ${JSON.stringify(CODIGO)}`,
+          10,
+        ),
+      )
+      if (!vuelta) {
+        const tiene = await app.evalua(
+          `JSON.stringify(document.querySelector('.codigo textarea')?.value ?? null)`,
+        )
+        throw new Error(`editar el código no trajo el texto guardado; hay: ${tiene}`)
+      }
+    } finally {
+      // Esta prueba crea un archivo en la carpeta del usuario; se lleva el suyo.
+      await ipc(app, 'forget_capture', { id: ficha.id, deleteFile: true })
+
+      // Y deja la pantalla de código suelta, sin ninguna imagen abierta: el
+      // siguiente que pase por aquí —o esta misma otra vez— se encuentra la
+      // pantalla como estaba.
+      await app.evalua(pulsa('Empezar una nueva'))
+    }
+  },
+)
+
+/**
+ * La captura más nueva de la biblioteca, o 0 si no hay ninguna.
+ *
+ * Es la marca de agua con la que se sabe, al acabar, qué entró durante la
+ * tanda: los identificadores los pone la base de datos en orden, así que todo
+ * lo que tenga uno mayor que este nació aquí dentro.
+ */
+async function ultimaCaptura(app) {
+  const fichas = await ipc(app, 'search_library', { query: { limit: 1, offset: 0 } })
+  return fichas.reduce((mayor, cada) => Math.max(mayor, cada.id), 0)
+}
+
+/**
+ * Retira de la biblioteca —y del disco— lo que la batería haya capturado.
+ *
+ * # Por qué esto tiene que existir
+ *
+ * Cada pasada completa hace del orden de quince capturas **de la pantalla del
+ * usuario** y las deja en su carpeta y en su galería. Eso se dejó correr
+ * durante semanas y acabó donde tenía que acabar: 138 capturas de prueba
+ * mezcladas por fecha con las 15 del usuario, sus imágenes enterradas entre
+ * fotos de su propio escritorio, y un informe de que «se habían perdido las
+ * ediciones» que costó media mañana desmentir. No se habían perdido: no se
+ * encontraban.
+ *
+ * Una herramienta de pruebas que ensucia los datos de quien la usa deja de ser
+ * gratis, por muy verde que salga.
+ *
+ * # Qué se lleva, y qué no
+ *
+ * Todo lo que haya entrado en la biblioteca **desde que arrancó la tanda**, por
+ * identificador. Si el usuario captura algo con su atajo mientras esto corre,
+ * se lo lleva también: la batería toma la pantalla completa cada pocos
+ * segundos, así que no es momento de estar usando Snat para nada propio.
+ *
+ * Lo de antes no se toca nunca. Es la diferencia entre limpiar lo tuyo y
+ * limpiar la casa de otro.
+ */
+async function recogeLoSuyo(app, desde) {
+  const mias = []
+  for (let salto = 0; salto < 1000; salto += 100) {
+    const pagina = await ipc(app, 'search_library', { query: { limit: 100, offset: salto } })
+    mias.push(...pagina.filter((cada) => cada.id > desde).map((cada) => cada.id))
+    if (pagina.length < 100) break
+  }
+
+  if (mias.length === 0) return 0
+  return ipc(app, 'forget_captures', { ids: mias, deleteFile: true })
+}
+
 // --- Ejecución ---
 
 const app = await conecta(PUERTO)
 let fallos = 0
 const resultados = []
+
+// Qué había antes de empezar: lo que venga detrás es de la batería y se retira
+// al acabar. Ver [`recogeLoSuyo`].
+const antesDeEmpezar = await ultimaCaptura(app).catch(() => null)
+if (antesDeEmpezar === null) {
+  console.log('aviso: no se pudo leer la biblioteca; las capturas de esta tanda se quedarán')
+}
 
 const aCorrer = SOLO
   ? casos.filter((c) => c.nombre.toLowerCase().includes(SOLO.toLowerCase()))
@@ -1974,6 +2895,19 @@ for (const { nombre, criterio, cuerpo } of aCorrer) {
     console.log(`        ${criterio}`)
     console.log(`        ${fallo.message}`)
     resultados.push({ nombre, criterio, resultado: 'Falla', motivo: fallo.message })
+  }
+}
+
+// Lo primero al acabar, pasen o fallen los casos: la limpieza no es un premio
+// por salir en verde.
+if (antesDeEmpezar !== null) {
+  try {
+    const retiradas = await recogeLoSuyo(app, antesDeEmpezar)
+    if (retiradas > 0) {
+      console.log(`\n  (se retiraron ${retiradas} capturas que hizo esta tanda)`)
+    }
+  } catch (fallo) {
+    console.log(`\n  aviso: no se pudieron retirar las capturas de la tanda: ${fallo.message}`)
   }
 }
 

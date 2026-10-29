@@ -85,9 +85,22 @@ impl WindowInfo {
 /// Es la primitiva interna: conserva el manejador de `xcap` para poder capturar
 /// sin volver a consultar el sistema.
 fn enumerate() -> Result<Vec<(Window, WindowInfo)>> {
-    // `Window::all()` ordena por coordenada z ascendente (fondo primero).
-    let mut windows = Window::all()?;
-    windows.reverse();
+    // `Window::all()` **ya entrega de delante hacia atrás**, que es el orden que
+    // necesita `window_at`.
+    //
+    // Aquí había un `reverse()`, puesto porque la documentación de `xcap` dice
+    // «sorted by z coordinate» y se leyó como «del fondo al frente». No ordena
+    // nada: devuelve tal cual el orden de `EnumWindows`, y ese empieza por la
+    // ventana de más al frente (así lo documenta Windows y así se midió aquí).
+    //
+    // Invertirlo hacía que `window_at` devolviera la ventana de más al **fondo**
+    // de las que contienen el punto. Señalar un programa cogía otro: con el
+    // navegador maximizado detrás, cualquier punto fuera de las ventanas
+    // pequeñas lo elegía a él, y un punto sobre una ventana pequeña elegía la
+    // que estuviera más al fondo de las que se solapaban ahí.
+    //
+    // Lo vigila `tests/orden_de_ventanas.rs`.
+    let windows = Window::all()?;
 
     let mut visible = Vec::with_capacity(windows.len());
     for window in windows {

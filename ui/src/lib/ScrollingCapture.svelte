@@ -7,6 +7,7 @@
    * imagen fija, y aquí hace falta justo lo contrario —la ventana viva, para
    * poder desplazarla.
    */
+  import Icono from './icons/Icono.svelte'
   import { captureScrolling, listWindows } from './ipc'
   import { toAppError, type AppError, type CaptureOutcome, type WindowInfo } from './types'
 
@@ -55,16 +56,25 @@
 
 {#if open}
   <div class="picker">
-    <select bind:value={chosen} aria-label="Ventana a capturar">
+    <select class="campo" bind:value={chosen} aria-label="Ventana a capturar">
       {#each windows as window (window.id)}
         <option value={window.id}>{labelOf(window)}</option>
       {/each}
     </select>
 
-    <button type="button" class="primary" disabled={busy || chosen === null} onclick={run}>
+    <button
+      type="button"
+      class="btn btn-primario btn-compacto"
+      disabled={busy || chosen === null}
+      onclick={run}
+    >
+      <Icono nombre="pagina-completa" />
       {busy ? 'Recorriendo…' : 'Capturar página'}
     </button>
-    <button type="button" onclick={() => (open = false)}>Cancelar</button>
+    <button type="button" class="btn btn-compacto" onclick={() => (open = false)}>
+      <Icono nombre="cerrar" />
+      Cancelar
+    </button>
 
     <p class="hint">
       Snat recorre la ventana mandándole la rueda del ratón. Las aplicaciones que
@@ -75,11 +85,13 @@
 {:else}
   <button
     type="button"
+    class="btn"
     onclick={() => {
       open = true
       void refresh()
     }}
   >
+    <Icono nombre="pagina-completa" />
     Página completa…
   </button>
 {/if}
@@ -93,47 +105,11 @@
     width: 100%;
   }
 
+  /* El aspecto del campo lo pone `.campo`; aquí solo cuánto sitio ocupa en la fila. */
   select {
     flex: 1;
     min-width: 16ch;
     max-width: 48ch;
-    padding: var(--space-2);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  button {
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  button:hover:not(:disabled) {
-    border-color: var(--snat-red);
-  }
-
-  .primary {
-    background: var(--action);
-    border-color: transparent;
-    color: var(--snat-bone);
-    font-weight: 600;
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--action-hover);
-  }
-
-  button:disabled {
-    background: var(--surface-1);
-    border-color: var(--line);
-    color: var(--text-muted);
-    cursor: not-allowed;
   }
 
   .hint {

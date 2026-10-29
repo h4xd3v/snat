@@ -7,6 +7,7 @@
    * los días sean una sola pulsación.
    */
   import HotkeyField from './HotkeyField.svelte'
+  import Icono from './icons/Icono.svelte'
   import { runPreset } from './ipc'
   import type { CaptureKind, Config, Destination, ImageFormat, Preset } from './types'
 
@@ -98,7 +99,10 @@
           onchange={(e) => update(preset.id, { name: e.currentTarget.value })}
         />
         <div class="tools">
-          <button type="button" class="run" onclick={() => runPreset(preset.id)}>Ejecutar</button>
+          <button type="button" class="run btn btn-compacto" onclick={() => runPreset(preset.id)}>
+            <Icono nombre="capturar" />
+            Ejecutar
+          </button>
           <button
             type="button"
             class="delete"
@@ -116,8 +120,8 @@
           {#each KINDS as kind (kind.value)}
             <button
               type="button"
-              class="chip"
-              class:active={preset.kind === kind.value}
+              class="opcion"
+              aria-pressed={preset.kind === kind.value}
               onclick={() => update(preset.id, { kind: kind.value })}
             >
               {kind.label}
@@ -132,8 +136,8 @@
           {#each DESTINATIONS as destination (destination.value)}
             <button
               type="button"
-              class="chip"
-              class:active={preset.destinations.includes(destination.value)}
+              class="opcion"
+              aria-pressed={preset.destinations.includes(destination.value)}
               onclick={() => toggleDestination(preset, destination.value)}
             >
               {destination.label}
@@ -149,8 +153,8 @@
             {#each FORMATS as format (format)}
               <button
                 type="button"
-                class="chip"
-                class:active={preset.format === format}
+                class="opcion"
+                aria-pressed={preset.format === format}
                 onclick={() => update(preset.id, { format })}
               >
                 {format.toUpperCase()}
@@ -168,7 +172,10 @@
     </article>
   {/each}
 
-  <button type="button" class="add" onclick={add}>Nuevo preset</button>
+  <button type="button" class="add btn" onclick={add}>
+    <Icono nombre="agregar" />
+    Nuevo preset
+  </button>
 </div>
 
 <style>
@@ -263,32 +270,18 @@
     gap: var(--space-2);
   }
 
-  .chip {
-    padding: var(--space-1) var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-
-  .chip.active {
-    border-color: var(--snat-red);
-    color: var(--text-primary);
-  }
-
+  /* Conserva el borde discontinuo sobre `.btn`: es lo que dice «aquí se crea algo
+     que todavía no existe», y lo distingue de los botones que actúan sobre lo que
+     ya hay. El resto —relleno, radio, transición— lo pone la clase compartida. */
   .add {
     align-self: start;
-    padding: var(--space-2) var(--space-4);
     background: transparent;
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--radius);
+    border-style: dashed;
     color: var(--text-secondary);
-    font-size: var(--text-sm);
   }
 
-  .add:hover {
-    border-color: var(--snat-red);
+  .add:hover:not(:disabled) {
+    background: transparent;
     color: var(--text-primary);
   }
 

@@ -807,8 +807,8 @@
         {#each FORMATS as format (format.value)}
           <button
             type="button"
-            class="chip"
-            class:active={config.output.format === format.value}
+            class="opcion"
+            aria-pressed={config.output.format === format.value}
             title={format.hint}
             onclick={() => update({ output: { ...config.output, format: format.value } })}
           >
@@ -987,20 +987,6 @@
 
   .formats {
     gap: var(--space-2);
-  }
-
-  .chip {
-    padding: var(--space-1) var(--space-3);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-
-  .chip.active {
-    border-color: var(--snat-red);
-    color: var(--text-primary);
   }
 
   .ghost {

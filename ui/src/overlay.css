@@ -1,16 +1,12 @@
 /*
- * El overlay no comparte hoja de estilos con la interfaz principal: es una
- * superficie a pantalla completa sin cromo, y hereda solo lo que necesita.
+ * El overlay de selección: una superficie a pantalla completa, sin cromo.
+ *
+ * Hereda los valores de marca de `tokens.css` en lugar de llevar su propia copia,
+ * que es lo que hacía antes. No importa `controles.css` porque no tiene ni un
+ * botón: aquí solo se arrastra.
  */
 
-:root {
-  --snat-red: #e63946;
-  --snat-bone: #f1faee;
-  --font-ui: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --font-data: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
-
-  color-scheme: dark;
-}
+@import './tokens.css';
 
 * {
   box-sizing: border-box;

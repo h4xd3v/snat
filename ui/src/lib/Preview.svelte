@@ -2,6 +2,8 @@
   /** Vista previa de la última captura, con sus datos y el acceso al archivo. */
   import { confirm, open } from '@tauri-apps/plugin-dialog'
 
+  import Icono from './icons/Icono.svelte'
+
   import {
     assetUrl,
     copyCapture,
@@ -227,34 +229,43 @@
     <div class="acciones">
       <button
         type="button"
-        class="reveal"
+        class="btn btn-compacto"
         disabled={copiando}
         title="Copiar la captura tal como se tomó, sin lo dibujado"
         onclick={() => void copiarOriginal()}
       >
+        <Icono nombre="copiar" />
         {copiando ? 'Copiando…' : 'Copiar original'}
       </button>
       {#if outcome.edited !== null}
         <button
           type="button"
-          class="reveal"
+          class="btn btn-compacto"
           disabled={copiando}
           title="Copiar la imagen con la edición guardada"
           onclick={() => void copiarEditado()}
         >
+          <Icono nombre="copiar" />
           Copiar editado
         </button>
       {/if}
       {#if outcome.savedPath}
-        <button type="button" class="reveal" onclick={() => reveal(outcome.savedPath!)}>
-          Mostrar en el Explorador
+        <button
+          type="button"
+          class="btn btn-compacto"
+          onclick={() => reveal(outcome.savedPath!)}
+        >
+          <Icono nombre="carpeta" />
+          Ver en la carpeta
         </button>
       {/if}
     </div>
     {#if copiado !== null}
       <p class="sent" role="status">{copiado}</p>
     {/if}
-    {#if !outcome.savedPath}
+    {#if outcome.savedPath}
+      <p class="ruta data selectable" title={outcome.savedPath}>{outcome.savedPath}</p>
+    {:else}
       <p class="unsaved">Sin guardar: el guardado automático está desactivado.</p>
     {/if}
 
@@ -263,7 +274,7 @@
       {#each destinations as destination (destination.id)}
         <button
           type="button"
-          class="reveal"
+          class="btn btn-compacto"
           disabled={sending !== null}
           title={destination.hint}
           onclick={() => share(destination)}
@@ -398,22 +409,12 @@
     gap: var(--space-2);
   }
 
-  .reveal {
-    padding: var(--space-2) var(--space-3);
-    background: transparent;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    transition:
-      border-color 120ms ease,
-      color 120ms ease;
-  }
-
-  .reveal:hover {
-    border-color: var(--snat-red);
-    color: var(--text-primary);
-  }
+  /*
+    Aquí vivía `.reveal`, que era `.btn` otra vez: mismo fondo transparente,
+    mismo borde, mismo hover en rojo. Un control se define una vez
+    —`controles.css`—, y mantenerlo a mano aquí es cómo estos botones acabaron
+    siendo los únicos de la aplicación sin icono.
+  */
 
   .share {
     display: flex;
@@ -433,6 +434,15 @@
     margin: 0;
     color: var(--text-secondary);
     font-size: var(--text-sm);
+  }
+
+  .ruta {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .unsaved {

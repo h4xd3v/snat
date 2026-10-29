@@ -215,6 +215,49 @@ fn hu15_editar_no_toca_el_archivo_y_se_puede_volver_al_original() {
 }
 
 #[test]
+fn hu39_una_imagen_de_codigo_recuerda_su_codigo_al_regenerarse() {
+    // El criterio de «imagen texto»: se guarda el código, se cambia el texto, se
+    // vuelve a dibujar la imagen sobre el mismo archivo y la ficha sigue siendo
+    // la misma —con su código, sus etiquetas y su favorito—. Si cada regenerado
+    // creara una ficha nueva, la galería se llenaría de copias y la de antes se
+    // quedaría apuntando a un archivo que ya no es el suyo.
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("codigo", 9)).unwrap();
+
+    // Una captura normal no tiene código: no salió de ningún texto.
+    assert_eq!(library.snippet_of(id).unwrap(), None);
+
+    let fragmento = r#"{"codigo":"fn main() {}","lenguaje":"rust","tema":"noche"}"#;
+    library.set_snippet(id, Some(fragmento)).unwrap();
+    assert_eq!(library.snippet_of(id).unwrap().as_deref(), Some(fragmento));
+    assert_eq!(library.get(id).unwrap().snippet.as_deref(), Some(fragmento));
+
+    library.add_tag(id, "documentación").unwrap();
+    library.set_favorite(id, true).unwrap();
+
+    // Se edita el texto y se regenera la imagen: mismo archivo, más alto.
+    let nuevo = r#"{"codigo":"fn main() {\n    todo!()\n}","lenguaje":"rust","tema":"noche"}"#;
+    library.set_snippet(id, Some(nuevo)).unwrap();
+
+    let mut regenerada = ficha("codigo", 10);
+    regenerada.height = 2000;
+    let mismo = library.record(&regenerada).unwrap();
+
+    assert_eq!(mismo, id, "regenerar la imagen creó otra ficha");
+    let vuelta = library.get(id).unwrap();
+    assert_eq!(vuelta.height, 2000, "la ficha no se enteró del tamaño nuevo");
+    assert_eq!(vuelta.snippet.as_deref(), Some(nuevo));
+    assert_eq!(vuelta.tags, vec!["documentación".to_owned()]);
+    assert!(vuelta.favorite, "regenerar la imagen perdió el favorito");
+
+    // Y quitar el código deja una imagen normal: sigue en la galería y se puede
+    // anotar, pero ya no hay texto que editar.
+    library.set_snippet(id, None).unwrap();
+    assert_eq!(library.snippet_of(id).unwrap(), None);
+    assert_eq!(library.get(id).unwrap().path, regenerada.path, "la imagen se movió de sitio");
+}
+
+#[test]
 fn hu34_la_imagen_editada_va_y_viene_con_la_edicion() {
     // Lo que la galería copia como «versión editada» es una imagen aparte del
     // archivo, y su vida está atada a la edición: sin documento no hay imagen,

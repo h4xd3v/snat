@@ -115,6 +115,20 @@
     }
   }
 
+  /**
+   * Deja el punto dentro del overlay.
+   *
+   * Con el puntero capturado los eventos siguen llegando aunque el ratón se
+   * salga por un borde de la pantalla, y entonces traen coordenadas de fuera.
+   * Una selección no puede medir más que el escritorio, así que se recortan.
+   */
+  function clamp(x: number, y: number) {
+    return {
+      x: Math.min(Math.max(x, 0), viewport.width),
+      y: Math.min(Math.max(y, 0), viewport.height),
+    }
+  }
+
   function onPointerDown(event: PointerEvent) {
     if (event.button !== 0) return
     engaged = true
@@ -123,17 +137,25 @@
       if (hovered) void chooseWindow(hovered)
       return
     }
-    anchor = { x: event.clientX, y: event.clientY }
+
+    // El arrastre se queda con el puntero hasta que se suelte (incidencia
+    // 0008): si el ratón sale del overlay —por un borde de la pantalla, o por
+    // cualquier franja que otra ventana tenga encima— la selección sigue y se
+    // cierra donde se suelte, en vez de quedarse colgada a medias.
+    event.currentTarget instanceof Element && event.currentTarget.setPointerCapture(event.pointerId)
+    anchor = clamp(event.clientX, event.clientY)
   }
 
   function onPointerMove(event: PointerEvent) {
     engaged = true
-    cursor = { x: event.clientX, y: event.clientY }
+    cursor = clamp(event.clientX, event.clientY)
   }
 
-  function onPointerUp() {
+  function onPointerUp(event: PointerEvent) {
     if (mode === 'window' || !selection) return
 
+    // El último punto cuenta: el arrastre pudo terminar fuera del overlay.
+    cursor = clamp(event.clientX, event.clientY)
     const region = selection
     anchor = null
 
@@ -229,7 +251,12 @@
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
-  onpointerleave={() => (engaged = false)}
+  onpointerleave={() => {
+    // En mitad de un arrastre el puntero está capturado y sigue siendo del
+    // overlay aunque salga: apagar la selección aquí la escondía justo cuando
+    // el usuario estaba llevándola hasta el borde (incidencia 0008).
+    if (!dragging) engaged = false
+  }}
 >
   <img class="frozen" src={background} alt="" draggable="false" />
 

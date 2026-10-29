@@ -1,0 +1,30 @@
+[package]
+name = "snat-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Servidor MCP de Snat: capturar y consultar la biblioteca desde un agente"
+
+[[bin]]
+name = "snat-mcp"
+path = "src/main.rs"
+
+# Los mismos crates que usa la ventana, sin la ventana.
+#
+# Que esto sea posible no es casualidad: ninguno de los cinco depende de Tauri,
+# así que el motor de captura, el índice y el OCR se enlazan tal cual. Lo único
+# que no está aquí es lo que dibuja, que vive en el WebView.
+[dependencies]
+snat-core.workspace = true
+snat-capture.workspace = true
+snat-library.workspace = true
+snat-ocr.workspace = true
+
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

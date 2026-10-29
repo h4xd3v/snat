@@ -5,8 +5,15 @@
    * Tres vistas —capturar, presets, ajustes— y una capa de cuenta regresiva que
    * las tapa cuando hay un temporizador en marcha.
    */
+  import { getVersion } from '@tauri-apps/api/app'
+
   import Countdown from './lib/Countdown.svelte'
   import Editor from './lib/editor/Editor.svelte'
+  import Icono from './lib/icons/Icono.svelte'
+  import Sprite from './lib/icons/SpriteGenerado.svelte'
+  import type { NombreDeIcono } from './lib/icons/nombres.generated'
+  import Codigo from './lib/codigo/Codigo.svelte'
+  import { leeFragmento, type Fragmento } from './lib/codigo/fragmento'
   import Library from './lib/Library.svelte'
   import MonitorMap from './lib/MonitorMap.svelte'
   import Panorama from './lib/Panorama.svelte'
@@ -35,13 +42,22 @@
     type MonitorInfo,
   } from './lib/types'
 
-  type View = 'capture' | 'library' | 'presets' | 'settings'
+  type View = 'capture' | 'library' | 'codigo' | 'presets' | 'settings'
 
-  const VIEWS: { id: View; label: string }[] = [
-    { id: 'capture', label: 'Capturar' },
-    { id: 'library', label: 'Biblioteca' },
-    { id: 'presets', label: 'Presets' },
-    { id: 'settings', label: 'Ajustes' },
+  /**
+   * Las pestañas en el orden del trabajo: hacer, guardar, configurar.
+   *
+   * Capturar y Código son las dos formas de **producir** una imagen, así que
+   * van juntas; Biblioteca es donde acaban las dos; Presets y Ajustes
+   * configuran. Código se añadió detrás de Biblioteca —era el hueco— y dejaba
+   * a las dos que crean separadas por la que archiva.
+   */
+  const VIEWS: { id: View; label: string; icono: NombreDeIcono }[] = [
+    { id: 'capture', label: 'Capturar', icono: 'capturar' },
+    { id: 'codigo', label: 'Código', icono: 'codigo' },
+    { id: 'library', label: 'Biblioteca', icono: 'biblioteca' },
+    { id: 'presets', label: 'Presets', icono: 'presets' },
+    { id: 'settings', label: 'Ajustes', icono: 'ajustes' },
   ]
 
   let view = $state<View>('capture')
@@ -63,6 +79,33 @@
    * cero al volver y parecía que Snat lo mandaba a la portada.
    */
   let refresco = $state(0)
+  /**
+   * El fragmento que la pantalla de código tiene abierto (HU-39).
+   *
+   * Vive aquí y no dentro de la pantalla porque quien lo elige es la galería:
+   * pulsar «Editar código» en una ficha tiene que llevar a la pestaña de código
+   * con ese fragmento puesto.
+   */
+  let fragmentoDeCodigo = $state<Fragmento | null>(null)
+  /** La imagen de la biblioteca que se está reescribiendo, si es que alguna. */
+  let codigoDe = $state<number | null>(null)
+
+  /** Abre la pantalla de código con el fragmento de una imagen de la galería. */
+  function editaElCodigo(id: number, snippet: string) {
+    const leido = leeFragmento(snippet)
+    if (leido === null) {
+      error = {
+        kind: 'library',
+        message: 'el código guardado de esa imagen no se puede leer',
+        causes: [],
+      }
+      return
+    }
+
+    fragmentoDeCodigo = leido
+    codigoDe = id
+    view = 'codigo'
+  }
 
   /** Termina la edición y avisa a lo que estaba debajo de que releea. */
   function cierraElEditor() {
@@ -73,6 +116,21 @@
   let countdown = $state<number | null>(null)
 
   const selected = $derived(monitors.find((m) => m.id === selectedId) ?? null)
+
+  /**
+   * Versión instalada, leída del propio ejecutable.
+   *
+   * Se enseña en la cabecera para que se sepa qué Snat se está usando: con
+   * varios instaladores seguidos y todos «0.1.0», no había forma de saber si
+   * una corrección ya estaba puesta. La fuente es `Cargo.toml`; ver
+   * CHANGELOG.md.
+   */
+  let version = $state<string | null>(null)
+  $effect(() => {
+    void getVersion()
+      .then((v) => (version = v))
+      .catch(() => (version = null))
+  })
 
   /**
    * Los logos guardados, para resolver la ruta del que usa la marca (HU-32).
@@ -200,6 +258,14 @@
   }
 </script>
 
+<!--
+  El sprite de iconos, una sola vez en la ventana y fuera de cualquier rama: los
+  `<use>` de toda la interfaz apuntan a sus `<symbol>`, así que tiene que estar
+  montado tanto si el editor está delante como si no. Montarlo dos veces duplicaría
+  los id. No pinta nada por sí mismo.
+-->
+<Sprite />
+
 {#if editing && outcome}
   <div class="shell editor-shell">
     <Editor
@@ -226,11 +292,17 @@
 
   {#if error}
     <div class="error floating" role="alert">
-      <p class="headline">{error.message}</p>
-      {#each error.causes as cause (cause)}
-        <p class="cause">{cause}</p>
-      {/each}
-      <button type="button" onclick={() => (error = null)}>Descartar</button>
+      <Icono nombre="error" />
+      <div class="error-texto">
+        <p class="headline">{error.message}</p>
+        {#each error.causes as cause (cause)}
+          <p class="cause">{cause}</p>
+        {/each}
+      </div>
+      <button type="button" class="btn btn-sutil" onclick={() => (error = null)}>
+        <Icono nombre="cerrar" />
+        Descartar
+      </button>
     </div>
   {/if}
 {/if}
@@ -254,17 +326,25 @@
         />
       </svg>
       <h1>Snat</h1>
+      {#if version !== null}
+        <span class="pastilla data" title="Versión instalada">v{version}</span>
+      {/if}
     </div>
 
     <nav>
       {#each VIEWS as item (item.id)}
+        <!--
+          El icono se rellena en la pestaña activa. Es la segunda señal, junto al
+          subrayado: quien no distingue el rojo sigue viendo cuál está abierta.
+        -->
         <button
           type="button"
-          class="tab"
+          class="btn btn-sutil tab"
           class:active={view === item.id}
           aria-current={view === item.id ? 'page' : undefined}
           onclick={() => (view = item.id)}
         >
+          <Icono nombre={item.icono} relleno={view === item.id} />
           {item.label}
         </button>
       {/each}
@@ -273,52 +353,71 @@
 
   {#if error}
     <div class="error" role="alert">
-      <p class="headline">{error.message}</p>
-      {#each error.causes as cause (cause)}
-        <p class="cause">{cause}</p>
-      {/each}
-      <button type="button" onclick={() => (error = null)}>Descartar</button>
+      <Icono nombre="error" />
+      <div class="error-texto">
+        <p class="headline">{error.message}</p>
+        {#each error.causes as cause (cause)}
+          <p class="cause">{cause}</p>
+        {/each}
+      </div>
+      <button type="button" class="btn btn-sutil" onclick={() => (error = null)}>
+        <Icono nombre="cerrar" />
+        Descartar
+      </button>
     </div>
   {/if}
 
   {#if view === 'capture'}
     <section class="monitors">
-      <div class="section-head">
+      <div class="cabecera-seccion">
         <p class="eyebrow">Escritorio</p>
-        <button type="button" class="refresh" onclick={load}>Volver a detectar</button>
+        <button type="button" class="btn btn-sutil" onclick={load}>
+          <Icono nombre="recargar" />
+          Volver a detectar
+        </button>
       </div>
 
       {#if monitors.length > 0}
         <MonitorMap {monitors} {selectedId} onselect={(id) => (selectedId = id)} />
       {:else}
-        <p class="empty">Sin monitores detectados. Conecta una pantalla y vuelve a detectar.</p>
+        <div class="vacio">
+          <Icono nombre="pantalla-grande" />
+          <p>Sin monitores detectados.</p>
+          <p class="pista">Conecta una pantalla y vuelve a detectar.</p>
+        </div>
       {/if}
 
       <div class="actions">
         <button
           type="button"
-          class="primary"
+          class="btn btn-primario"
           disabled={busy || monitors.length === 0}
           onclick={() => capture(() => captureScreen(selectedId ?? undefined))}
         >
+          <Icono nombre="pantalla" />
           {selected ? `Capturar ${selected.name}` : 'Capturar pantalla completa'}
         </button>
         <button
           type="button"
+          class="btn"
           disabled={busy}
           onclick={() => capture(startRegionCapture)}
         >
+          <Icono nombre="region" />
           Región…
         </button>
         <button
           type="button"
+          class="btn"
           disabled={busy}
           onclick={() => capture(startWindowCapture)}
         >
+          <Icono nombre="ventana" />
           Ventana…
         </button>
         {#if monitors.length > 1}
-          <button type="button" disabled={busy} onclick={() => capture(captureDesktop)}>
+          <button type="button" class="btn" disabled={busy} onclick={() => capture(captureDesktop)}>
+            <Icono nombre="monitores" />
             Todos los monitores
           </button>
         {/if}
@@ -341,7 +440,10 @@
       </div>
 
       {#if config && config.capture.delaySeconds > 0}
-        <p class="delay-note data">Temporizador: {config.capture.delaySeconds} s</p>
+        <p class="delay-note">
+          <Icono nombre="temporizador-chico" />
+          <span class="data">Temporizador: {config.capture.delaySeconds} s</span>
+        </p>
       {/if}
     </section>
 
@@ -351,10 +453,11 @@
     </section>
 
     <section class="result">
-      <div class="section-head">
+      <div class="cabecera-seccion">
         <p class="eyebrow">Última captura</p>
         {#if outcome}
-          <button type="button" class="refresh" onclick={() => (editing = true)}>
+          <button type="button" class="btn btn-sutil" onclick={() => (editing = true)}>
+            <Icono nombre="editar" />
             Anotar…
           </button>
         {/if}
@@ -362,9 +465,10 @@
       {#if outcome}
         <Preview {outcome} onerror={(failure) => (error = failure)} />
       {:else}
-        <div class="placeholder">
+        <div class="vacio placeholder">
+          <Icono nombre="capturar-grande" />
           <p>Todavía no has capturado nada.</p>
-          <p class="hint">
+          <p class="pista">
             Usa los botones de arriba, un atajo global, o el icono de Snat en la bandeja
             del sistema sin abrir esta ventana.
           </p>
@@ -378,11 +482,29 @@
         logo={logoDeLaMarca}
         {refresco}
         onerror={(failure) => (error = failure)}
+        oneditcode={(id, snippet) => editaElCodigo(id, snippet)}
         onedit={(result) => {
           // Anotar una captura vieja pasa por el mismo sitio que anotar una
           // recién hecha: se pone como la actual y se abre el editor.
           outcome = result
           editing = true
+        }}
+      />
+    </section>
+  {:else if view === 'codigo'}
+    <section class="panel">
+      <Codigo
+        inicial={fragmentoDeCodigo}
+        editando={codigoDe}
+        onerror={(failure) => (error = failure)}
+        onguardado={() => {
+          // La imagen entró o cambió en la biblioteca: la galería tiene que
+          // releer, igual que al cerrar el editor.
+          refresco += 1
+        }}
+        onnueva={() => {
+          fragmentoDeCodigo = null
+          codigoDe = null
         }}
       />
     </section>
@@ -446,17 +568,10 @@
     gap: var(--space-1);
   }
 
+  /* El relleno, los colores y el hover los pone `.btn-sutil`. Aquí queda solo lo
+     que es propio de una pestaña: sitio para el subrayado y el color de la activa. */
   .tab {
     position: relative;
-    padding: var(--space-2) var(--space-3);
-    background: none;
-    border: none;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-
-  .tab:hover {
-    color: var(--text-primary);
   }
 
   .tab.active {
@@ -472,13 +587,6 @@
     left: var(--space-3);
     height: 2px;
     background: var(--snat-red);
-  }
-
-  .section-head {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    margin-bottom: var(--space-3);
   }
 
   .record {
@@ -500,6 +608,14 @@
     gap: var(--space-3);
   }
 
+  /*
+   * La fila de acciones: la principal primero, y detrás las alternativas del mismo
+   * acto —capturar de otra manera—, todas con el mismo peso entre sí.
+   *
+   * Lo que cambia la fila no es el reparto, que ya era este, sino que ahora cada
+   * botón lleva su icono: eran seis rótulos de aspecto idéntico y había que leerlos
+   * uno a uno para encontrar el que se buscaba.
+   */
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -507,69 +623,32 @@
     margin-top: var(--space-4);
   }
 
-  .actions button {
-    padding: var(--space-3) var(--space-4);
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease;
-  }
-
-  .actions button:hover:not(:disabled) {
-    border-color: var(--snat-red);
-  }
-
-  .actions .primary {
-    background: var(--action);
-    border-color: transparent;
-    color: var(--snat-bone);
-    font-weight: 600;
-  }
-
-  .actions .primary:hover:not(:disabled) {
-    background: var(--action-hover);
-  }
-
-  .actions .primary:active:not(:disabled) {
-    background: var(--action-press);
-  }
-
-  .actions button:disabled {
-    background: var(--surface-1);
-    border-color: var(--line);
-    color: var(--text-muted);
-    cursor: not-allowed;
-  }
-
   .delay-note {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
     margin: var(--space-3) 0 0;
     color: var(--text-muted);
     font-size: var(--text-xs);
   }
 
-  .refresh {
-    padding: 0;
-    background: none;
-    border: none;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  .refresh:hover {
-    color: var(--text-primary);
-  }
-
   .error {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
     padding: var(--space-3) var(--space-4);
     background: color-mix(in srgb, var(--snat-red) 12%, transparent);
     border-left: 3px solid var(--snat-red);
     border-radius: var(--radius);
+    /* El icono del error en rojo legible, no en el rojo de marca: 6.1:1. */
+    color: var(--snat-red-text);
+  }
+
+  /* El texto ocupa lo que quede y empuja «Descartar» al extremo. */
+  .error-texto {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-primary);
   }
 
   .error .headline {
@@ -581,17 +660,6 @@
     margin: var(--space-1) 0 0;
     color: var(--text-secondary);
     font-size: var(--text-sm);
-  }
-
-  .error button {
-    margin-top: var(--space-2);
-    padding: 0;
-    background: none;
-    border: none;
-    color: var(--snat-red-text);
-    font-size: var(--text-sm);
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
 
   /* El editor necesita toda la ventana: sin cabecera y sin desplazamiento. */
@@ -618,32 +686,9 @@
     background: var(--surface-2);
   }
 
-  .empty,
+  /* El aspecto del estado vacío lo pone `.vacio`. Lo único propio de este es que
+     ocupa el hueco que queda bajo la cabecera, en vez de ceñirse a su contenido. */
   .placeholder {
-    padding: var(--space-6);
-    background: var(--surface-1);
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--radius-lg);
-    color: var(--text-secondary);
-  }
-
-  .placeholder {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: center;
     flex: 1;
-    text-align: center;
-  }
-
-  .placeholder p {
-    margin: 0;
-  }
-
-  .placeholder .hint {
-    max-width: 46ch;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
   }
 </style>

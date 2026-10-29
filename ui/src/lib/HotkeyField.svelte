@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Icono from './icons/Icono.svelte'
+
   /**
    * Campo para asignar un atajo global.
    *
@@ -72,7 +74,10 @@
 </script>
 
 <div class="field">
-  <span class="name">{label}</span>
+  <span class="name">
+    <Icono nombre="atajo" />
+    {label}
+  </span>
   <button
     type="button"
     class="binding"

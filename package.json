@@ -1,6 +1,6 @@
 {
   "name": "snat",
-  "version": "0.1.0",
+  "version": "0.4.2",
   "description": "Interfaz de Snat: editor, biblioteca y ajustes",
   "private": true,
   "type": "module",

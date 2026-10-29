@@ -22,7 +22,8 @@
 use serde::Serialize;
 use snat_core::Rect;
 use tauri::{
-    AppHandle, Manager as _, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, LogicalSize, Manager as _, PhysicalPosition, PhysicalSize, WebviewUrl,
+    WebviewWindowBuilder,
 };
 
 use crate::error::{AppError, Result};
@@ -37,7 +38,12 @@ pub const TOOLS: &str = "draw-tools";
 const TOOLS_HEIGHT: u32 = 56;
 
 /// Ancho de la barra de mandos, en píxeles lógicos.
-const TOOLS_WIDTH: u32 = 460;
+///
+/// Tiene que sobrar: la barra recorta lo que no cabe, y en una fila lo que no
+/// cabe es lo último, que es el botón de salir. Eran 460 y se quedaron cortos al
+/// ponerle iconos a «Borrar» y «Salir». El CSS de `DrawTools` ya impide que el
+/// recorte se coma esos dos botones, pero holgura aquí es holgura de verdad.
+const TOOLS_WIDTH: u32 = 560;
 
 /// Lo que cada ventana necesita saber al abrirse.
 #[derive(Debug, Clone, Serialize)]
@@ -140,6 +146,25 @@ fn build(
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
+        // La ventana del trazo no se activa nunca, y de esto depende que se pueda
+        // salir del lápiz.
+        //
+        // Las dos son `always_on_top`, así que comparten banda de z-order. Al
+        // pulsar sobre el trazo —que es lo que se hace para dibujar—, Windows
+        // activaba esa ventana y, al activarla, la subía al frente de la banda:
+        // por encima de los mandos. A partir de ahí la barra quedaba debajo de
+        // una ventana que ocupa el escritorio entero y se queda con los clics,
+        // así que pulsar «Salir» solo dibujaba una raya sobre el botón. Y el foco
+        // se iba con ella, de modo que el Esc de los mandos tampoco llegaba.
+        //
+        // Como no hay atajo global ni entrada en la bandeja para cerrarlo, el
+        // lápiz se quedaba sin salida: había que matar el proceso.
+        //
+        // `focusable(false)` pone `WS_EX_NOACTIVATE` en Windows. La ventana sigue
+        // recibiendo el ratón —que es lo único que necesita: `DrawCanvas` solo
+        // escucha eventos de puntero, ni una tecla— pero ya no se activa ni se
+        // sube, así que los mandos se quedan encima y con el foco.
+        .focusable(role == "tools")
         // Sin esto la ventana pinta un fondo opaco y taparía la pantalla en vez
         // de dejarla ver.
         .transparent(true)
@@ -150,10 +175,24 @@ fn build(
         .initialization_script(format!("globalThis.__SNAT_DRAW__ = {payload};"))
         .build()?;
 
-    // Otra vez en píxeles físicos: el constructor los toma como lógicos y con
-    // escalado de Windows la ventana quedaría corta.
+    // La posición siempre en píxeles físicos: son coordenadas del escritorio
+    // virtual, que es lo que devuelve `list_monitors`. El constructor las toma
+    // como lógicas y con escalado de Windows la ventana quedaría desplazada.
     window.set_position(PhysicalPosition::new(bounds.x, bounds.y))?;
-    window.set_size(PhysicalSize::new(bounds.width, bounds.height))?;
+
+    // El tamaño, en cambio, no se mide igual en las dos ventanas:
+    //
+    // - El trazo tiene que cubrir el escritorio **exacto**, píxel a píxel, o
+    //   quedaría una franja sin cubrir donde no se podría dibujar.
+    // - Los mandos son una barra que se lee: lo que importa es su tamaño
+    //   aparente. En lógicos, Windows la escala como a cualquier otra ventana y
+    //   al 150 % se ve igual de grande en vez de un tercio más pequeña, que es
+    //   cuando el contenido deja de caber.
+    if role == "tools" {
+        window.set_size(LogicalSize::new(bounds.width, bounds.height))?;
+    } else {
+        window.set_size(PhysicalSize::new(bounds.width, bounds.height))?;
+    }
     window.show()?;
 
     // El foco va a los mandos: la ventana del trazo no tiene nada que enfocar y

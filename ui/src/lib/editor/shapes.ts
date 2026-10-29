@@ -12,18 +12,35 @@ import Konva from 'konva'
 
 import {
   anchorOf,
+  hasMagnifierFrame,
   readableInk,
   stampRadius,
   stepRadius,
   type Annotation,
+  type Box,
+  type Magnifier,
   type Mask,
   type Stamp,
-  type StampGlyph,
   type Step,
 } from './model'
+import { trazaElSello } from './sellos'
 
 /** Nombre con el que se marcan los nodos de anotación dentro del lienzo. */
 export const NODE_NAME = 'annotation'
+
+/**
+ * Atributo con el que el editor le pasa al nodo la zona de origen en curso.
+ *
+ * Arrastrar un tirador de la zona de una lupa no toca el documento hasta que se
+ * suelta —si lo tocara, cada píxel del gesto entraría en el historial—, y
+ * mientras tanto el nodo seguía dibujando la zona vieja. Se reportó así:
+ * «cuando se reajusta el tamaño el borde no se actualiza [...] solo cuando dejo
+ * de presionar clic recién se actualiza el cuadro que estoy editando».
+ *
+ * Con esto el nodo dibuja lo que diga el atributo mientras exista, y vuelve al
+ * documento en cuanto el editor lo borra al soltar.
+ */
+export const LIVE_SOURCE = 'zonaViva'
 
 /**
  * Zona sensible mínima al pulsar sobre un trazo, en píxeles.
@@ -60,6 +77,9 @@ export function toNode(
   }
   if (annotation.kind === 'stamp') {
     return stampNode(annotation)
+  }
+  if (annotation.kind === 'magnify') {
+    return magnifierNode(annotation, backdrop)
   }
   if (annotation.kind === 'redact') {
     const { box } = annotation
@@ -144,11 +164,29 @@ export function applyMaskFilter(node: Konva.Image, annotation: Mask) {
  * y un texto. Un grupo obligaría a centrar el texto a mano cada vez que cambia
  * el número —«1» y «10» no miden lo mismo— y aquí el lienzo lo centra solo.
  */
+/**
+ * Caja propia de una figura dibujada centrada en su origen.
+ *
+ * Konva saca de `getSelfRect` el recuadro de selección y los tiradores, y para
+ * una `Shape` sin `width` ni `height` devuelve **cero**: las marcas de paso y los
+ * sellos se dibujan con `arc(0, 0, radio)`, así que su caja medía 1×1 px en el
+ * centro del círculo. Los tiradores salían amontonados en un punto, sin relación
+ * con el tamaño del número, y como el editor descarta las cajas de menos de 5 px
+ * (`boundBoxFunc`), redimensionar desde ahí casi no respondía.
+ *
+ * No se arregla poniéndoles `width`/`height`: eso movería el origen del dibujo y
+ * `at` dejaría de ser el centro. Se arregla declarando la caja que de verdad
+ * ocupan.
+ */
+function centeredSelfRect(radius: number) {
+  return () => ({ x: -radius, y: -radius, width: radius * 2, height: radius * 2 })
+}
+
 function stepNode(annotation: Step, number: number): Konva.Shape {
   const radius = stepRadius(annotation.style)
   const label = String(number)
 
-  return new Konva.Shape({
+  const node = new Konva.Shape({
     id: annotation.id,
     name: NODE_NAME,
     x: annotation.at.x,
@@ -173,6 +211,118 @@ function stepNode(annotation: Step, number: number): Konva.Shape {
     hitFunc: (context, shape) => {
       context.beginPath()
       context.arc(0, 0, radius, 0, Math.PI * 2, false)
+      context.closePath()
+      context.fillStrokeShape(shape)
+    },
+  })
+
+  node.getSelfRect = centeredSelfRect(radius)
+  return node
+}
+
+/**
+ * Lupa (HU-38): la zona de origen repetida más grande en la copia.
+ *
+ * El nodo **es la copia**: su posición y tamaño son los del recuadro ampliado,
+ * que es lo que se arrastra y se estira. La zona de origen y la línea que las
+ * une se pintan fuera del nodo, en coordenadas relativas a él; Konva no
+ * recorta lo que un `sceneFunc` dibuja fuera de su caja, y el área sensible
+ * sigue siendo solo la copia, que es lo que se quiere agarrar.
+ *
+ * Se recorta la captura de fondo igual que las ocultaciones: con los píxeles
+ * reales, para que lo ampliado sea exactamente lo que hay. Sin fondo todavía
+ * se pinta un bloque, para que el hueco no parezca un fallo.
+ */
+function magnifierNode(annotation: Magnifier, backdrop?: HTMLImageElement): Konva.Shape {
+  const { box, inset, style } = annotation
+  const thin = Math.max(1, style.strokeWidth / 2)
+  const framed = hasMagnifierFrame(style)
+
+  /**
+   * La zona de origen que toca pintar ahora mismo.
+   *
+   * Casi siempre es la del documento; mientras se arrastra un tirador de la
+   * zona, la que el editor haya dejado en el nodo. Ver [`LIVE_SOURCE`].
+   */
+  const sourceBox = (shape: Konva.Shape): Box =>
+    (shape.getAttr(LIVE_SOURCE) as Box | undefined) ?? box
+
+  /**
+   * La zona de origen en coordenadas del nodo, según cómo se esté arrastrando.
+   *
+   * Cogida por la zona, la lupa entera viaja con el nodo y la zona se dibuja
+   * a su distancia fija. Cogida por la copia —o en reposo—, la zona se queda
+   * en su sitio de la imagen aunque el nodo se mueva o se estire, así que se
+   * calcula desde la posición y la escala actuales del nodo.
+   */
+  const sourceIn = (shape: Konva.Shape) => {
+    const zone = sourceBox(shape)
+    if (shape.getAttr('grip') === 'whole') {
+      return { x: zone.x - inset.x, y: zone.y - inset.y, width: zone.width, height: zone.height }
+    }
+    const sx = shape.scaleX() || 1
+    const sy = shape.scaleY() || 1
+    return {
+      x: (zone.x - shape.x()) / sx,
+      y: (zone.y - shape.y()) / sy,
+      width: zone.width / sx,
+      height: zone.height / sy,
+    }
+  }
+
+  return new Konva.Shape({
+    id: annotation.id,
+    name: NODE_NAME,
+    x: inset.x,
+    y: inset.y,
+    width: inset.width,
+    height: inset.height,
+    sceneFunc: (context, shape) => {
+      const width = shape.width()
+      const height = shape.height()
+      const source = sourceIn(shape)
+
+      if (framed) {
+        context.setAttr('strokeStyle', style.color)
+        context.setAttr('lineJoin', 'round')
+
+        // La línea que las une va primero, para que la copia la tape.
+        context.setAttr('lineWidth', thin)
+        context.beginPath()
+        context.moveTo(source.x + source.width / 2, source.y + source.height / 2)
+        context.lineTo(width / 2, height / 2)
+        context.stroke()
+
+        // El marco de la zona de origen, fino: señala sin tapar.
+        context.beginPath()
+        context.rect(source.x, source.y, source.width, source.height)
+        context.stroke()
+      }
+
+      if (backdrop === undefined) {
+        context.setAttr('fillStyle', '#0D1B2A')
+        context.fillRect(0, 0, width, height)
+      } else {
+        const zone = sourceBox(shape)
+        context.drawImage(backdrop, zone.x, zone.y, zone.width, zone.height, 0, 0, width, height)
+      }
+
+      if (framed) {
+        // El marco de la copia, con el grosor de la barra.
+        context.setAttr('lineWidth', style.strokeWidth)
+        context.beginPath()
+        context.rect(0, 0, width, height)
+        context.stroke()
+      }
+    },
+    hitFunc: (context, shape) => {
+      // Se agarra por la copia y, con marco, también por la zona de origen.
+      // Por dónde se coja decide qué se mueve: ver `applyNodeTransform`. Sin
+      // marco la zona no se ve, y lo que no se ve no se agarra.
+      const source = sourceIn(shape)
+      context.beginPath()
+      context.rect(0, 0, shape.width(), shape.height())
+      if (framed) context.rect(source.x, source.y, source.width, source.height)
       context.closePath()
       context.fillStrokeShape(shape)
     },
@@ -203,7 +353,7 @@ function stampNode(annotation: Stamp): Konva.Shape {
   // pantalla clara que sobre una oscura.
   const outline = readableInk(ink)
 
-  return new Konva.Shape({
+  const node = new Konva.Shape({
     id: annotation.id,
     name: NODE_NAME,
     x: annotation.at.x,
@@ -214,7 +364,7 @@ function stampNode(annotation: Stamp): Konva.Shape {
     sceneFunc: (context, shape) => {
       context.save()
       context.scale(radius, radius)
-      traceGlyph(context, annotation.glyph)
+      trazaElSello(context, annotation.glyph)
       context.restore()
       context.fillStrokeShape(shape)
     },
@@ -227,90 +377,11 @@ function stampNode(annotation: Stamp): Konva.Shape {
       context.fillStrokeShape(shape)
     },
   })
-}
 
-/**
- * Traza el icono en un cuadrado de lado 2 centrado en el origen.
- *
- * El contexto llega ya escalado, así que aquí se piensa en proporciones y no en
- * píxeles.
- */
-function traceGlyph(context: Konva.Context, glyph: StampGlyph): void {
-  context.beginPath()
-
-  switch (glyph) {
-    case 'tick':
-      // Un visto: bajada corta y subida larga, con grosor.
-      context.moveTo(-0.85, 0.0)
-      context.lineTo(-0.3, 0.6)
-      context.lineTo(0.85, -0.65)
-      context.lineTo(0.6, -0.9)
-      context.lineTo(-0.3, 0.15)
-      context.lineTo(-0.6, -0.25)
-      context.closePath()
-      return
-
-    case 'cross': {
-      // Un aspa: dos brazos cruzados dibujados como un solo contorno.
-      const arm = 0.24
-      const tip = 0.85
-      const points: [number, number][] = [
-        [-tip + arm, -tip],
-        [0, -arm * 1.4],
-        [tip - arm, -tip],
-        [tip, -tip + arm],
-        [arm * 1.4, 0],
-        [tip, tip - arm],
-        [tip - arm, tip],
-        [0, arm * 1.4],
-        [-tip + arm, tip],
-        [-tip, tip - arm],
-        [-arm * 1.4, 0],
-        [-tip, -tip + arm],
-      ]
-      context.moveTo(points[0]![0], points[0]![1])
-      for (const [x, y] of points.slice(1)) context.lineTo(x, y)
-      context.closePath()
-      return
-    }
-
-    case 'warning':
-      // Un triángulo con el hueco de la admiración calado por dentro.
-      context.moveTo(0, -0.95)
-      context.lineTo(0.95, 0.8)
-      context.lineTo(-0.95, 0.8)
-      context.closePath()
-      // El segundo camino en sentido contrario deja el hueco sin pintar, por la
-      // regla de par e impar.
-      context.moveTo(-0.11, -0.45)
-      context.lineTo(-0.11, 0.2)
-      context.lineTo(0.11, 0.2)
-      context.lineTo(0.11, -0.45)
-      context.closePath()
-      context.moveTo(-0.11, 0.36)
-      context.lineTo(-0.11, 0.58)
-      context.lineTo(0.11, 0.58)
-      context.lineTo(0.11, 0.36)
-      context.closePath()
-      return
-
-    case 'star': {
-      // Cinco puntas: se alternan el radio exterior y el interior.
-      const points = 5
-      const inner = 0.42
-      for (let index = 0; index < points * 2; index++) {
-        const radius = index % 2 === 0 ? 0.95 : inner
-        // Se empieza arriba, que es como se dibuja una estrella a mano.
-        const angle = (Math.PI * index) / points - Math.PI / 2
-        const x = Math.cos(angle) * radius
-        const y = Math.sin(angle) * radius
-        if (index === 0) context.moveTo(x, y)
-        else context.lineTo(x, y)
-      }
-      context.closePath()
-      return
-    }
-  }
+  // Por lo mismo que la marca de paso: el sello se dibuja centrado en su origen
+  // y sin esto su recuadro de selección sería un punto.
+  node.getSelfRect = centeredSelfRect(radius)
+  return node
 }
 
 const HIGHLIGHT_OPACITY = 0.45
@@ -391,6 +462,7 @@ function drawnNode(annotation: Annotation): Konva.Shape {
     case 'redact':
     case 'step':
     case 'stamp':
+    case 'magnify':
       // Los trata `toNode` antes de llegar aquí; el compilador necesita la rama.
       throw new Error('esta anotación no se dibuja como trazo')
 
@@ -401,6 +473,10 @@ function drawnNode(annotation: Annotation): Konva.Shape {
         x: annotation.at.x,
         y: annotation.at.y,
         text: annotation.text,
+        // Con ancho fijado el texto se parte en líneas para caber (HU-37);
+        // sin él, Konva le da el de su línea y la nota mide lo que dice.
+        width: annotation.width,
+        wrap: annotation.width === undefined ? 'none' : 'word',
         fontSize,
         fontFamily: FONT,
         fontStyle: '600',
@@ -459,5 +535,42 @@ export function isResizable(annotation: Annotation): boolean {
  * escala se resuelve con un único factor.
  */
 export function isUniform(annotation: Annotation): boolean {
-  return annotation.kind === 'text' || annotation.kind === 'step' || annotation.kind === 'stamp'
+  return (
+    annotation.kind === 'text' ||
+    annotation.kind === 'step' ||
+    annotation.kind === 'stamp' ||
+    // La copia de una lupa estirada solo a lo ancho deformaría lo que amplía.
+    annotation.kind === 'magnify'
+  )
 }
+
+/**
+ * Tiradores que se ofrecen para una anotación.
+ *
+ * Las cajas se estiran por donde sea. Las marcas y los sellos solo por las
+ * esquinas, con proporción atada. El texto es las dos cosas a la vez (HU-37):
+ * las esquinas escalan la letra y los lados cambian el ancho de la caja, que
+ * es lo que hace que el texto se parta en líneas.
+ */
+export function anchorsFor(annotation: Annotation): string[] {
+  if (annotation.kind === 'text') return [...CORNERS, 'middle-left', 'middle-right']
+  if (isUniform(annotation)) return [...CORNERS]
+  return [...FREE_ANCHORS]
+}
+
+/** Las cuatro esquinas: lo mínimo que se ofrece para redimensionar algo. */
+const CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
+
+/**
+ * Los ocho tiradores: una caja que se estira por donde sea.
+ *
+ * Los usa también la zona de origen de una lupa, que no es una anotación con
+ * nodo propio sino un recuadro suplente. Ver [`resizeMagnifierSource`].
+ */
+export const FREE_ANCHORS = [
+  ...CORNERS,
+  'top-center',
+  'middle-left',
+  'middle-right',
+  'bottom-center',
+]

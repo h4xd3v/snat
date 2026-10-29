@@ -1,0 +1,19 @@
+[workspace]
+
+[package]
+name = "fluent-gen"
+description = "Convierte los SVG de Fluent vendorizados en el sprite y los tipos que consume la interfaz"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Fuera del workspace principal a propósito, igual que icon-gen: solo hace falta
+# cuando cambia la lista de iconos, y lo que genera se versiona.
+#
+# Sin dependencias, y no por deporte: los SVG de Fluent que usa Snat son un <svg> con
+# un único <path>, así que no hace falta un parser. Y resvg —que icon-gen ya trae— no
+# serviría: resuelve `currentColor` a negro al preparar el árbol para rasterizar, que
+# es justo lo contrario de lo que un sprite necesita. Ver el skill
+# `rust-svg-font-icons`.
+
+[dependencies]

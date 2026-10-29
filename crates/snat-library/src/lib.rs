@@ -47,7 +47,7 @@ pub use query::{DEFAULT_LIMIT, Query};
 /// Columnas de una captura, en el orden en que las lee [`read_capture`].
 const COLUMNS: &str = "c.id, c.path, c.thumbnail, c.captured_at, c.source,
                        c.width, c.height, c.bytes, c.favorite, c.text, c.watermark,
-                       c.edits, c.edited";
+                       c.edits, c.edited, c.snippet";
 
 /// El índice de capturas.
 pub struct Library {
@@ -81,6 +81,49 @@ impl Library {
     /// Igual que [`Library::open`].
     pub fn open_default() -> Result<Self> {
         Self::open(&snat_core::paths::library_db()?)
+    }
+
+    /// Abre la biblioteca **en solo lectura**, sin migrarla.
+    ///
+    /// Para quien solo consulta y no quiere tocar el índice del usuario: el
+    /// servidor MCP, un diagnóstico, un volcado. La garantía no es de buenas
+    /// intenciones, la pone SQLite —la conexión rechaza cualquier escritura— y
+    /// el esquema se comprueba en vez de migrarse. Ver [`schema::check`] para
+    /// por qué migrar desde aquí sería dañino.
+    ///
+    /// Se le pone un tiempo de espera: con Snat abierto puede haber una
+    /// escritura en curso, y un lector que se rinde al instante convierte una
+    /// consulta normal en un error aleatorio.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Open`] si el archivo no existe o no se puede
+    /// abrir —en solo lectura no se crea— y [`LibraryError::Corrupt`] si su
+    /// esquema no es el que este binario entiende.
+    pub fn open_read_only(path: &Path) -> Result<Self> {
+        use rusqlite::OpenFlags;
+
+        let connection = Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )
+        .map_err(|source| LibraryError::Open { path: path.to_path_buf(), source })?;
+
+        connection.busy_timeout(std::time::Duration::from_secs(5))?;
+        schema::check(&connection)?;
+
+        tracing::info!(path = %path.display(), "biblioteca abierta en solo lectura");
+        Ok(Self { connection })
+    }
+
+    /// Igual que [`Library::open_read_only`], en la ruta estándar.
+    ///
+    /// # Errors
+    ///
+    /// Las mismas que [`Library::open_read_only`], más [`LibraryError::Core`]
+    /// si no se puede resolver la carpeta de datos.
+    pub fn open_default_read_only() -> Result<Self> {
+        Self::open_read_only(&snat_core::paths::library_db()?)
     }
 
     /// Biblioteca en memoria, para pruebas.
@@ -483,6 +526,38 @@ impl Library {
         if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
     }
 
+    /// Guarda el fragmento de código del que salió una imagen, o lo borra (HU-39).
+    ///
+    /// Pasar `None` deja la imagen como una captura cualquiera: sigue en la
+    /// galería y se puede anotar, pero ya no se podrá editar su código, porque
+    /// el código era esto.
+    ///
+    /// No se toca el archivo ni la miniatura: quien reescribe el PNG es quien
+    /// dibuja, y lo hace sobre la misma ruta para que la ficha siga siendo esta.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada.
+    pub fn set_snippet(&self, id: i64, snippet: Option<&str>) -> Result<()> {
+        let changed = self
+            .connection
+            .execute("UPDATE captures SET snippet = ?1 WHERE id = ?2", params![snippet, id])?;
+
+        if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
+    }
+
+    /// El fragmento de código de una imagen, si vino de uno (HU-39).
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada.
+    pub fn snippet_of(&self, id: i64) -> Result<Option<String>> {
+        self.connection
+            .query_row("SELECT snippet FROM captures WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()?
+            .ok_or(LibraryError::NotFound { id })
+    }
+
     /// El documento del editor de una captura, si tiene uno guardado (HU-15).
     ///
     /// # Errors
@@ -816,6 +891,7 @@ fn read_capture(row: &rusqlite::Row<'_>) -> rusqlite::Result<Capture> {
         watermark: row.get(10)?,
         edits: row.get(11)?,
         edited: row.get::<_, Option<String>>(12)?.map(PathBuf::from),
+        snippet: row.get(13)?,
         tags: Vec::new(),
     })
 }

@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest'
 import {
   add,
   applyTransform,
+  applyNodeTransform,
+  hasMagnifierFrame,
+  placeInset,
+  resizeMagnifierSource,
+  isPristine,
+  contains,
+  type Magnifier,
   baseOf,
   boxFrom,
   canRedo,
@@ -45,6 +52,10 @@ import {
   visibleSize,
   ZOOM_RANGE,
   undo,
+  clampViewZoom,
+  stepViewZoom,
+  MAX_VIEW_ZOOM,
+  MIN_TEXT_WIDTH,
   type Annotation,
   type Doc,
 } from './model'
@@ -1032,6 +1043,13 @@ describe('sellos gráficos (HU-16)', () => {
     expect(sello()).toMatchObject({ kind: 'stamp', at: { x: 30, y: 40 }, glyph: 'warning' })
   })
 
+  it('la calavera es un sello más, el signo común de peligro', () => {
+    const peligro = createStamp(defaultStyle(), { x: 1, y: 2 }, 'skull', '9')
+
+    expect(peligro).toMatchObject({ kind: 'stamp', glyph: 'skull' })
+    expect(isSubstantial(peligro)).toBe(true)
+  })
+
   it('un sello cuenta desde el primer clic', () => {
     // Nace completo, como una marca de paso; no hay que arrastrarlo para que
     // tenga tamaño.
@@ -1071,5 +1089,276 @@ describe('sellos gráficos (HU-16)', () => {
     const grande = { ...defaultStyle(), fontSize: 48 }
 
     expect(stampRadius(grande)).toBe(stepRadius(grande))
+  })
+})
+
+describe('caja de texto redimensionable (HU-37)', () => {
+  const note: Annotation = { id: '1', kind: 'text', style, at: { x: 10, y: 10 }, text: 'Hola' }
+
+  it('estirar un lado fija el ancho de la caja sin tocar la letra', () => {
+    // Un tirador lateral deja la escala vertical en 1. La nota nunca tuvo
+    // ancho, así que el nuevo sale de lo que medía la línea, que trae el
+    // lienzo en `boxWidth`.
+    const resized = applyTransform(note, { dx: 0, dy: 0, scaleX: 2, scaleY: 1, boxWidth: 80 })
+
+    expect(resized).toMatchObject({ width: 160, style: { fontSize: style.fontSize } })
+  })
+
+  it('el ancho fijado se estira desde el que ya tenía', () => {
+    const boxed: Annotation = { ...note, width: 100 }
+    const resized = applyTransform(boxed, { dx: 0, dy: 0, scaleX: 1.5, scaleY: 1, boxWidth: 100 })
+
+    expect(resized).toMatchObject({ width: 150 })
+  })
+
+  it('el tirador izquierdo mueve el ancla además de cambiar el ancho', () => {
+    const boxed: Annotation = { ...note, width: 100 }
+    const resized = applyTransform(boxed, { dx: -50, dy: 0, scaleX: 1.5, scaleY: 1 })
+
+    expect(resized).toMatchObject({ at: { x: -40, y: 10 }, width: 150 })
+  })
+
+  it('encoger un lado no deja una caja inagarrable', () => {
+    const boxed: Annotation = { ...note, width: 100 }
+    const resized = applyTransform(boxed, { dx: 0, dy: 0, scaleX: 0.01, scaleY: 1 })
+
+    expect(resized).toMatchObject({ width: MIN_TEXT_WIDTH })
+  })
+
+  it('sin ancho conocido, un gesto lateral solo mueve', () => {
+    // No debería pasar —el lienzo siempre trae el ancho—, pero si pasa, mover
+    // es lo único que se puede hacer sin inventarse un número.
+    const resized = applyTransform(note, { dx: 5, dy: 5, scaleX: 2, scaleY: 1 })
+
+    expect(resized).toEqual({ ...note, at: { x: 15, y: 15 } })
+  })
+
+  it('una esquina escala la letra y la caja a la vez', () => {
+    const boxed: Annotation = { ...note, width: 100 }
+    const scaled = applyTransform(boxed, { dx: 0, dy: 0, scaleX: 2, scaleY: 2, boxWidth: 100 })
+
+    expect(scaled).toMatchObject({ width: 200, style: { fontSize: style.fontSize * 2 } })
+  })
+
+  it('una esquina sobre una nota sin ancho sigue sin fijárselo', () => {
+    const scaled = applyTransform(note, { dx: 0, dy: 0, scaleX: 2, scaleY: 2, boxWidth: 80 })
+
+    expect(scaled.kind === 'text' && scaled.width).toBeUndefined()
+    expect(scaled.style.fontSize).toBe(style.fontSize * 2)
+  })
+
+  it('el ancho del nodo viaja en la transformación', () => {
+    const transform = transformFromNode(note, { x: 10, y: 10, scaleX: 1, scaleY: 1, width: 80 })
+
+    expect(transform.boxWidth).toBe(80)
+  })
+})
+
+describe('ampliar la vista (HU-36)', () => {
+  it('acerca y aleja por pasos que se deshacen entre sí', () => {
+    const closer = stepViewZoom(1, 'in')
+
+    expect(closer).toBeGreaterThan(1)
+    expect(stepViewZoom(closer, 'out')).toBe(1)
+  })
+
+  it('no se aleja más que la imagen entera', () => {
+    expect(stepViewZoom(1, 'out')).toBe(1)
+  })
+
+  it('no se acerca más allá del máximo', () => {
+    expect(stepViewZoom(MAX_VIEW_ZOOM, 'in')).toBe(MAX_VIEW_ZOOM)
+    expect(clampViewZoom(1000)).toBe(MAX_VIEW_ZOOM)
+  })
+
+  it('un valor por debajo de la imagen entera vuelve a ella', () => {
+    expect(clampViewZoom(0.2)).toBe(1)
+  })
+})
+
+describe('lupa (HU-38)', () => {
+  const lupa = () => createAnnotation('magnify', style, { x: 10, y: 20 }, { x: 50, y: 40 }, '1')
+  /** La misma lupa, con el tipo estrecho que piden las funciones de lupa. */
+  const unaLupa = () => lupa() as Magnifier
+
+  it('nace con la zona encuadrada y su copia al doble, a la derecha', () => {
+    expect(lupa()).toMatchObject({
+      kind: 'magnify',
+      box: { x: 10, y: 20, width: 40, height: 20 },
+      inset: { x: 66, y: 20, width: 80, height: 40 },
+    })
+  })
+
+  it('una zona de un clic no cuenta', () => {
+    const punto = createAnnotation('magnify', style, { x: 5, y: 5 }, { x: 6, y: 6 }, '1')
+    expect(isSubstantial(punto)).toBe(false)
+    expect(isSubstantial(lupa())).toBe(true)
+  })
+
+  it('cogida por la copia, se mueve solo la copia', () => {
+    // Es lo que permite llevársela al lado que quepa cuando la zona está al
+    // filo de la imagen.
+    const moved = applyNodeTransform(lupa(), { dx: 100, dy: 50, scaleX: 1, scaleY: 1 }, 'copy')
+    expect(moved).toMatchObject({
+      box: { x: 10, y: 20, width: 40, height: 20 },
+      inset: { x: 166, y: 70, width: 80, height: 40 },
+    })
+  })
+
+  it('cogida por la zona, se mueve la lupa entera', () => {
+    const moved = applyNodeTransform(lupa(), { dx: 100, dy: 50, scaleX: 1, scaleY: 1 }, 'whole')
+    expect(moved).toMatchObject({
+      box: { x: 110, y: 70, width: 40, height: 20 },
+      inset: { x: 166, y: 70, width: 80, height: 40 },
+    })
+  })
+
+  it('la copia nace a la derecha cuando cabe', () => {
+    expect(placeInset({ x: 10, y: 20, width: 40, height: 20 }, { width: 400, height: 300 })).toEqual(
+      { x: 66, y: 20, width: 80, height: 40 },
+    )
+  })
+
+  it('pegada al borde derecho, la copia nace a la izquierda', () => {
+    // Antes iba siempre a la derecha y se perdía fuera de la imagen.
+    const box = { x: 340, y: 20, width: 40, height: 20 }
+    expect(placeInset(box, { width: 400, height: 300 })).toEqual({ x: 244, y: 20, width: 80, height: 40 })
+  })
+
+  it('sin sitio a los lados, la copia nace debajo', () => {
+    // Una zona ancha cerca del borde: a la derecha no cabe y a la izquierda
+    // tampoco, así que baja.
+    const box = { x: 100, y: 20, width: 120, height: 20 }
+    expect(placeInset(box, { width: 400, height: 300 })).toEqual({ x: 100, y: 56, width: 240, height: 40 })
+  })
+
+  it('si no cabe en ningún lado, se queda dentro de la imagen', () => {
+    const box = { x: 10, y: 10, width: 180, height: 130 }
+    const inset = placeInset(box, { width: 400, height: 300 })
+    expect(inset.x).toBeGreaterThanOrEqual(0)
+    expect(inset.y).toBeGreaterThanOrEqual(0)
+    expect(inset.x + inset.width).toBeLessThanOrEqual(400)
+    expect(inset.y + inset.height).toBeLessThanOrEqual(300)
+  })
+
+  it('contains sabe si un punto cae en una caja', () => {
+    const box = { x: 10, y: 10, width: 20, height: 20 }
+    expect(contains(box, { x: 15, y: 15 })).toBe(true)
+    expect(contains(box, { x: 31, y: 15 })).toBe(false)
+  })
+
+  it('el marco va puesto de fábrica y se puede quitar', () => {
+    expect(hasMagnifierFrame(defaultStyle())).toBe(true)
+    expect(hasMagnifierFrame({ ...defaultStyle(), magnifierFrame: false })).toBe(false)
+  })
+
+  it('una edición guardada antes del marco cuenta como con marco', () => {
+    const { magnifierFrame: _, ...viejo } = defaultStyle()
+    expect(hasMagnifierFrame(viejo)).toBe(true)
+  })
+
+  it('la zona se estira solo a lo ancho y la copia la sigue', () => {
+    // Lo reportado: «solo aumenta todo el cuadro sin poder aumentar solo el
+    // ancho o el alto». La zona nace de 40x20 con la copia al doble: doblarle
+    // solo el ancho tiene que dejar la copia en 160x40, no en 160x80.
+    const ancha = resizeMagnifierSource(unaLupa(), { x: 10, y: 20, width: 80, height: 20 })
+    expect(ancha).toMatchObject({
+      box: { x: 10, y: 20, width: 80, height: 20 },
+      inset: { x: 66, y: 20, width: 160, height: 40 },
+    })
+  })
+
+  it('la copia conserva la forma de la zona, para no deformar lo ampliado', () => {
+    const alta = resizeMagnifierSource(unaLupa(), { x: 0, y: 0, width: 30, height: 90 })
+    expect(alta.inset.width / alta.inset.height).toBeCloseTo(30 / 90)
+  })
+
+  it('cambiar la zona no mueve la copia de su sitio', () => {
+    // Lo que cambia es qué se amplía, no dónde se ve ampliado: la copia se
+    // queda donde el usuario la dejó.
+    const otra = resizeMagnifierSource(unaLupa(), { x: 200, y: 150, width: 40, height: 20 })
+    expect(otra.inset).toMatchObject({ x: 66, y: 20 })
+  })
+
+  it('una zona sin lados se queda en un píxel', () => {
+    // Con un lado de cero no hay nada que recortar de la imagen y el aumento
+    // siguiente se quedaría sin divisor.
+    const plana = resizeMagnifierSource(unaLupa(), { x: 0, y: 0, width: 0, height: 0 })
+    expect(plana.box).toMatchObject({ width: 1, height: 1 })
+  })
+
+  it('estirar la copia es ampliar más, y la zona sigue igual', () => {
+    const bigger = applyNodeTransform(lupa(), { dx: 0, dy: 0, scaleX: 2, scaleY: 2 })
+    expect(bigger).toMatchObject({
+      box: { width: 40, height: 20 },
+      inset: { width: 160, height: 80 },
+    })
+  })
+
+  it('el nodo de la lupa es su copia', () => {
+    const transform = transformFromNode(lupa(), restingPlacement(lupa()))
+    expect(transform).toEqual({ ...noTransform(), boxWidth: undefined })
+    expect(restingPlacement(lupa())).toMatchObject({ x: 66, y: 20 })
+  })
+
+  it('recortar la imagen desplaza la zona y la copia a la vez', () => {
+    const doc = add(emptyDoc(), lupa())
+    const cropped = cropDoc(doc, { x: 10, y: 10, width: 300, height: 300 })
+    expect(cropped.annotations[0]).toMatchObject({
+      box: { x: 0, y: 10 },
+      inset: { x: 56, y: 10 },
+    })
+  })
+
+  it('cambiar el tamaño de la imagen escala las dos cajas', () => {
+    const doc = add(emptyDoc(), lupa())
+    const doubled = resizeDoc(doc, 2)
+    expect(doubled.annotations[0]).toMatchObject({
+      box: { x: 20, y: 40, width: 80, height: 40 },
+      inset: { x: 132, y: 40, width: 160, height: 80 },
+    })
+  })
+
+  it('girar la imagen gira las dos cajas', () => {
+    const doc = add(emptyDoc(), lupa())
+    const turned = rotateDoc(doc, { width: 200, height: 100 })
+    // Un cuarto de vuelta a la derecha: (x, y) pasa a (alto - y, x).
+    expect(turned.annotations[0]).toMatchObject({
+      box: { x: 60, y: 10, width: 20, height: 40 },
+      inset: { x: 40, y: 66, width: 40, height: 80 },
+    })
+  })
+})
+
+describe('qué cuenta como edición (HU-15)', () => {
+  it('un documento recién abierto no tiene nada que guardar', () => {
+    expect(isPristine(emptyDoc())).toBe(true)
+  })
+
+  it('recortar es edición, aunque no haya ni un dibujo', () => {
+    // Lo reportado: «al recortar imagen luego no me aparece guardar editado».
+    // Con la cuenta de anotaciones por medida, un recorte no contaba y el botón
+    // de guardar se quedaba inactivo.
+    const recortado = cropDoc(emptyDoc(), { x: 10, y: 10, width: 50, height: 40 })
+    expect(isPristine(recortado)).toBe(false)
+  })
+
+  it('cada campo del documento cuenta como edición', () => {
+    // Se recorre el documento campo por campo. Si algún día `Doc` crece y nadie
+    // se acuerda de `isPristine`, el campo nuevo sale aquí: su valor distinto
+    // seguiría contando como «sin editar».
+    const distinto: { [K in keyof Doc]: Doc[K] } = {
+      annotations: [createAnnotation('rect', style, { x: 0, y: 0 }, { x: 10, y: 10 }, '1')],
+      base: 'curada.png',
+      crop: { x: 0, y: 0, width: 10, height: 10 },
+      turns: 1,
+      zoom: 2,
+      margin: 24,
+      effects: { ...defaultEffects(), border: 4 },
+    }
+
+    for (const campo of Object.keys(distinto) as (keyof Doc)[]) {
+      expect(isPristine({ ...emptyDoc(), [campo]: distinto[campo] }), campo).toBe(false)
+    }
   })
 })

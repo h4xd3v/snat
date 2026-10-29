@@ -335,10 +335,12 @@ pub(crate) async fn open_for_editing(
             bounds: shot.bounds(),
             source: capture.source,
             captured_at: shot.captured_at().to_rfc3339(),
-            // No se ha guardado nada nuevo todavía: eso pasa cuando el usuario
-            // exporte desde el editor.
-            saved_path: None,
-            saved_bytes: None,
+            // El archivo de la biblioteca, que es donde esta captura vive. Antes
+            // iba en blanco —«no se ha guardado nada nuevo»— y el editor no
+            // tenía forma de enseñar ni copiar la ruta, que es lo que se pidió:
+            // poder seleccionarla y pegarla en otro sitio.
+            saved_path: Some(capture.path),
+            saved_bytes: Some(capture.bytes),
             copied_to_clipboard: false,
             warning: None,
             // De quién es esta imagen y qué había dibujado encima.
@@ -359,7 +361,7 @@ pub(crate) async fn open_for_editing(
 // --- Biblioteca (HU-25, HU-26) ---
 
 /// Ejecuta una operación sobre la biblioteca o explica que no está disponible.
-fn with_library<T>(
+pub(crate) fn with_library<T>(
     app: &AppHandle,
     operation: impl FnOnce(&snat_library::Library) -> snat_library::Result<T>,
 ) -> Result<T> {
@@ -567,6 +569,68 @@ pub async fn save_edited_image(
     with_library(&app, |library| library.set_edited(id, Some(&path)))?;
     tracing::info!(id, path = %path.display(), "imagen editada guardada");
     Ok(path)
+}
+
+// --- Imágenes de código (HU-39) ---
+
+/// Guarda la imagen de un bloque de código y la anota en la biblioteca.
+///
+/// El PNG viaja por el cuerpo de la petición, como [`export_edited`] y por lo
+/// mismo. La cabecera `x-snat-capture-id` dice qué imagen se está actualizando;
+/// sin ella es una imagen nueva.
+///
+/// El fragmento de código **no** viaja aquí: va en [`save_snippet`], porque una
+/// petición con cuerpo binario no admite además argumentos con nombre y el
+/// código no cabe con holgura en una cabecera. El orden lo decide la pantalla:
+/// al actualizar guarda primero el texto, que es la verdad de la que sale la
+/// imagen.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Export`] si el cuerpo no es una imagen aceptable,
+/// [`AppError::NoLibrary`] si no hay biblioteca donde anotarla —sin ficha no se
+/// podría volver a editar el código— y el error de captura si el PNG no se
+/// puede decodificar o escribir.
+#[tauri::command]
+pub async fn save_code_image(
+    request: tauri::ipc::Request<'_>,
+    app: AppHandle,
+) -> Result<crate::codigo::ImagenDeCodigo> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(AppError::Export {
+            reason: "se esperaba la imagen de código en el cuerpo de la petición".to_owned(),
+        });
+    };
+    export::validate(bytes)?;
+
+    let id = crate::codigo::id_opcional(request.headers())?;
+    let bytes = bytes.clone();
+    let config = app.state::<AppState>().config();
+    let destino = app.clone();
+
+    // Decodificar el PNG, escribirlo y sacarle miniatura cuesta bastante más que
+    // un fotograma; en el hilo de la interfaz se vería como un tirón al guardar.
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::codigo::guarda(&destino, &bytes, id, &config)
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
+/// Guarda el fragmento de código del que salió una imagen (HU-39).
+///
+/// Es lo que permite reabrirla, cambiar el texto y regenerar el PNG. Pasar
+/// `None` deja la imagen como una captura cualquiera.
+///
+/// # Errors
+///
+/// Igual que [`save_edits`]: falla si la biblioteca no está disponible o si la
+/// imagen ya no está indexada.
+#[tauri::command]
+pub fn save_snippet(id: i64, snippet: Option<String>, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.set_snippet(id, snippet.as_deref()))?;
+    tracing::info!(id, guardado = snippet.is_some(), "fragmento de código");
+    Ok(())
 }
 
 // Aquí vivían `count_without_watermark` y `apply_watermark_to_library`, que
@@ -895,6 +959,21 @@ async fn copy_file_to_clipboard(
     })
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
+/// Deja un texto en el portapapeles: la ruta de una captura, normalmente.
+///
+/// Va por el backend y no por `navigator.clipboard` porque el WebView sirve la
+/// interfaz desde un origen que no cuenta como seguro, y ahí el navegador no
+/// da acceso al portapapeles.
+///
+/// # Errors
+///
+/// Devuelve el error del portapapeles si otra aplicación lo tiene tomado.
+#[tauri::command]
+pub fn copy_text(text: String) -> Result<()> {
+    snat_capture::copy_text(&text)?;
+    Ok(())
 }
 
 /// Abre el Explorador de Windows con el archivo indicado seleccionado.

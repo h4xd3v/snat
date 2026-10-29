@@ -16,6 +16,7 @@
     assetUrl,
     copyCapture,
     copyOriginal,
+    copyText,
     discardEdits,
     exportEdited,
     saveEdits,
@@ -33,7 +34,16 @@
   } from '../types'
   import { backdropNode } from './backdrop'
   import * as model from './model'
-  import { applyMaskFilter, isResizable, isUniform, toNode } from './shapes'
+  import {
+    anchorsFor,
+    applyMaskFilter,
+    isResizable,
+    isUniform,
+    toNode,
+    FREE_ANCHORS,
+    LIVE_SOURCE,
+  } from './shapes'
+  import Icono from '../icons/Icono.svelte'
   import Marca from '../Marca.svelte'
   import Toolbar from './Toolbar.svelte'
 
@@ -134,6 +144,19 @@
   let tool = $state<model.Tool>('select')
   let style = $state<model.Style>(model.defaultStyle())
   let selectedId = $state<string | null>(null)
+  /**
+   * Qué parte de la lupa tiene los tiradores: la copia o la zona de origen.
+   *
+   * Una lupa son dos recuadros y un solo nodo de Konva —el nodo **es la copia**,
+   * y la zona de origen se pinta dentro de su `sceneFunc`—, así que el
+   * transformador solo podía rodear la copia y la zona no se podía redimensionar:
+   * se elegía qué ampliar al crearla y ya no había vuelta atrás.
+   *
+   * Se resuelve con el mismo criterio con el que ya se decide qué se mueve al
+   * arrastrar: por dónde se pulsa. Sobre la zona de origen, los tiradores van a
+   * la zona; sobre la copia, a la copia.
+   */
+  let lupaParte = $state<'copy' | 'source'>('copy')
   let busy = $state(false)
   /**
    * Aviso breve tras copiar al portapapeles, o `null`.
@@ -160,8 +183,25 @@
   let sketchIds = $state<string[]>([])
   /** Qué sello se pone al pulsar con la herramienta de sellos (HU-16). */
   let glyph = $state<model.StampGlyph>('tick')
-  /** Factor de ajuste de la imagen a la ventana; 1 = tamaño real. */
+  /**
+   * Factor total del escenario: el ajuste a la ventana por la ampliación.
+   *
+   * Es lo que el lienzo aplica y lo que deshace la exportación, así que
+   * incluye las dos cosas; 1 = tamaño real.
+   */
   let scale = $state(1)
+  /** Factor con el que la imagen entera cabe en la ventana, nunca mayor que 1. */
+  let ajuste = $state(1)
+  /**
+   * Ampliación de la vista sobre el ajuste (HU-36): 1 = la imagen cabe entera.
+   *
+   * Es de la **vista**, no del documento: no cambia la imagen ni lo exportado,
+   * solo cuánto se acerca el usuario para colocar una flecha en un botón de
+   * doce píxeles. Por eso no pasa por el historial ni se guarda.
+   */
+  let vista = $state(1)
+  /** El contenedor con desplazamiento del lienzo, para centrar la ampliación. */
+  let canvasEl = $state<HTMLDivElement | null>(null)
   /** Texto en curso de escritura, con su ancla en píxeles de la imagen. */
   let typing = $state<{ at: model.Point; value: string } | null>(null)
   /**
@@ -209,6 +249,14 @@
   const canUndo = $derived(model.canUndo(history))
   const canRedo = $derived(model.canRedo(history))
   const empty = $derived(doc.annotations.length === 0)
+  /**
+   * `true` si no hay nada que guardar: ni dibujos, ni recorte, ni acabado.
+   *
+   * Es distinto de `empty`, que habla solo de anotaciones y es lo que la barra
+   * necesita para decir si lo exportado lleva algo dibujado. Lo que se guarda
+   * es el documento entero: ver [`model.isPristine`].
+   */
+  const sinEditar = $derived(model.isPristine(doc))
   /** `true` mientras se está eligiendo una zona, sea para lo que sea. */
   const picking = $derived(regionMode !== null)
 
@@ -272,6 +320,17 @@
       onerror(toAppError(failure))
     } finally {
       busy = false
+    }
+  }
+
+  /** Copia la ruta del archivo, para pegarla donde haga falta. */
+  async function copiaLaRuta() {
+    if (!outcome.savedPath) return
+    try {
+      await copyText(outcome.savedPath)
+      copiado = 'Ruta copiada al portapapeles'
+    } catch (failure) {
+      onerror(toAppError(failure))
     }
   }
 
@@ -469,8 +528,13 @@
     const margin = model.frameMargin(doc.effects)
     const total = { width: width + margin * 2, height: height + margin * 2 }
 
-    const next = Math.min(host.clientWidth / total.width, host.clientHeight / total.height, 1)
-    scale = next > 0 ? next : 1
+    // Con la vista ampliada el lienzo se desplaza dentro de su contenedor, así
+    // que el ajuste se mide contra el contenedor y no contra el propio lienzo,
+    // que ya sería más grande que la ventana.
+    const room = canvasEl ?? host
+    const next = Math.min(room.clientWidth / total.width, room.clientHeight / total.height, 1)
+    ajuste = next > 0 ? next : 1
+    scale = ajuste * vista
 
     stage.width(total.width * scale)
     stage.height(total.height * scale)
@@ -480,6 +544,12 @@
   }
 
   // --- Dibujo ---
+
+  /** Tamaño de lo que se ve ahora, o nada si la imagen no ha cargado. */
+  function lienzoVisible(): { width: number; height: number } | undefined {
+    if (picture === null) return undefined
+    return model.visibleSize(doc, { width: picture.naturalWidth, height: picture.naturalHeight })
+  }
 
   function attachStageHandlers(target: Konva.Stage) {
     target.on('mousedown touchstart', (event) => {
@@ -513,6 +583,17 @@
           golpeado !== target && golpeado.name() === 'annotation' ? golpeado.id() : null
 
         selectedId = anotacion === '' ? null : anotacion
+
+        // En una lupa, además de qué se elige importa por dónde: es lo que
+        // decide a cuál de sus dos recuadros van los tiradores.
+        if (selectedId !== null) {
+          const elegida = model.find(doc, selectedId)
+          const punto = target.getRelativePointerPosition()
+          lupaParte =
+            elegida?.kind === 'magnify' && punto !== null && model.contains(elegida.box, punto)
+              ? 'source'
+              : 'copy'
+        }
         return
       }
 
@@ -580,7 +661,7 @@
 
       draftNode?.destroy()
       draftNode = toNode(
-        model.createAnnotation(tool, style, drawingFrom, point, 'draft'),
+        model.createAnnotation(tool, style, drawingFrom, point, 'draft', lienzoVisible()),
         picture ?? undefined,
       )
       draftNode.listening(false)
@@ -616,7 +697,14 @@
 
       if (point === null) return
 
-      const annotation = model.createAnnotation(tool, style, from, point, model.nextId(doc))
+      const annotation = model.createAnnotation(
+        tool,
+        style,
+        from,
+        point,
+        model.nextId(doc),
+        lienzoVisible(),
+      )
       // Un clic sin arrastre no debe dejar una forma invisible en el documento.
       if (!model.isSubstantial(annotation)) return
 
@@ -751,6 +839,19 @@
         if (stage !== null) stage.container().style.cursor = ''
       })
 
+      // La lupa se mueve distinto según por dónde se coja (HU-38): por la
+      // zona de origen va entera, por la copia va solo la copia. Se decide al
+      // empezar a arrastrar y el nodo lo recuerda, porque al soltar el puntero
+      // ya está en otro sitio y el dibujo en vivo también lo necesita.
+      if (annotation.kind === 'magnify') {
+        node.on('dragstart', () => {
+          const point = stage?.getRelativePointerPosition() ?? null
+          const grip: model.MagnifierGrip =
+            point !== null && model.contains(annotation.box, point) ? 'whole' : 'copy'
+          node.setAttr('grip', grip)
+        })
+      }
+
       node.on('dragend transformend', () => absorb(annotation, node))
 
       // Una ocultación enseña los píxeles de debajo, así que al arrastrarla hay
@@ -783,33 +884,99 @@
     }
 
     const node = selectedId === null ? undefined : painted.get(selectedId)
-    if (node !== undefined && selected !== null && isResizable(selected)) {
-      // Un texto o una marca se escalan por un solo número, así que solo se
-      // ofrecen las esquinas y con la proporción atada: con los tiradores de
-      // los lados el usuario esperaría estirar solo el ancho, y lo que
-      // obtendría es la letra entera más grande.
-      const uniform = isUniform(selected)
-      transformer.keepRatio(uniform)
-      transformer.enabledAnchors(
-        uniform
-          ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
-          : [
-              'top-left',
-              'top-center',
-              'top-right',
-              'middle-left',
-              'middle-right',
-              'bottom-left',
-              'bottom-center',
-              'bottom-right',
-            ],
-      )
+
+    // El suplente de la zona de origen se rehace en cada sincronización: así
+    // sigue a la lupa cuando se mueve o cambia de tamaño, sin un segundo sitio
+    // donde guardar su geometría.
+    uiLayer?.findOne('#lupa-origen')?.destroy()
+
+    if (selected?.kind === 'magnify' && lupaParte === 'source' && uiLayer !== null) {
+      // La zona se estira por donde sea —los ocho tiradores, sin proporción
+      // atada—, y la copia la sigue para que lo ampliado no salga deformado.
+      // Eso es justo lo que la proporción atada estaba evitando, pero a costa
+      // del gesto: ver [`model.resizeMagnifierSource`].
+      transformer.keepRatio(false)
+      transformer.enabledAnchors(FREE_ANCHORS)
+      transformer.nodes([suplenteDelOrigen(selected)])
+    } else if (node !== undefined && selected !== null && isResizable(selected)) {
+      // Una marca o un sello se escalan por un solo número, así que solo se
+      // ofrecen las esquinas y con la proporción atada. El texto suma los
+      // tiradores laterales (HU-37): la proporción atada solo rige en las
+      // esquinas, y un lado cambia el ancho de la caja sin tocar la letra.
+      transformer.keepRatio(isUniform(selected))
+      transformer.enabledAnchors(anchorsFor(selected))
       transformer.nodes([node])
     } else {
       transformer.nodes([])
     }
 
     uiLayer?.batchDraw()
+  }
+
+  /**
+   * Un rectángulo invisible sobre la zona de origen, para poder agarrarla.
+   *
+   * Vive en la capa de interfaz y no en la de figuras: no es una anotación, no
+   * entra en lo que se exporta y no debe aparecer en el documento. Lo único que
+   * aporta es una caja con la geometría de la zona, que es lo que el
+   * transformador necesita para colocar sus tiradores.
+   *
+   * Al soltar, lo que midió el suplente se escribe en `box` y el suplente se
+   * rehace desde el modelo. La copia se recalcula a la vez con el mismo
+   * aumento: ver [`model.resizeMagnifierSource`].
+   */
+  function suplenteDelOrigen(lupa: model.Magnifier): Konva.Rect {
+    const { box } = lupa
+    const suplente = new Konva.Rect({
+      id: 'lupa-origen',
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      // Invisible pero presente: el marco que se ve lo pinta la propia lupa.
+      fill: 'transparent',
+      draggable: false,
+    })
+
+    /** La lupa que describe el suplente tal y como está ahora mismo. */
+    const enCurso = (): model.Magnifier =>
+      model.resizeMagnifierSource(lupa, {
+        x: suplente.x(),
+        y: suplente.y(),
+        width: suplente.width() * suplente.scaleX(),
+        height: suplente.height() * suplente.scaleY(),
+      })
+
+    // Mientras el botón sigue pulsado, el dibujo tiene que ir con el ratón.
+    //
+    // El documento no se toca hasta soltar —si no, cada píxel del gesto
+    // entraría en el historial—, así que lo que cambia es el nodo: la zona que
+    // pinta y el tamaño de la copia. Sin esto el marco de la zona se quedaba
+    // quieto durante todo el arrastre y solo saltaba a su sitio al soltar, que
+    // es como se reportó.
+    suplente.on('transform', () => {
+      const nodo = painted.get(lupa.id)
+      if (nodo === undefined) return
+
+      const vivo = enCurso()
+      nodo.setAttr(LIVE_SOURCE, vivo.box)
+      nodo.position({ x: vivo.inset.x, y: vivo.inset.y })
+      nodo.size({ width: vivo.inset.width, height: vivo.inset.height })
+      shapeLayer?.batchDraw()
+    })
+
+    suplente.on('transformend', () => {
+      const vivo = enCurso()
+      suplente.scale({ x: 1, y: 1 })
+      // El documento manda otra vez; el nodo lo rehace `render` de todas
+      // formas, pero dejar el atributo puesto sería un estado a la espera de
+      // contradecirlo.
+      painted.get(lupa.id)?.setAttr(LIVE_SOURCE, undefined)
+      commit(model.replace(doc, vivo))
+    })
+
+    uiLayer?.add(suplente)
+    return suplente
   }
 
   /**
@@ -892,13 +1059,22 @@
 
   /** Traslada al modelo lo que el usuario le hizo al nodo arrastrándolo. */
   function absorb(annotation: model.Annotation, node: Konva.Node) {
-    const placement = {
+    const placement: model.NodePlacement = {
       x: node.x(),
       y: node.y(),
       scaleX: node.scaleX(),
       scaleY: node.scaleY(),
+      // Lo que medía la caja antes del gesto: es de donde sale el ancho nuevo
+      // de una nota que nunca lo tuvo fijado (HU-37).
+      width: annotation.kind === 'text' ? node.width() : undefined,
     }
-    const moved = model.applyTransform(annotation, model.transformFromNode(annotation, placement))
+    const grip: model.MagnifierGrip = node.getAttr('grip') === 'whole' ? 'whole' : 'copy'
+    node.setAttr('grip', undefined)
+    const moved = model.applyNodeTransform(
+      annotation,
+      model.transformFromNode(annotation, placement),
+      grip,
+    )
 
     // El modelo ya absorbió la escala; dejarla en el nodo la aplicaría dos veces
     // en cuanto el siguiente arrastre volviera a leerla.
@@ -1070,6 +1246,49 @@
     }
   }
 
+  // --- Ampliar la vista (HU-36) ---
+
+  /**
+   * Cambia la ampliación manteniendo quieto un punto del lienzo.
+   *
+   * `focus` va en píxeles de la ventana. Sin él se mantiene el centro de lo
+   * que se ve: es lo que espera quien pulsa el botón de la barra. Con él —la
+   * rueda— se mantiene lo que hay bajo el puntero, que es donde está mirando.
+   */
+  function ampliar(next: number, focus?: { x: number; y: number }) {
+    const target = model.clampViewZoom(next)
+    if (target === vista || canvasEl === null) return
+
+    const rect = canvasEl.getBoundingClientRect()
+    const anchor = focus
+      ? { x: focus.x - rect.left, y: focus.y - rect.top }
+      : { x: canvasEl.clientWidth / 2, y: canvasEl.clientHeight / 2 }
+    const before = { x: canvasEl.scrollLeft + anchor.x, y: canvasEl.scrollTop + anchor.y }
+    const ratio = target / vista
+
+    vista = target
+    fit()
+
+    // El desplazamiento se corrige una vez el lienzo ya mide lo nuevo, que es
+    // inmediato: Konva fija el tamaño del contenedor al cambiar el escenario.
+    canvasEl.scrollLeft = before.x * ratio - anchor.x
+    canvasEl.scrollTop = before.y * ratio - anchor.y
+  }
+
+  /** Vuelve a la imagen entera en la ventana. */
+  function ajustarVista() {
+    ampliar(1)
+  }
+
+  /** Ctrl + rueda amplía alrededor del puntero; la rueda sola desplaza. */
+  function onwheel(event: WheelEvent) {
+    if (!(event.ctrlKey || event.metaKey)) return
+    event.preventDefault()
+
+    const direction = event.deltaY < 0 ? 'in' : 'out'
+    ampliar(model.stepViewZoom(vista, direction), { x: event.clientX, y: event.clientY })
+  }
+
   // --- Teclado ---
 
   function onkeydown(event: KeyboardEvent) {
@@ -1077,6 +1296,23 @@
     if (typing !== null) return
 
     const control = event.ctrlKey || event.metaKey
+
+    // Ampliar con el teclado, como en un navegador: Ctrl y más, menos o cero.
+    if (control && (event.key === '+' || event.key === '=')) {
+      event.preventDefault()
+      ampliar(model.stepViewZoom(vista, 'in'))
+      return
+    }
+    if (control && event.key === '-') {
+      event.preventDefault()
+      ampliar(model.stepViewZoom(vista, 'out'))
+      return
+    }
+    if (control && event.key === '0') {
+      event.preventDefault()
+      ajustarVista()
+      return
+    }
 
     if (control && event.key.toLowerCase() === 'z') {
       event.preventDefault()
@@ -1137,6 +1373,7 @@
     x: 'redact',
     h: 'highlight',
     m: 'stamp',
+    z: 'magnify',
   }
 </script>
 
@@ -1150,6 +1387,7 @@
     {canUndo}
     {canRedo}
     hasSelection={selected !== null}
+    selectedKind={selected?.kind ?? null}
     {empty}
     ontool={(next) => {
       tool = next
@@ -1183,6 +1421,11 @@
     }}
     onsimplify={() => void simplify()}
     oncopyoriginal={() => void copiaElOriginal()}
+    {vista}
+    onvista={(next) => ampliar(next)}
+    onfitview={ajustarVista}
+    rutaDelArchivo={outcome.savedPath}
+    oncopypath={() => void copiaLaRuta()}
     {onclose}
   />
 
@@ -1201,29 +1444,38 @@
     <div class="version">
       <span class="rotulo">Esta captura</span>
 
-      <button type="button" disabled={guardando || empty} onclick={() => void guardaLaEdicion()}>
+      <button
+        type="button"
+        class="btn btn-primario btn-compacto"
+        disabled={guardando || sinEditar}
+        onclick={() => void guardaLaEdicion()}
+      >
+        <Icono nombre="guardar" />
         {guardando ? 'Guardando…' : 'Guardar edición'}
       </button>
 
       {#if hayGuardadoDistinto}
         <button
           type="button"
+          class="btn btn-compacto"
           disabled={guardando}
           title="Descarta lo hecho desde la última vez que guardaste"
           onclick={recuperaLaEdicion}
         >
+          <Icono nombre="deshacer" />
           Volver a la última edición
         </button>
       {/if}
 
-      {#if guardado !== null || !empty}
+      {#if guardado !== null || !sinEditar}
         <button
           type="button"
-          class="peligro"
+          class="btn btn-compacto btn-peligro"
           disabled={guardando}
           title="Quita todo lo dibujado. El archivo nunca se modificó."
           onclick={() => void vuelveAlOriginal()}
         >
+          <Icono nombre="revertir" />
           Volver al original
         </button>
       {/if}
@@ -1236,7 +1488,13 @@
     </div>
   {/if}
 
-  <div class="canvas" class:drawing={tool !== 'select' || picking}>
+  <div
+    class="canvas"
+    class:drawing={tool !== 'select' || picking}
+    class:ampliada={vista > 1}
+    bind:this={canvasEl}
+    {onwheel}
+  >
     {#if copiado !== null}
       <!-- Confirma que se copió, ya que el editor ya no se cierra al hacerlo. -->
       <p class="copiado" role="status">{copiado}</p>
@@ -1261,14 +1519,21 @@
     <div class="lienzo">
       <div class="stage" bind:this={host}></div>
       <Marca {marca} {logo} />
-    </div>
 
-    {#if typing !== null}
-      <!-- El campo se coloca sobre el lienzo en el punto donde se hizo clic. -->
-      <input
-        class="typing"
-        style="left: {typing.at.x * scale}px; top: {typing.at.y * scale}px;
-               font-size: {style.fontSize * scale}px; color: {style.color}"
+      {#if typing !== null}
+        <!--
+          El campo se coloca sobre el lienzo en el punto donde se hizo clic.
+
+          Va dentro del envoltorio del lienzo, y no del contenedor de fuera,
+          para que sus coordenadas sean las del escenario: así cae en el mismo
+          sitio con la vista ampliada y desplazada (HU-36). El margen del
+          acabado (HU-22) desplaza el origen de la imagen y hay que sumarlo.
+        -->
+        <input
+          class="typing"
+          style="left: {(typing.at.x + model.frameMargin(doc.effects)) * scale}px;
+                 top: {(typing.at.y + model.frameMargin(doc.effects)) * scale}px;
+                 font-size: {style.fontSize * scale}px; color: {style.color}"
         placeholder="Escribe y pulsa Intro"
         bind:this={typingField}
         bind:value={typing.value}
@@ -1279,8 +1544,26 @@
           if (event.key === 'Escape') typing = null
         }}
       />
-    {/if}
+      {/if}
+    </div>
   </div>
+
+  <!--
+    La ruta, debajo de la imagen y pegada a ella: se lee como el pie de la
+    captura, que es lo que es. Antes iba encima, entre la barra y el lienzo, y
+    separaba los controles de aquello sobre lo que actúan.
+
+    Seleccionable con el ratón a propósito: el resto de la interfaz no se
+    selecciona como una página web, y la ruta es justo lo que uno quiere arrastrar
+    para pegarlo en otro sitio. El botón de copiarla está arriba, en la barra, con
+    las demás acciones.
+  -->
+  {#if outcome.savedPath}
+    <div class="archivo">
+      <span class="rotulo">Archivo</span>
+      <span class="ruta data selectable" title={outcome.savedPath}>{outcome.savedPath}</span>
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -1307,6 +1590,14 @@
     letter-spacing: 0.06em;
   }
 
+  /* La barra se separa de la de herramientas con una línea, no solo con el hueco:
+     son dos cosas distintas —formas de dibujar arriba, cosas que le pasan a la
+     captura aquí— y el comentario de arriba dice por qué no deben confundirse. */
+  .version {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+  }
+
   /* La nota explica que el archivo no se toca; es lo que quita el miedo a
      pulsar «Volver al original», así que no puede quedar escondida. */
   .version .nota {
@@ -1314,9 +1605,37 @@
     font-size: var(--text-sm);
   }
 
-  .version .peligro {
-    border-color: var(--snat-red);
-    color: var(--snat-red);
+  /*
+   * El pie de la imagen: rótulo y ruta.
+   *
+   * El margen negativo se come el hueco que `.editor` pone entre sus filas, para
+   * que el pie quede pegado al cuadro de la imagen y se lea como suyo. Con el
+   * hueco entero flotaba a media distancia y parecía otra fila más.
+   */
+  .archivo {
+    display: flex;
+    gap: var(--space-2);
+    align-items: baseline;
+    min-width: 0;
+    margin-top: calc(var(--space-3) * -1 + var(--space-1));
+    padding: 0 var(--space-1);
+  }
+
+  .archivo .rotulo {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .archivo .ruta {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .canvas {
@@ -1355,11 +1674,34 @@
     cursor: crosshair;
   }
 
+  /*
+   * Con la vista ampliada (HU-36) el lienzo es más grande que el contenedor y
+   * se desplaza dentro de él. `margin: auto` en el lienzo lo centra cuando
+   * cabe y lo alinea al principio cuando no: con `align-items: center` el
+   * borde de arriba de un lienzo alto quedaba fuera de alcance de la barra.
+   */
+  .canvas.ampliada {
+    align-items: flex-start;
+    justify-content: flex-start;
+    overflow: auto;
+  }
+
+  .canvas.ampliada .lienzo,
+  .canvas.ampliada .stage {
+    max-width: none;
+    max-height: none;
+  }
+
+  .canvas.ampliada .lienzo {
+    margin: auto;
+  }
+
   /* Envuelve al escenario para poder poner la marca encima sin meterla en el
      contenedor de Konva. Se ajusta al lienzo porque no tiene tamaño propio. */
   .lienzo {
     position: relative;
     display: flex;
+    flex: none;
     max-width: 100%;
     max-height: 100%;
   }

@@ -41,6 +41,7 @@ export type Tool =
   | 'highlight'
   | 'step'
   | 'stamp'
+  | 'magnify'
 
 /** Tipos de anotación que se pueden dibujar. Es {@link Tool} sin `select`. */
 export type AnnotationKind = Exclude<Tool, 'select'>
@@ -65,6 +66,15 @@ export interface Style {
    * Cuanto más alta, menos queda de lo que había debajo. Ver [`Mask`].
    */
   maskStrength: number
+  /**
+   * Si la lupa lleva marco (HU-38): el borde de la copia, el recuadro de la
+   * zona de origen y la línea que los une. Sin marco solo queda la copia
+   * ampliada, flotando, para ponerla encima de algo sin que se note.
+   *
+   * Es opcional porque las ediciones guardadas antes de existir no lo traen,
+   * y ausente significa con marco, que es como nacían.
+   */
+  magnifierFrame?: boolean
 }
 
 interface Common {
@@ -145,17 +155,55 @@ export interface Stamp extends Common {
 }
 
 /** Los sellos disponibles. */
-export type StampGlyph = 'tick' | 'cross' | 'warning' | 'star'
+export type StampGlyph = 'tick' | 'cross' | 'warning' | 'star' | 'skull'
 
 /** Anotación de texto, anclada por su esquina superior izquierda. */
 export interface TextNote extends Common {
   kind: 'text'
   at: Point
   text: string
+  /**
+   * Ancho de la caja en píxeles de la imagen, cuando el usuario la fijó (HU-37).
+   *
+   * Sin él la nota mide lo que mide su línea. Con él el texto se parte en
+   * líneas para caber, que es lo que hace de una nota una **caja** de texto:
+   * se fija arrastrando un tirador lateral, y desde entonces el cuerpo de
+   * letra y el ancho van cada uno por su lado.
+   */
+  width?: number
 }
 
+/** Ancho mínimo de una caja de texto, en píxeles de la imagen (HU-37). */
+export const MIN_TEXT_WIDTH = 24
+
+/**
+ * Lupa: una zona de la imagen repetida más grande en otro sitio (HU-38).
+ *
+ * Es la respuesta a «hay apartados que no se ven»: un menú de doce píxeles,
+ * un icono, un número en una tabla. Se encuadra la zona y aparece al lado su
+ * copia ampliada, con un marco que las une. La copia **se mueve y se
+ * redimensiona** como cualquier caja; la zona de origen se queda donde se
+ * encuadró, porque es lo que se está señalando.
+ *
+ * El aumento no se guarda: es la relación entre los dos tamaños. Hacer la copia
+ * más grande es ampliar más, y así no hay dos números que puedan discrepar.
+ */
+export interface Magnifier extends Common {
+  kind: 'magnify'
+  /** Zona de la imagen que se amplía. */
+  box: Box
+  /** Dónde se pinta la copia ampliada. */
+  inset: Box
+}
+
+/** Aumento con el que nace una lupa. */
+export const MAGNIFY_FACTOR = 2
+
+/** Separación entre la zona de origen y su copia al crearla, en píxeles. */
+const MAGNIFY_GAP = 16
+
 /** Cualquier anotación del documento. */
-export type Annotation = Segment | Shape | Mask | Step | Stamp | TextNote
+export type Annotation = Segment | Shape | Mask | Step | Stamp | TextNote | Magnifier
 
 /**
  * Lo que se está editando.
@@ -339,6 +387,38 @@ export function emptyDoc(): Doc {
 }
 
 /**
+ * `true` si el documento no dice nada sobre la captura.
+ *
+ * No es «no hay anotaciones»: recortar, girar, cambiar el tamaño, añadir
+ * margen, quitar un objeto y el acabado también son edición, y viven en el
+ * documento igual que un rectángulo dibujado. Con la cuenta de anotaciones por
+ * medida, recortar una captura dejaba «Guardar edición» inactivo y el recorte
+ * no se podía guardar, que es como se reportó: «al recortar imagen luego no me
+ * aparece guardar editado».
+ *
+ * Se compara contra [`emptyDoc`] campo por campo. Si algún día `Doc` crece,
+ * esto es lo que hay que ampliar; la prueba que recorre las claves del
+ * documento está para que no se olvide.
+ */
+export function isPristine(doc: Doc): boolean {
+  const virgin = emptyDoc()
+  return (
+    doc.annotations.length === 0 &&
+    doc.base === null &&
+    doc.crop === null &&
+    doc.turns === virgin.turns &&
+    doc.zoom === virgin.zoom &&
+    doc.margin === virgin.margin &&
+    sameEffects(doc.effects, virgin.effects)
+  )
+}
+
+/** `true` si dos acabados son el mismo. */
+function sameEffects(a: Effects, b: Effects): boolean {
+  return (Object.keys(b) as (keyof Effects)[]).every((key) => a[key] === b[key])
+}
+
+/**
  * Color con el que se rellena el lienzo extendido.
  *
  * Blanco, porque una captura ampliada acaba casi siempre en un documento.
@@ -369,18 +449,28 @@ export function rotateDoc(doc: Doc, size: { width: number; height: number }): Do
       case 'stamp':
       case 'text':
         return { ...annotation, at: turn(annotation.at) }
-      default: {
-        // Una caja gira por dos esquinas opuestas y se vuelve a normalizar: al
-        // girar, la que era superior izquierda deja de serlo.
-        const { box } = annotation
-        const a = turn({ x: box.x, y: box.y })
-        const b = turn({ x: box.x + box.width, y: box.y + box.height })
-        return { ...annotation, box: boxFrom(a, b) }
-      }
+      case 'magnify':
+        return {
+          ...annotation,
+          box: turnBox(annotation.box, turn),
+          inset: turnBox(annotation.inset, turn),
+        }
+      default:
+        return { ...annotation, box: turnBox(annotation.box, turn) }
     }
   })
 
   return { ...doc, annotations, turns: (doc.turns + 1) % 4 }
+}
+
+/**
+ * Gira una caja por dos esquinas opuestas y la vuelve a normalizar: al girar,
+ * la que era superior izquierda deja de serlo.
+ */
+function turnBox(box: Box, turn: (point: Point) => Point): Box {
+  const a = turn({ x: box.x, y: box.y })
+  const b = turn({ x: box.x + box.width, y: box.y + box.height })
+  return boxFrom(a, b)
 }
 
 /**
@@ -422,6 +512,12 @@ function scaleAnchor(annotation: Annotation, factor: number): Annotation {
     case 'stamp':
     case 'text':
       return { ...annotation, at: at(annotation.at) }
+    case 'magnify':
+      return {
+        ...annotation,
+        box: { ...annotation.box, ...at(annotation.box) },
+        inset: { ...annotation.inset, ...at(annotation.inset) },
+      }
     default:
       return {
         ...annotation,
@@ -457,7 +553,19 @@ export function baseOf(doc: Doc, original: string): string {
 
 /** Estilo inicial: rojo de marca, trazo visible sobre capturas de interfaz. */
 export function defaultStyle(): Style {
-  return { color: '#E63946', strokeWidth: 4, fill: null, fontSize: 24, maskStrength: 14 }
+  return {
+    color: '#E63946',
+    strokeWidth: 4,
+    fill: null,
+    fontSize: 24,
+    maskStrength: 14,
+    magnifierFrame: true,
+  }
+}
+
+/** `true` si la lupa con este estilo lleva marco; ausente cuenta como sí. */
+export function hasMagnifierFrame(style: Style): boolean {
+  return style.magnifierFrame ?? true
 }
 
 /**
@@ -504,6 +612,8 @@ export function createAnnotation(
   from: Point,
   to: Point,
   id: AnnotationId,
+  /** Tamaño de lo que se ve; la lupa lo usa para colocar su copia donde quepa. */
+  within?: { width: number; height: number },
 ): Annotation {
   switch (kind) {
     case 'arrow':
@@ -527,8 +637,60 @@ export function createAnnotation(
       return createStamp(style, from, 'tick', id)
     case 'text':
       return { id, kind, style, at: from, text: '' }
+    case 'magnify': {
+      const box = boxFrom(from, to)
+      return { id, kind, style, box, inset: placeInset(box, within) }
+    }
   }
 }
+
+/**
+ * Dónde nace la copia de una lupa: al doble, y en el primer lado donde quepa.
+ *
+ * Se prueba a la derecha, a la izquierda, debajo y encima, en ese orden. Antes
+ * iba siempre a la derecha, y encuadrar algo pegado al borde derecho dejaba la
+ * copia fuera de la imagen, donde no se veía ni se podía coger. Si no cabe en
+ * ningún lado —la zona es casi toda la imagen— se mete dentro, pegada al
+ * borde, que al menos se ve.
+ *
+ * Sin `within` no hay con qué comprobar, y va a la derecha como siempre.
+ */
+export function placeInset(box: Box, within?: { width: number; height: number }): Box {
+  const width = box.width * MAGNIFY_FACTOR
+  const height = box.height * MAGNIFY_FACTOR
+
+  const candidates: Point[] = [
+    { x: box.x + box.width + MAGNIFY_GAP, y: box.y },
+    { x: box.x - MAGNIFY_GAP - width, y: box.y },
+    { x: box.x, y: box.y + box.height + MAGNIFY_GAP },
+    { x: box.x, y: box.y - MAGNIFY_GAP - height },
+  ]
+  const right = candidates[0]!
+
+  if (within === undefined) return { ...right, width, height }
+
+  const fits = (at: Point) =>
+    at.x >= 0 && at.y >= 0 && at.x + width <= within.width && at.y + height <= within.height
+  const chosen = candidates.find(fits) ?? {
+    x: Math.max(0, Math.min(right.x, within.width - width)),
+    y: Math.max(0, Math.min(right.y, within.height - height)),
+  }
+
+  return { ...chosen, width, height }
+}
+
+/** `true` si el punto cae dentro de la caja. */
+export function contains(box: Box, point: Point): boolean {
+  return (
+    point.x >= box.x &&
+    point.y >= box.y &&
+    point.x <= box.x + box.width &&
+    point.y <= box.y + box.height
+  )
+}
+
+/** Por dónde se cogió una lupa al arrastrarla (HU-38). */
+export type MagnifierGrip = 'copy' | 'whole'
 
 /**
  * Un bloque del esquema devuelto por el backend (HU-19).
@@ -665,6 +827,7 @@ export function isSubstantial(annotation: Annotation): boolean {
     case 'blur':
     case 'pixelate':
     case 'redact':
+    case 'magnify':
       return annotation.box.width >= MINIMUM && annotation.box.height >= MINIMUM
     case 'step':
     case 'stamp':
@@ -787,11 +950,32 @@ export interface Transform {
   scaleX: number
   /** Factor vertical; 1 si no se redimensionó. */
   scaleY: number
+  /**
+   * Ancho que el nodo tenía antes del gesto, en píxeles de la imagen (HU-37).
+   *
+   * Solo lo trae el lienzo, y solo importa para el texto: una nota sin ancho
+   * fijado mide lo que mide su línea, y ese número no está en el documento.
+   * Cuando el gesto estira un lado, el ancho nuevo sale de aquí.
+   */
+  boxWidth?: number
 }
 
 /** Transformación neutra: ni mueve ni escala. */
 export function noTransform(): Transform {
   return { dx: 0, dy: 0, scaleX: 1, scaleY: 1 }
+}
+
+/**
+ * `true` si el gesto fue un tirador lateral: cambió el ancho y nada más.
+ *
+ * Es la firma exacta de los tiradores de los lados —la escala vertical se
+ * queda en 1—; la de una esquina lleva las dos escalas movidas, aunque un
+ * gesto torcido las entregue distintas. Se distingue por eso y no por «las
+ * dos iguales», porque una esquina torcida seguiría siendo una esquina.
+ */
+function isSideStretch(scaleX: number, scaleY: number): boolean {
+  const EPSILON = 1e-6
+  return Math.abs(scaleY - 1) < EPSILON && Math.abs(scaleX - 1) > EPSILON
 }
 
 /**
@@ -801,12 +985,26 @@ export function noTransform(): Transform {
  * izquierda de una caja, el primer extremo de un segmento—, que es el punto que
  * Konva deja quieto al redimensionar.
  *
- * El texto se mueve pero no se escala: cambiar el cuerpo de la letra estirando
- * un tirador da tamaños arbitrarios como 23,4 px. El tamaño se elige en la
- * barra, que da valores redondos y repetibles.
+ * El texto tiene dos gestos (HU-37): una esquina escala el cuerpo de letra —y
+ * el ancho de la caja, si lo tiene—, y un lado cambia solo el ancho, dejando
+ * la letra como estaba. Es lo que distingue una caja de texto de una etiqueta.
  */
 export function applyTransform(annotation: Annotation, transform: Transform): Annotation {
   const { dx, dy, scaleX, scaleY } = transform
+
+  if (annotation.kind === 'text' && isSideStretch(scaleX, scaleY)) {
+    // Un lado: el ancho nuevo sale del que tenía la caja —el fijado, o lo que
+    // medía la línea, que trae el lienzo— por el factor horizontal.
+    const base = annotation.width ?? transform.boxWidth
+    if (base === undefined) {
+      return { ...annotation, at: { x: annotation.at.x + dx, y: annotation.at.y + dy } }
+    }
+    return {
+      ...annotation,
+      at: { x: annotation.at.x + dx, y: annotation.at.y + dy },
+      width: Math.max(MIN_TEXT_WIDTH, Math.round(base * scaleX)),
+    }
+  }
 
   switch (annotation.kind) {
     case 'arrow':
@@ -838,6 +1036,18 @@ export function applyTransform(annotation: Annotation, transform: Transform): An
         },
       }
     }
+    case 'magnify': {
+      // La lupa entera: la zona y su copia van juntas. Es lo que quieren el
+      // recorte, el margen y el cambio de tamaño de la imagen. Lo que el
+      // usuario hace con el ratón solo toca la copia: ver [`applyNodeTransform`].
+      const move = (box: Box): Box => ({
+        x: box.x + dx,
+        y: box.y + dy,
+        width: box.width * scaleX,
+        height: box.height * scaleY,
+      })
+      return { ...annotation, box: move(annotation.box), inset: move(annotation.inset) }
+    }
     case 'step':
     case 'stamp':
     case 'text': {
@@ -850,13 +1060,130 @@ export function applyTransform(annotation: Annotation, transform: Transform): An
       // como que el tirador se resiste.
       const factor = Math.max(scaleX, scaleY)
 
-      return {
+      const scaled = {
         ...annotation,
         at: { x: annotation.at.x + dx, y: annotation.at.y + dy },
         style: { ...annotation.style, fontSize: scaledFont(annotation.style.fontSize, factor) },
       }
+
+      // Una caja con ancho fijado crece entera: la letra y la caja a la vez,
+      // para que el texto siga partiéndose en las mismas líneas.
+      if (scaled.kind === 'text' && scaled.width !== undefined) {
+        return { ...scaled, width: Math.max(MIN_TEXT_WIDTH, Math.round(scaled.width * factor)) }
+      }
+      return scaled
     }
   }
+}
+
+/**
+ * Aplica lo que el usuario le hizo al **nodo** de una anotación.
+ *
+ * Para casi todas es lo mismo que [`applyTransform`]. La lupa es la excepción
+ * y depende de por dónde se cogió (HU-38):
+ *
+ * - por la **copia**, se mueve solo la copia: es como se la lleva uno al lado
+ *   que quiera cuando la zona está al filo de la imagen;
+ * - por la **zona de origen**, se mueve la lupa entera, zona y copia.
+ *
+ * Estirarla cambia siempre solo el tamaño de la copia, que es ampliar más.
+ */
+export function applyNodeTransform(
+  annotation: Annotation,
+  transform: Transform,
+  grip: MagnifierGrip = 'copy',
+): Annotation {
+  if (annotation.kind !== 'magnify') return applyTransform(annotation, transform)
+
+  const { dx, dy, scaleX, scaleY } = transform
+  const { box, inset } = annotation
+  return {
+    ...annotation,
+    box: grip === 'whole' ? { ...box, x: box.x + dx, y: box.y + dy } : box,
+    inset: {
+      x: inset.x + dx,
+      y: inset.y + dy,
+      width: inset.width * scaleX,
+      height: inset.height * scaleY,
+    },
+  }
+}
+
+/**
+ * Cambia la zona que la lupa amplía, y la copia la sigue (HU-38).
+ *
+ * La zona se estira por donde sea: solo a lo ancho, solo a lo alto o por una
+ * esquina. Lo que no puede pasar es que la copia conserve su forma mientras la
+ * zona cambia la suya, porque lo ampliado se pinta estirado dentro de la copia
+ * y saldría deformado. Así que la copia se recalcula desde la zona nueva con el
+ * mismo aumento, anclada por su esquina superior izquierda.
+ *
+ * Así el trabajo queda repartido sin ambigüedad entre los dos recuadros: la
+ * zona decide **qué** se amplía y la copia **cuánto**. Antes la zona solo se
+ * dejaba escalar con la proporción atada, justo para no deformar nada, y se
+ * reportó como defecto: «solo aumenta todo el cuadro sin poder aumentar solo el
+ * ancho o el alto».
+ *
+ * El aumento se lee como la media geométrica de los dos ejes. Cuando los dos
+ * coinciden —lo normal, porque la copia solo se estira con la proporción
+ * atada— es exactamente ese número; si una edición vieja los dejó dispares,
+ * conserva el área ampliada en vez de elegir un eje al azar.
+ */
+export function resizeMagnifierSource(magnifier: Magnifier, box: Box): Magnifier {
+  const previous = magnifier.box
+  // Un lado de cero dejaría a `drawImage` sin nada que recortar y al siguiente
+  // aumento sin divisor.
+  const source = {
+    x: box.x,
+    y: box.y,
+    width: Math.max(1, box.width),
+    height: Math.max(1, box.height),
+  }
+
+  const factor =
+    previous.width > 0 && previous.height > 0
+      ? Math.sqrt(
+          (magnifier.inset.width / previous.width) * (magnifier.inset.height / previous.height),
+        )
+      : MAGNIFY_FACTOR
+
+  return {
+    ...magnifier,
+    box: source,
+    inset: {
+      x: magnifier.inset.x,
+      y: magnifier.inset.y,
+      width: source.width * factor,
+      height: source.height * factor,
+    },
+  }
+}
+
+// --- Ampliar la vista (HU-36) ---
+
+/** Hasta cuánto se puede ampliar la vista respecto al ajuste a la ventana. */
+export const MAX_VIEW_ZOOM = 8
+
+/** Cuánto cambia la vista por cada paso de la rueda o de los botones. */
+const VIEW_ZOOM_STEP = 1.25
+
+/**
+ * Vista un paso más cerca o más lejos, dentro de lo que tiene sentido.
+ *
+ * El mínimo es 1 —la imagen ajustada a la ventana—, porque más pequeña que
+ * eso no se edita mejor nada; el máximo evita que un gesto largo la dispare a
+ * un tamaño en el que un píxel ocupa la pantalla. Se redondea a milésimas para
+ * que subir y bajar vuelvan exactamente al mismo sitio.
+ */
+export function stepViewZoom(current: number, direction: 'in' | 'out'): number {
+  const next = direction === 'in' ? current * VIEW_ZOOM_STEP : current / VIEW_ZOOM_STEP
+  return clampViewZoom(next)
+}
+
+/** Deja una ampliación dentro de [1, `MAX_VIEW_ZOOM`], redondeada a milésimas. */
+export function clampViewZoom(zoom: number): number {
+  const bounded = Math.min(MAX_VIEW_ZOOM, Math.max(1, zoom))
+  return Math.round(bounded * 1000) / 1000
 }
 
 /**
@@ -887,6 +1214,8 @@ export interface NodePlacement {
   y: number
   scaleX: number
   scaleY: number
+  /** Ancho del nodo antes de escalarlo; solo lo trae el texto (HU-37). */
+  width?: number
 }
 
 /**
@@ -916,6 +1245,9 @@ export function anchorOf(annotation: Annotation): Point {
     case 'stamp':
     case 'text':
       return annotation.at
+    case 'magnify':
+      // El nodo de la lupa es la copia ampliada; la zona de origen no se agarra.
+      return { x: annotation.inset.x, y: annotation.inset.y }
   }
 }
 
@@ -946,7 +1278,7 @@ export function transformFromNode(annotation: Annotation, node: NodePlacement): 
   }
 
   const anchor = anchorOf(annotation)
-  return { dx: node.x - anchor.x, dy: node.y - anchor.y, scaleX, scaleY }
+  return { dx: node.x - anchor.x, dy: node.y - anchor.y, scaleX, scaleY, boxWidth: node.width }
 }
 
 /**

@@ -88,6 +88,8 @@ fn operar_sobre_capturas_y_albumes_que_no_existen_devuelve_error() {
 
     assert!(library.set_edits(FANTASMA, Some("{}")).is_err());
     assert!(library.edits_of(FANTASMA).is_err());
+    assert!(library.set_snippet(FANTASMA, Some("{}")).is_err());
+    assert!(library.snippet_of(FANTASMA).is_err());
     assert!(library.set_watermark(FANTASMA, Some("logo.png")).is_err());
     assert!(library.album(FANTASMA).is_err());
     assert!(library.rename_album(FANTASMA, "otro").is_err());
@@ -153,4 +155,46 @@ fn una_captura_borrada_deja_su_edicion_y_su_album_en_orden() {
     assert_eq!(library.album(album).unwrap().total, 0);
     assert!(library.list(&Query::in_album(album)).unwrap().is_empty());
     assert!(library.albums().is_ok());
+}
+
+#[test]
+fn en_solo_lectura_no_se_puede_escribir_ni_migrar() {
+    // La garantía que necesita el servidor MCP: no es «no llamo a los métodos
+    // que escriben», es que SQLite los rechaza. Se comprueba contra una
+    // biblioteca de verdad en disco, porque en memoria no hay archivo que abrir
+    // dos veces.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("library.sqlite");
+
+    let id = {
+        let library = Library::open(&path).unwrap();
+        library.record(&ficha("una")).unwrap()
+    };
+
+    let solo_lectura = Library::open_read_only(&path).unwrap();
+
+    // Leer, todo.
+    assert_eq!(solo_lectura.count().unwrap(), 1);
+    assert_eq!(solo_lectura.get(id).unwrap().id, id);
+    assert_eq!(solo_lectura.list(&Query::default()).unwrap().len(), 1);
+
+    // Escribir, nada: y el que lo intente se lleva un error, no un silencio.
+    assert!(solo_lectura.set_favorite(id, true).is_err());
+    assert!(solo_lectura.add_tag(id, "agente").is_err());
+    assert!(solo_lectura.set_snippet(id, Some("{}")).is_err());
+    assert!(solo_lectura.forget(id).is_err());
+
+    // Y lo de fuera sigue como estaba.
+    assert!(!Library::open(&path).unwrap().get(id).unwrap().favorite);
+}
+
+#[test]
+fn en_solo_lectura_una_biblioteca_que_no_existe_no_se_crea() {
+    // Abrir en lectura no puede dejar un archivo nuevo: quien pregunta por una
+    // biblioteca que no está tiene que enterarse, no recibir una vacía.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("no-existe.sqlite");
+
+    assert!(Library::open_read_only(&path).is_err());
+    assert!(!path.exists(), "la abrió creándola");
 }

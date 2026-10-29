@@ -72,6 +72,16 @@ pub struct Capture {
     /// borra. `None` también en las ediciones guardadas por una versión de Snat
     /// anterior a esta columna, hasta que se vuelvan a guardar.
     pub edited: Option<PathBuf>,
+    /// El fragmento de código del que salió esta imagen, en JSON (HU-39).
+    ///
+    /// Solo lo tienen las imágenes que Snat fabricó a partir de código: el
+    /// código, el lenguaje, el tema y el marco. Es lo que permite volver a
+    /// abrirla, cambiar una línea y regenerar el PNG; sin esto habría que
+    /// teclear el fragmento otra vez, porque de los píxeles no se saca el texto.
+    ///
+    /// `None` en todo lo demás, que es la inmensa mayoría: una captura de
+    /// pantalla no viene de ningún texto.
+    pub snippet: Option<String>,
     /// Etiquetas del usuario, en orden alfabético (HU-26).
     pub tags: Vec<String>,
 }
@@ -158,6 +168,7 @@ mod tests {
             watermark: None,
             edits: None,
             edited: None,
+            snippet: None,
             tags: Vec::new(),
         };
 

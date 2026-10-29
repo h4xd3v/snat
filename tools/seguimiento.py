@@ -82,10 +82,15 @@ HISTORIAS: list[Historia] = [
         "Elegir una región arrastrando sobre un overlay a pantalla completa, "
         "con lupa de precisión y dimensiones en vivo.",
         "El overlay no sale en la imagen; el recorte coincide con lo encuadrado "
-        "aunque el contenido cambie; Esc cancela.",
+        "aunque el contenido cambie; Esc cancela; el overlay atiende el ratón "
+        "hasta el último píxel de cada borde, y un arrastre que sale de la "
+        "pantalla se cierra donde se suelta.",
         "Completada", "Sí", "Pruebas de recorte y geometría en snat-capture",
-        "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f",
-        "El overlay congela el escritorio; el porqué está en el ADR 0002.",
+        "2026-08-21", "2026-08-21", "2026-10-06", "7b2816f",
+        "El overlay congela el escritorio; el porqué está en el ADR 0002. "
+        "Incidencia 0008 (2026-10-06): la sombra por defecto de Tauri dejaba "
+        "un marco invisible en el lado izquierdo por el que el ratón se "
+        "escapaba; se quitó la sombra y el arrastre captura el puntero.",
     ),
     Historia(
         "HU-03", "1 · Captura", "Captura de ventana",
@@ -252,27 +257,37 @@ HISTORIAS: list[Historia] = [
         "HU-15", "2 · Editor", "Anotaciones: formas y texto",
         "Flechas, líneas, rectángulos, elipses y texto sobre la captura, con "
         "color y grosor, editables después de creadas.",
-        "Cada anotación se puede seleccionar, mover y borrar; deshacer y "
+        "El editor enseña la ruta del archivo, seleccionable con el ratón y "
+        "con un botón para copiarla; "
+        "cada anotación se puede seleccionar, mover y borrar; deshacer y "
         "rehacer sin tope; lo exportado es exactamente lo que se ve.",
         "Completada", "Sí",
         "52 pruebas del modelo y del historial + camino de exportación "
         "comprobado en Rust",
-        "2026-08-21", "2026-08-21", "2026-08-21", "943b707",
-        "Decisión de exportar los píxeles y no las anotaciones: ADR 0003.",
+        "2026-08-21", "2026-08-21", "2026-10-16", "943b707",
+        "Decisión de exportar los píxeles y no las anotaciones: ADR 0003. "
+        "Criterio añadido el 2026-10-16 a petición del usuario: la ruta del "
+        "archivo no se podía resaltar para copiarla —la interfaz no se "
+        "selecciona como una página web—; ahora el editor la enseña, es "
+        "seleccionable y tiene botón de copiar.",
     ),
     Historia(
         "HU-16", "2 · Editor", "Sellos y numeración de pasos",
         "Marcas numeradas que se autoincrementan para montar guías paso a paso, "
         "y sellos gráficos reutilizables.",
         "Cada clic pone la marca siguiente; borrar una renumera las demás; "
-        "deshacer devuelve la numeración anterior.",
+        "deshacer devuelve la numeración anterior; hay cinco sellos: visto, "
+        "aspa, aviso, estrella y peligro (calavera).",
         "Completada", "Sí",
         "15 pruebas de numeración y contraste + 7 de los sellos + verificación "
         "con el ratón (1,2,3,4 → borrar la 2 → 1,2,3) y colocando los cuatro "
-        "sellos, comprobados en el PNG exportado",
-        "2026-08-22", "2026-08-25", "2026-08-25", "ddaa482",
+        "sellos originales, comprobados en el PNG exportado",
+        "2026-08-22", "2026-08-25", "2026-10-06", "ddaa482",
         "Los sellos se dibujan con trazos, así que valen a cualquier tamaño y "
-        "toman el color de la barra. No entran en la numeración de los pasos.",
+        "toman el color de la barra. No entran en la numeración de los pasos. "
+        "La calavera se añadió el 2026-10-06 a petición del usuario, como signo "
+        "común de peligro; se dibuja con el contorno y tres huecos calados, "
+        "igual que el aviso.",
     ),
     Historia(
         "HU-17", "2 · Editor", "Difuminar, pixelar y tapar",
@@ -382,12 +397,19 @@ HISTORIAS: list[Historia] = [
         "Indexar cada captura guardada con su fecha, origen, dimensiones y "
         "miniatura, con galería, búsqueda y filtros.",
         "Toda captura que llega a disco se indexa; la galería busca por nombre, "
-        "origen y texto reconocido; un fallo al indexar no pierde la captura.",
+        "origen y texto reconocido; un fallo al indexar no pierde la captura; "
+        "la galería enseña el historial completo, por páginas de 60 que se "
+        "piden al bajar hasta el final o con «Mostrar más», y dice cuántas se "
+        "ven.",
         "Completada", "Sí",
         "41 pruebas de integración contra base de datos real, incluidas "
-        "inyección SQL y escapado de comodines",
-        "2026-08-21", "2026-08-21", "2026-08-21", "37c1099",
-        "SQLite con migraciones por PRAGMA user_version.",
+        "inyección SQL y escapado de comodines. La paginación de la galería "
+        "solo se comprueba usando la aplicación.",
+        "2026-08-21", "2026-08-21", "2026-09-30", "37c1099",
+        "SQLite con migraciones por PRAGMA user_version. Incidencia 0007 "
+        "(2026-09-30): la galería hacía una sola consulta y el backend la "
+        "acota a 60, así que a partir de la sexagésima captura las antiguas no "
+        "se veían; ahora va por páginas.",
     ),
     Historia(
         "HU-26", "3 · Biblioteca", "Etiquetas y favoritos",
@@ -560,6 +582,131 @@ HISTORIAS: list[Historia] = [
         "del editor emite el mismo evento que una captura nueva, que cambiaba "
         "la pestaña a «Capturar». Ahora las vistas se ocultan sin desmontarse y "
         "el evento respeta la pestaña mientras el editor está abierto.",
+    ),
+    Historia(
+        "HU-36", "2 · Editor", "Ampliar la vista para editar",
+        "Acercarse a la imagen dentro del editor para colocar anotaciones con "
+        "precisión, sin cambiar el tamaño de la imagen ni de lo exportado.",
+        "Ctrl y rueda amplía alrededor del puntero y la rueda sola desplaza; "
+        "hay botones de acercar, alejar y volver a la imagen entera, y los "
+        "atajos Ctrl+más, Ctrl+menos y Ctrl+0; el mínimo es la imagen entera "
+        "y el máximo ocho veces; la ampliación no toca el documento, el "
+        "historial ni la exportación, que sale a la resolución real; el campo "
+        "de escribir una nota cae en el mismo sitio con la vista ampliada.",
+        "Completada", "Sí",
+        "Pruebas de los pasos de ampliación y sus límites",
+        "2026-09-16", "2026-09-16", "2026-09-16", "",
+        "Pedida por el usuario: «quiero hacer zoom en la imagen para editarlo». "
+        "Es de la vista y no del documento: el «Tamaño» de HU-18 cambia la "
+        "imagen; esto solo cuánto se ve, y por eso va en su propio grupo de la "
+        "barra con otro nombre.",
+    ),
+    Historia(
+        "HU-37", "2 · Editor", "Caja de texto redimensionable",
+        "Cambiar el ancho de una nota de texto ya puesta, para que el texto se "
+        "parta en líneas y quepa donde se quiere.",
+        "Una nota seleccionada ofrece tiradores laterales además de las "
+        "esquinas; un lado cambia solo el ancho y el texto se parte en "
+        "palabras; una esquina sigue escalando la letra y, si la caja tiene "
+        "ancho, lo escala con ella; el ancho tiene un mínimo agarrable; una "
+        "nota sin ancho fijado mide lo que dice, como antes.",
+        "Completada", "Sí",
+        "Pruebas del ancho por tirador lateral, del mínimo, del tirador "
+        "izquierdo y de la esquina sobre una caja con ancho",
+        "2026-09-16", "2026-09-16", "2026-09-16", "",
+        "Pedida por el usuario: «poder hacer un resize de una caja de texto que "
+        "ya agregué». El texto ya se escalaba por las esquinas (cuerpo de "
+        "letra); faltaba el ancho. Se guarda como campo opcional «width» de la "
+        "nota, así las ediciones antiguas siguen leyéndose.",
+    ),
+    Historia(
+        "HU-38", "2 · Editor", "Lupa sobre una zona de la imagen",
+        "Encuadrar una zona pequeña de la captura y verla ampliada al lado, "
+        "dentro de la imagen que se exporta, para los apartados que no se ven.",
+        "La herramienta Lupa (Z) se dibuja arrastrando como un rectángulo; la "
+        "copia nace al doble en el primer lado donde quepa (derecha, "
+        "izquierda, debajo, encima), y nunca fuera de la imagen; arrastrar la "
+        "copia mueve solo la copia y arrastrar la zona de origen mueve la lupa "
+        "entera; la copia se estira con proporción atada, y estirarla es "
+        "ampliar más; un marco fino señala la zona y una línea la une con la "
+        "copia, y la casilla «Marco» los quita dejando solo la copia; "
+        "recortar, girar y cambiar el tamaño de la imagen mueven las dos cajas "
+        "a la vez; sale en la exportación y en el portapapeles.",
+        "Completada", "Sí",
+        "Pruebas del nacimiento y de dónde cae la copia según el borde, de "
+        "arrastrar por la copia y por la zona, de estirar la copia, del marco "
+        "por defecto y sin él, y de recorte, giro y tamaño sobre las dos cajas",
+        "2026-10-15", "2026-10-15", "2026-10-15", "",
+        "Pedida por el usuario: «hacer zoom a una sección de la imagen, ya que "
+        "a veces hay apartados que no se ven». Es distinto de ampliar la vista "
+        "(HU-36), que solo ayuda a quien anota: esto queda en la imagen para "
+        "quien la mira. El aumento no se guarda: es la relación entre los dos "
+        "tamaños. Tras la primera prueba se corrigió: faltaba poder quitar el "
+        "marco. Tras la segunda (2026-10-16): la copia iba siempre a la derecha "
+        "y se perdía al filo de la imagen; ahora nace donde cabe y se mueve "
+        "por separado cogiéndola por la copia.",
+    ),
+    Historia(
+        "HU-39", "5 · Avanzadas", "Imágenes de código con resaltado",
+        "Fabricar una imagen a partir de código pegado: con resaltado de "
+        "sintaxis, marco de ventana y tema de color, y guardarla en la "
+        "biblioteca junto al texto del que salió, para poder cambiar el texto "
+        "después y volver a generar la imagen.",
+        "La pestaña «Código» tiene su propia pantalla; el resaltado cubre "
+        "catorce lenguajes más «texto sin resaltar» y el lenguaje se adivina "
+        "de la extensión del título mientras no se elija a mano; el marco "
+        "puede ser ventana de macOS, barra con título o ninguno; hay cuatro "
+        "temas y todos sus colores de sintaxis cumplen 4,5:1 sobre su panel; "
+        "la vista previa es la imagen que se guarda, al píxel; guardar la "
+        "indexa en la biblioteca como una captura más —con su origen "
+        "«Código»— y guarda además el fragmento; «Editar código» en la ficha "
+        "reabre la pantalla con el texto; regenerar reescribe el mismo "
+        "archivo y conserva etiquetas, álbum y favorito; la imagen siempre es "
+        "PNG aunque la salida esté en JPEG.",
+        "Completada", "Sí",
+        "80 pruebas del analizador, los temas y la geometría; el ciclo del "
+        "fragmento en la biblioteca; y un caso de uso que escribe código, lo "
+        "guarda y lo vuelve a editar desde la galería",
+        "2026-10-19", "2026-10-19", "2026-10-19", "",
+        "Pedida por el usuario: «syntax highlighting a través de código [...] "
+        "marcos tipo mac, asignar el lenguaje, el estilo [...] y guardar en la "
+        "biblioteca no solo como imagen sino como imagen texto». Tres "
+        "decisiones se consultaron: pestaña propia (no una herramienta del "
+        "editor, porque esto fabrica la imagen en vez de anotar una que ya "
+        "existe), analizador propio sin dependencias (datos por lenguaje, no "
+        "una gramática), y el texto en la biblioteca y no dentro del PNG "
+        "—dentro sería autosuficiente, pero cualquiera con el archivo leería "
+        "el código y la galería tendría que abrir cada PNG para saber cuáles "
+        "llevan—.",
+    ),
+    Historia(
+        "HU-40", "5 · Avanzadas", "Usar Snat desde un agente (MCP)",
+        "Dejar que un agente use Snat a través del protocolo MCP: capturar la "
+        "pantalla, una ventana o una región, consultar la biblioteca y leer el "
+        "texto de una imagen, sin abrir la aplicación.",
+        "El binario `snat-mcp` habla MCP por la entrada y la salida estándar y "
+        "ofrece cinco herramientas; funciona con Snat cerrado y con Snat "
+        "abierto; ninguna herramienta escribe en la biblioteca —la conexión es "
+        "de solo lectura y el esquema se comprueba en vez de migrarse—; "
+        "capturar deja el archivo en la carpeta del usuario con su plantilla y "
+        "su formato, y no lo indexa; la imagen solo viaja en la respuesta si se "
+        "pide, reducida a 1280 px; el fallo de una herramienta vuelve como "
+        "resultado con isError y no como error de protocolo; una notificación "
+        "no se contesta; el proceso declara el escalado al arrancar.",
+        "Completada", "Sí",
+        "25 pruebas del protocolo, del catálogo, de los argumentos y de "
+        "base64; dos de la biblioteca en solo lectura; y una sesión MCP "
+        "completa contra el binario, con captura real y la imagen incrustada "
+        "comprobada",
+        "2026-10-22", "2026-10-22", "2026-10-22", "",
+        "Pedida por el usuario: «¿se puede conectar Snat a través de un MCP "
+        "para que lo pueda utilizar un agente?», y al elegir el alcance: «la "
+        "lista corta, solo lectura y capturar». La puerta son los crates y no "
+        "la ventana: ninguno de los cinco depende de Tauri, así que el servidor "
+        "es un binario pequeño en vez de una interfaz pública montada sobre el "
+        "arnés de pruebas. Queda fuera lo que necesita interfaz (elegir región "
+        "o ventana a mano) y lo que dibuja el lienzo (anotaciones, imágenes de "
+        "código). Ver docs/adr/0020.",
     ),
 ]
 

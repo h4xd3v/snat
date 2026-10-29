@@ -54,7 +54,7 @@
       <span class="dims data">{monitor.bounds.width} × {monitor.bounds.height}</span>
       <span class="meta data">
         {Math.round(monitor.scaleFactor * 100)}%
-        {#if monitor.isPrimary}<span class="primary">primario</span>{/if}
+        {#if monitor.isPrimary}<span class="principal">primario</span>{/if}
       </span>
     </button>
   {/each}
@@ -150,7 +150,7 @@
     font-size: var(--text-xs);
   }
 
-  .primary {
+  .principal {
     padding: 1px 5px;
     background: color-mix(in srgb, var(--snat-red) 18%, transparent);
     border-radius: 3px;

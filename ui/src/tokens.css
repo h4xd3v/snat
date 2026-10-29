@@ -1,0 +1,106 @@
+/*
+ * Tokens de Snat. Única fuente de verdad.
+ *
+ * La paleta está fijada por la guía de marca (assets/brand/guia-de-estilo.md):
+ * rojo carmín para la acción, navy para el fondo, gris azulado para lo
+ * secundario y blanco roto para el texto. Nada de esto se improvisa en los
+ * componentes: si un color no está aquí, no se usa.
+ *
+ * Lo importan las tres ventanas —`app.css`, `draw.css` y `overlay.css`— y por eso
+ * vive en su propio archivo. Antes cada hoja llevaba su copia de los valores, y
+ * habían derivado: `draw.css` tenía `--action: #e63946`, que con texto hueso encima
+ * da 3.9:1 y no llega al 4.5:1 que exige AA, justo lo que la guía de marca prohíbe
+ * por escrito. Con un solo sitio donde están los valores, eso no puede repetirse.
+ */
+
+:root {
+  /* Marca */
+  --snat-red: #e63946;
+  --snat-navy: #0d1b2a;
+  --snat-slate: #8d99ae;
+  --snat-bone: #f1faee;
+
+  /* El rojo de marca sobre navy da 4.17:1: suficiente para bordes, marcos y
+     anillos de foco (AA pide 3:1 en componentes) pero no para texto pequeño
+     (pide 4.5:1). De ahí estas dos derivaciones. */
+  --snat-red-text: #f2717a; /* 6.1:1 sobre navy */
+  --action: #be2d39; /* 5.4:1 con texto hueso encima */
+  --action-hover: #c92f3b; /* 5.0:1 */
+  --action-press: #a62731; /* 6.6:1 */
+
+  /* Superficies derivadas del navy */
+  --surface-0: #0d1b2a;
+  --surface-1: #122335;
+  --surface-2: #16293c;
+  --surface-3: #1e3448;
+
+  /* Texto */
+  --text-primary: var(--snat-bone);
+  --text-secondary: var(--snat-slate);
+  --text-muted: #5f6b7f;
+
+  /* Líneas */
+  --line: #22344a;
+  --line-strong: #2f4661;
+
+  /* Tipografía. Inter es la cara de marca; si no está instalada se cae a la
+     familia de sistema de Windows 11, que comparte proporciones. */
+  --font-ui: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-data: 'Cascadia Mono', 'Consolas', ui-monospace, monospace;
+
+  /* Escala de tipo: 12 / 13 / 15 / 20 / 28 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+
+  /* Espaciado en múltiplos de 4 */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius: 6px;
+  --radius-lg: 10px;
+
+  /*
+   * Movimiento. Dos duraciones y nada más.
+   *
+   * `--salida` para lo que responde al dedo —hover, pulsado— y tiene que sentirse
+   * inmediato; `--entrada` para lo que aparece o cambia de sitio. Pasar de 180 ms
+   * en una herramienta que se usa a ráfagas hace que la interfaz parezca lenta.
+   * Las dos se anulan solas con `prefers-reduced-motion`.
+   */
+  --salida: 120ms ease;
+  --entrada: 180ms cubic-bezier(0.2, 0, 0.2, 1);
+
+  /*
+   * Elevación. Sombras muy contenidas: sobre navy una sombra ancha se ve como
+   * suciedad, no como altura. Lo que separa planos aquí es la superficie y la
+   * línea; la sombra solo acompaña a lo que flota de verdad.
+   */
+  --sombra-1: 0 1px 2px rgb(0 0 0 / 0.25);
+  --sombra-2: 0 8px 24px rgb(0 0 0 / 0.35);
+
+  color-scheme: dark;
+}
+
+/*
+ * Quien pide menos movimiento no lo pide solo en la ventana principal.
+ *
+ * Vive aquí, junto a las duraciones que anula, porque `tokens.css` es el único
+ * archivo que importan las tres ventanas. Antes la regla estaba en `app.css` y el
+ * lápiz y el overlay seguían animando igual.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

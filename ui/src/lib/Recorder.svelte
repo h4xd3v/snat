@@ -6,6 +6,7 @@
    * el backend quien sabe cuánto tiempo se ha pausado, y dos relojes separados
    * acabarían discrepando en cuanto uno de los dos se retrasara.
    */
+  import Icono from './icons/Icono.svelte'
   import {
     encoderReady,
     exportGif,
@@ -187,18 +188,39 @@
 
     <div class="controls">
       {#if recording}
-        <button type="button" disabled={busy} onclick={() => run(async () => (status = await pauseRecording()))}>
+        <button
+          type="button"
+          class="btn btn-compacto"
+          disabled={busy}
+          onclick={() => run(async () => (status = await pauseRecording()))}
+        >
+          <Icono nombre="pausa" />
           Pausar
         </button>
       {:else}
-        <button type="button" disabled={busy} onclick={() => run(async () => (status = await resumeRecording()))}>
+        <button
+          type="button"
+          class="btn btn-compacto"
+          disabled={busy}
+          onclick={() => run(async () => (status = await resumeRecording()))}
+        >
+          <Icono nombre="reanudar" />
           Reanudar
         </button>
       {/if}
-      <button type="button" class="stop" disabled={busy} onclick={finish}>Detener</button>
+      <button
+        type="button"
+        class="btn btn-primario btn-compacto"
+        disabled={busy}
+        onclick={finish}
+      >
+        <Icono nombre="parar" />
+        Detener
+      </button>
     </div>
   {:else}
-    <button type="button" class="start" disabled={busy} onclick={begin}>
+    <button type="button" class="btn btn-primario" disabled={busy} onclick={begin}>
+      <Icono nombre="grabar" />
       {busy ? 'Preparando…' : 'Grabar pantalla'}
     </button>
 
@@ -212,7 +234,7 @@
 
     <button
     type="button"
-    class="link draw"
+    class="link draw btn btn-sutil btn-compacto"
     title="Dibuja sobre la pantalla mientras grabas; el trazo se desvanece solo (HU-13)"
     onclick={() => run(() => openScreenDraw())}
   >
@@ -223,7 +245,7 @@
     <p class="done">
       Grabado <span class="data">{lengthOf(finished.duration)}</span> ·
       <span class="data">{sizeOf(finished.bytes)}</span>
-      <button type="button" class="link" onclick={() => run(() => revealInExplorer(finished!.path))}>
+      <button type="button" class="link btn btn-sutil btn-compacto" onclick={() => run(() => revealInExplorer(finished!.path))}>
         Ver en la carpeta
       </button>
       {#each FORMATS as format (format.id)}
@@ -231,7 +253,7 @@
         {#if hecho === null}
           <button
             type="button"
-            class="link"
+            class="link btn btn-sutil btn-compacto"
             disabled={converting !== null}
             title={format.hint}
             onclick={() => convert(format)}
@@ -239,7 +261,7 @@
             {converting === format.id ? 'Convirtiendo…' : format.label}
           </button>
         {:else}
-          <button type="button" class="link" onclick={() => run(() => revealInExplorer(hecho))}>
+          <button type="button" class="link btn btn-sutil btn-compacto" onclick={() => run(() => revealInExplorer(hecho))}>
             {format.id.toUpperCase()} listo — ver en la carpeta
           </button>
         {/if}
@@ -277,7 +299,7 @@
       <div class="trim-actions">
         <button
           type="button"
-          class="link"
+          class="link btn btn-sutil btn-compacto"
           disabled={trimming || !spanIsUsable}
           title="Se queda con el tramo elegido y descarta el resto, sin recodificar"
           onclick={() => trim(false)}
@@ -286,7 +308,7 @@
         </button>
         <button
           type="button"
-          class="link"
+          class="link btn btn-sutil btn-compacto"
           disabled={trimming || !spanIsUsable}
           title="Quita el tramo elegido y pega lo que queda a los lados"
           onclick={() => trim(true)}
@@ -295,7 +317,7 @@
         </button>
         {#if trimmed}
           {@const hecho = trimmed}
-          <button type="button" class="link" onclick={() => run(() => revealInExplorer(hecho))}>
+          <button type="button" class="link btn btn-sutil btn-compacto" onclick={() => run(() => revealInExplorer(hecho))}>
             Recorte listo — ver en la carpeta
           </button>
         {/if}
@@ -399,39 +421,6 @@
     gap: var(--space-2);
   }
 
-  button {
-    padding: var(--space-2) var(--space-4);
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  button:hover:not(:disabled) {
-    border-color: var(--snat-red);
-  }
-
-  .start,
-  .stop {
-    background: var(--action);
-    border-color: transparent;
-    color: var(--snat-bone);
-    font-weight: 600;
-  }
-
-  .start:hover:not(:disabled),
-  .stop:hover:not(:disabled) {
-    background: var(--action-hover);
-  }
-
-  button:disabled {
-    background: var(--surface-1);
-    border-color: var(--line);
-    color: var(--text-muted);
-    cursor: not-allowed;
-  }
-
   .hint,
   .done {
     margin: 0;
@@ -447,13 +436,10 @@
     font-size: var(--text-sm);
   }
 
+  /* `.link` queda como clase de posición dentro de la fila: el aspecto lo pone
+     `.btn-sutil`. El subrayado se fue a propósito —prometía navegación dentro de
+     una aplicación que no navega— y con él la cuarta copia de este patrón. */
   .link {
-    padding: 0;
-    background: none;
-    border: none;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    align-self: start;
   }
 </style>

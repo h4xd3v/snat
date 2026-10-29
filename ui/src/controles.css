@@ -1,0 +1,384 @@
+/*
+ * Controles de Snat: botones, campos, tarjetas y estados vacíos.
+ *
+ * Por qué existe este archivo. Antes cada componente definía sus propios
+ * `button {}`: seis lo hacían, cinco declaraban su propio `.primary`, y el mismo
+ * botón tenía tres rellenos distintos según la pantalla en la que apareciera
+ * —`--space-3 --space-4` en la ventana principal, `--space-2 --space-3` en el
+ * selector de ventana—. El resultado no era un botón con variantes, eran seis
+ * botones parecidos, y bastaba abrir dos pantallas seguidas para notarlo.
+ *
+ * Aquí hay un botón, con variantes. Un componente que necesite algo distinto añade
+ * una clase, no otro `button {}`.
+ *
+ * Son clases globales a propósito: los `<style>` de Svelte están encapsulados por
+ * componente, así que no hay forma de compartir un control desde dentro de uno.
+ *
+ * Todo sale de los tokens de `tokens.css`. Si un color no está allí, no se usa.
+ */
+
+/* ---------------------------------------------------------------- Botones --- */
+
+.btn {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--salida),
+    border-color var(--salida),
+    color var(--salida);
+}
+
+/*
+ * El hover cambia la superficie, no solo el borde.
+ *
+ * Con el borde a solas había que fijarse para saber si el puntero estaba encima:
+ * un píxel de rojo en un botón oscuro es poca señal. Subir un plano de superficie
+ * se ve de reojo, que es como se mira una barra de herramientas.
+ */
+.btn:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--snat-red);
+}
+
+/* Un desplazamiento de medio píxel. No es decoración: es el acuse de recibo de
+   que la pulsación llegó, y se nota aunque nadie sepa decir qué ha visto. */
+.btn:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.btn:disabled {
+  background: var(--surface-1);
+  border-color: var(--line);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* La acción principal de la pantalla. Una sola por pantalla: si hay dos, ninguna
+   lo es. Va sobre `--action`, nunca sobre el rojo de marca, que con texto hueso
+   encima se queda en 3.9:1. */
+.btn-primario {
+  background: var(--action);
+  border-color: transparent;
+  color: var(--snat-bone);
+  font-weight: 600;
+}
+
+.btn-primario:hover:not(:disabled) {
+  background: var(--action-hover);
+  border-color: transparent;
+}
+
+.btn-primario:active:not(:disabled) {
+  background: var(--action-press);
+}
+
+/*
+ * Acción de apoyo: sin fondo ni borde hasta que se la mira.
+ *
+ * Reemplaza a los botones que iban subrayados como enlaces («Volver a detectar»,
+ * «Descartar»). Un subrayado dentro de una aplicación promete navegación y aquí
+ * no la hay; además competía por atención con la acción principal.
+ */
+.btn-sutil {
+  padding: var(--space-2) var(--space-3);
+  background: none;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+
+.btn-sutil:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--text-primary);
+}
+
+.btn-sutil:disabled {
+  background: none;
+  border-color: transparent;
+}
+
+/* Para filas densas: la galería, los presets, las listas. */
+.btn-compacto {
+  padding: var(--space-2) var(--space-3);
+}
+
+/*
+ * Botón de solo icono, cuadrado. La barra del editor es su sitio.
+ *
+ * Cuadrado y de 36 px porque es el tamaño mínimo cómodo para apuntar con el ratón
+ * sin apurar, con el icono de 24 centrado y 6 px de aire por lado.
+ */
+.btn-icono {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  flex: none;
+}
+
+/*
+ * El estado activo: la herramienta elegida, la pestaña en la que estás.
+ *
+ * Se marca con superficie y borde, y el icono pasa a su variante rellena. El rojo
+ * de marca queda para el borde, no para el fondo: en una herramienta de captura un
+ * fondo rojo fijo se confunde con el testigo de grabación.
+ */
+.btn[aria-pressed='true']:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--snat-red);
+  color: var(--text-primary);
+}
+
+/*
+ * Acción destructiva. Borra archivos del disco, y no puede parecerse al resto.
+ *
+ * Va en rojo de marca en el borde y en `--snat-red-text` en el texto, que sobre
+ * navy da 6.1:1. Sin fondo rojo: lo que avisa es el contorno, y un botón rojo
+ * macizo invita a pulsarlo tanto como el primario.
+ */
+.btn-peligro {
+  border-color: var(--snat-red);
+  color: var(--snat-red-text);
+}
+
+.btn-peligro:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--snat-red) 16%, transparent);
+  border-color: var(--snat-red);
+  color: var(--snat-red-text);
+}
+
+/*
+ * Pastilla de filtro: redonda, de contorno fino, y con estado.
+ *
+ * Es un control distinto del botón y no una variante suya, porque dice otra cosa:
+ * un botón hace algo al pulsarlo, una pastilla de filtro se queda encendida. La
+ * forma redonda es la que sostiene esa diferencia a simple vista.
+ */
+.chip {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--salida),
+    border-color var(--salida),
+    color var(--salida);
+}
+
+.chip:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+
+/* Encendida. Aquí sí entra el rojo tenue de fondo: un filtro activo cambia lo que
+   se está viendo, y eso hay que poder notarlo sin buscarlo. */
+.chip[aria-pressed='true']:not(:disabled) {
+  background: color-mix(in srgb, var(--snat-red) 18%, transparent);
+  border-color: var(--snat-red);
+  color: var(--text-primary);
+}
+
+.chip:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/*
+ * Opción de un control segmentado: «PNG | JPEG | WebP», «Archivo | Portapapeles».
+ *
+ * Es el tercer control con estado, y existe aparte de `.chip` porque dice otra
+ * cosa: una pastilla de filtro se enciende sola y acota lo que ves; una opción
+ * pertenece a un grupo donde se elige una —o varias— de una lista cerrada. De ahí
+ * que sea rectangular y no redonda: las esquinas rectas hacen que el grupo se lea
+ * como un conjunto, y la píldora como botones sueltos.
+ *
+ * Antes este control estaba definido dos veces, en Ajustes y en Presets, las dos
+ * con el nombre `.chip` que la biblioteca usaba para otra cosa: el mismo nombre
+ * daba una píldora en una pantalla y un rectángulo en las otras dos. Y las dos
+ * copias ni siquiera coincidían entre sí —`--surface-1` en Ajustes y `--surface-2`
+ * en Presets—.
+ */
+.opcion {
+  padding: var(--space-1) var(--space-3);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+  transition:
+    background-color var(--salida),
+    border-color var(--salida),
+    color var(--salida);
+}
+
+.opcion:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
+
+.opcion[aria-pressed='true']:not(:disabled) {
+  border-color: var(--snat-red);
+  color: var(--text-primary);
+}
+
+.opcion:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* Pastilla destructiva: borrar archivos del disco no puede parecerse a filtrar. */
+.chip-peligro {
+  border-color: var(--snat-red);
+  color: var(--snat-red-text);
+}
+
+.chip-peligro:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--snat-red) 16%, transparent);
+  color: var(--snat-red-text);
+}
+
+/* ---------------------------------------------------------------- Campos --- */
+
+.campo {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  transition: border-color var(--salida);
+}
+
+.campo:hover:not(:disabled) {
+  border-color: var(--snat-red);
+}
+
+.campo:disabled {
+  background: var(--surface-1);
+  border-color: var(--line);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* Las cifras siempre en la cara de datos: ver `.data` en app.css. */
+.campo.data {
+  font-family: var(--font-data);
+}
+
+/* --------------------------------------------------------------- Bloques --- */
+
+/* Una superficie elevada con su línea. Lo que agrupa cosas que van juntas. */
+.tarjeta {
+  padding: var(--space-4);
+  background: var(--surface-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+/*
+ * Estado vacío.
+ *
+ * Lleva un icono grande y apagado arriba, y debajo qué pasa y qué hacer. Sin el
+ * icono, un recuadro de líneas discontinuas con una frase dentro parece un error
+ * de carga; con él se lee como un sitio que todavía no tiene contenido.
+ */
+.vacio {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-8) var(--space-6);
+  background: var(--surface-1);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.vacio p {
+  margin: 0;
+}
+
+.vacio .icono {
+  margin-bottom: var(--space-2);
+  color: var(--text-muted);
+}
+
+/* La frase de apoyo: qué hacer a continuación. Medida corta, que se lee de un
+   barrido y no de dos líneas largas. */
+.vacio .pista {
+  max-width: 46ch;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+/* Cabecera de sección: la etiqueta a la izquierda, su acción a la derecha. */
+.cabecera-seccion {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-3);
+}
+
+/* ------------------------------------------------------------- Etiquetas --- */
+
+/* Pastilla: la versión en la cabecera, una etiqueta en una miniatura. */
+.pastilla {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 2px var(--space-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* Una tecla, para los atajos. */
+.tecla {
+  padding: 1px 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font-family: var(--font-data);
+  font-size: var(--text-xs);
+}
+
+/* ------------------------------------------------------------------ Foco --- */
+
+/*
+ * Un solo anillo de foco para toda la aplicación, y solo con `:focus-visible`:
+ * aparece al navegar con teclado y no al hacer clic, que es cuando sobra.
+ *
+ * El rojo de marca sobre navy da 4.17:1 y AA pide 3:1 para componentes, así que
+ * aquí sí vale.
+ */
+:focus-visible {
+  outline: 2px solid var(--snat-red);
+  outline-offset: 2px;
+  border-radius: 3px;
+}

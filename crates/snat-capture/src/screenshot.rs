@@ -44,6 +44,13 @@ pub enum CaptureSource {
     /// región. Reutilizar `Region` o `Edited` para colarla haría que la galería
     /// dijera de dónde salió una imagen que no salió de ahí.
     Imported,
+    /// Una imagen fabricada a partir de código, no capturada (HU-39).
+    ///
+    /// Va aparte por lo mismo que [`Self::Imported`]: no hay monitor, ni
+    /// ventana, ni región de la que venga. Y además su etiqueta es lo que la
+    /// galería enseña como origen, así que llamarla «Editada» o «Importada»
+    /// sería decir que salió de un sitio del que no salió.
+    Code,
 }
 
 impl CaptureSource {
@@ -59,6 +66,7 @@ impl CaptureSource {
             Self::Scrolling => "Página",
             Self::Combined => "Combinada",
             Self::Imported => "Importada",
+            Self::Code => "Código",
         }
     }
 }

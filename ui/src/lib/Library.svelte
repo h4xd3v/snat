@@ -52,6 +52,7 @@
     type TagCount,
     type WatermarkConfig,
   } from './types'
+  import Icono from './icons/Icono.svelte'
   import Marca from './Marca.svelte'
   import MenuBuscable from './MenuBuscable.svelte'
   import { open as pickFiles } from '@tauri-apps/plugin-dialog'
@@ -67,6 +68,15 @@
      * para las capturas recién hechas.
      */
     onedit: (outcome: CaptureOutcome) => void
+    /**
+     * Editar el código del que salió una imagen de código (HU-39).
+     *
+     * Igual que [`onedit`]: la galería no monta la pantalla de código, solo dice
+     * de qué imagen se quiere editar el texto. Se manda el fragmento tal como
+     * está guardado y es `App` quien lo interpreta, para que la galería no
+     * tenga que saber qué forma tiene.
+     */
+    oneditcode: (id: number, snippet: string) => void
     /**
      * La marca de agua configurada ahora mismo, para pintarla sobre las
      * miniaturas (HU-32).
@@ -94,7 +104,7 @@
     refresco?: number
   }
 
-  let { onerror, onedit, marca, logo, refresco = 0 }: Props = $props()
+  let { onerror, onedit, oneditcode, marca, logo, refresco = 0 }: Props = $props()
 
   let captures = $state<Capture[]>([])
   let tags = $state<TagCount[]>([])
@@ -343,19 +353,71 @@
     void reload()
   })
 
+  /**
+   * Cuántas capturas se piden de una vez.
+   *
+   * La galería va por páginas (incidencia 0007): el backend acota cada
+   * consulta y la primera versión pedía una sola, así que a partir de la
+   * sexagésima captura la biblioteca «se acababa» sin decir nada. Lo que se ve
+   * ahora es una página, más las que el usuario haya pedido con «Mostrar más»
+   * o bajando hasta el final.
+   */
+  const PAGINA = 60
+  /** `true` si la última página vino llena y puede haber más detrás. */
+  let hayMas = $state(false)
+  /** `true` mientras se trae la página siguiente. */
+  let cargandoMas = $state(false)
+  /** Con qué filtros se cargó lo que se ve, para saber si empezar de cero. */
+  let filtrosCargados = ''
+  /** Elemento al final de la rejilla: cuando asoma, se pide la página siguiente. */
+  let centinela = $state<HTMLElement | null>(null)
+
+  /** Los filtros vigentes, en el formato que espera el backend. */
+  function consulta() {
+    return {
+      text: search.trim() === '' ? null : search,
+      tag: activeTag,
+      album: activeAlbum,
+      favoritesOnly,
+    }
+  }
+
+  /**
+   * Trae páginas seguidas hasta juntar `cuantas` capturas, o hasta que no haya más.
+   *
+   * Devuelve también si la última página vino llena, que es la única señal
+   * de que quede algo detrás: el backend no cuenta con filtros.
+   */
+  async function traePaginas(cuantas: number): Promise<{ lista: Capture[]; llena: boolean }> {
+    const lista: Capture[] = []
+    let llena = true
+    while (llena && lista.length < cuantas) {
+      const pagina = await searchLibrary({ ...consulta(), limit: PAGINA, offset: lista.length })
+      lista.push(...pagina)
+      llena = pagina.length === PAGINA
+    }
+    return { lista, llena }
+  }
+
   async function reload() {
     loading = true
     try {
-      ;[captures, tags, albums] = await Promise.all([
-        searchLibrary({
-          text: search.trim() === '' ? null : search,
-          tag: activeTag,
-          album: activeAlbum,
-          favoritesOnly,
-        }),
+      // Con los mismos filtros se vuelve a traer **lo que ya se veía**, no
+      // solo la primera página: releer tras guardar una edición no puede
+      // dejar al usuario otra vez arriba del todo con lo demás desaparecido.
+      const clave = JSON.stringify(consulta())
+      const cuantas = clave === filtrosCargados ? Math.max(PAGINA, captures.length) : PAGINA
+      filtrosCargados = clave
+
+      const [paginas, etiquetas, albumes] = await Promise.all([
+        traePaginas(cuantas),
         listTags(),
         listAlbums(),
       ])
+      captures = paginas.lista
+      hayMas = paginas.llena
+      tags = etiquetas
+      albums = albumes
 
       // Si el álbum que se estaba mirando ya no está —lo borró esta misma
       // pantalla, o otra ventana—, se vuelve a la biblioteca entera. Sin esto
@@ -370,6 +432,36 @@
       loading = false
     }
   }
+
+  /** Trae la página siguiente y la añade a lo que ya se ve. */
+  async function cargarMas() {
+    if (!hayMas || cargandoMas || loading) return
+
+    cargandoMas = true
+    try {
+      const pagina = await searchLibrary({ ...consulta(), limit: PAGINA, offset: captures.length })
+      captures = [...captures, ...pagina]
+      hayMas = pagina.length === PAGINA
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      cargandoMas = false
+    }
+  }
+
+  // Bajar hasta el final pide la página siguiente sola. El botón se queda para
+  // quien prefiera pedirla, y para cuando la rejilla cabe entera en pantalla y
+  // el centinela ya está a la vista sin haber bajado nada.
+  $effect(() => {
+    const target = centinela
+    if (target === null) return
+
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void cargarMas()
+    })
+    observer.observe(target)
+    return () => observer.disconnect()
+  })
 
   /** Ejecuta una acción y refresca; los fallos se muestran sin romper la vista. */
   async function act(run: () => Promise<unknown>) {
@@ -598,22 +690,27 @@
   {/if}
 
   <div class="filters">
-    <input
-      type="search"
-      class="search"
-      placeholder="Buscar por nombre, origen o texto…"
-      bind:value={search}
-      aria-label="Buscar en la biblioteca"
-    />
+    <!-- La lupa va dentro del campo, no al lado: así el icono dice qué es el
+         campo y no parece un botón que haga algo al pulsarlo. -->
+    <div class="buscador">
+      <Icono nombre="buscar" clase="lupa" />
+      <input
+        type="search"
+        class="campo search"
+        placeholder="Buscar por nombre, origen o texto…"
+        bind:value={search}
+        aria-label="Buscar en la biblioteca"
+      />
+    </div>
 
     <button
       type="button"
       class="chip"
-      class:active={favoritesOnly}
       aria-pressed={favoritesOnly}
       onclick={() => (favoritesOnly = !favoritesOnly)}
     >
-      ★ Favoritas
+      <Icono nombre="favorito-chico" relleno={favoritesOnly} />
+      Favoritas
     </button>
 
     <button
@@ -623,6 +720,7 @@
       title="Añade imágenes que Snat no capturó, para poder anotarlas. También puedes soltarlas sobre la ventana."
       onclick={chooseFiles}
     >
+      <Icono nombre="imagen-chico" />
       {importing ? 'Añadiendo…' : 'Importar imágenes…'}
     </button>
 
@@ -682,7 +780,8 @@
         title="Agrupa capturas por proyecto para ver solo las de uno"
         onclick={() => (draftAlbum = '')}
       >
-        + Álbum
+        <Icono nombre="agregar-chico" />
+        Álbum
       </button>
     {:else}
       <!-- svelte-ignore a11y_autofocus -->
@@ -732,7 +831,7 @@
 
       <button
         type="button"
-        class="clear"
+        class="btn btn-sutil btn-compacto"
         title="Deshace la agrupación. Las capturas se quedan en la biblioteca."
         onclick={() => void removeAlbum(album)}
       >
@@ -795,7 +894,7 @@
       </button>
       <button
         type="button"
-        class="chip peligro"
+        class="chip chip-peligro"
         disabled={deleting}
         title="Borra los archivos del disco. No se puede deshacer."
         onclick={() => (pendingDelete = 'delete')}
@@ -803,11 +902,14 @@
         Borrar del disco…
       </button>
 
-      <button type="button" class="clear" onclick={() => (chosen = [])}>Desmarcar</button>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={() => (chosen = [])}>Desmarcar</button>
     {/if}
 
     {#if filtered}
-      <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={clearFilters}>
+        <Icono nombre="filtrar-chico" />
+        Quitar filtros
+      </button>
     {/if}
 
     {#if chosen.length >= 1}
@@ -925,7 +1027,7 @@
     {@const nota = importNote}
     <p class="exported" role="status">
       {nota}
-      <button type="button" class="clear" onclick={() => (importNote = null)}>Entendido</button>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={() => (importNote = null)}>Entendido</button>
     </p>
   {/if}
 
@@ -967,7 +1069,7 @@
       </button>
       <button
         type="button"
-        class="clear"
+        class="btn btn-sutil btn-compacto"
         disabled={deleting}
         onclick={() => (pendingDelete = null)}
       >
@@ -980,14 +1082,14 @@
     {@const montado = lastVideo}
     <p class="exported">
       {narrated ? 'Vídeo montado y narrado.' : 'Vídeo montado.'}
-      <button type="button" class="clear" onclick={() => act(() => openPath(montado))}>Abrir</button>
-      <button type="button" class="clear" onclick={() => act(() => revealInExplorer(montado))}>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={() => act(() => openPath(montado))}>Abrir</button>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={() => act(() => revealInExplorer(montado))}>
         Ver en la carpeta
       </button>
       {#if !narrationSrc}
         <button
           type="button"
-          class="clear"
+          class="btn btn-sutil btn-compacto"
           disabled={narrationBusy}
           title="Graba tu voz sobre el montaje mientras lo ves"
           onclick={() => openNarration(montado)}
@@ -998,7 +1100,7 @@
       {#if !narrating}
         <button
           type="button"
-          class="clear"
+          class="btn btn-sutil btn-compacto"
           onclick={() => {
             lastVideo = null
             narrationSrc = null
@@ -1042,7 +1144,7 @@
             </button>
             <button
               type="button"
-              class="clear"
+              class="btn btn-sutil btn-compacto"
               disabled={narrationBusy}
               onclick={() => endNarration(false)}
             >
@@ -1057,7 +1159,7 @@
             >
               {narrationBusy ? 'Abriendo el micrófono…' : 'Grabar narración'}
             </button>
-            <button type="button" class="clear" onclick={() => (narrationSrc = null)}>
+            <button type="button" class="btn btn-sutil btn-compacto" onclick={() => (narrationSrc = null)}>
               Cerrar
             </button>
           {/if}
@@ -1070,30 +1172,35 @@
     {@const written = lastPdf}
     <p class="exported">
       PDF guardado.
-      <button type="button" class="clear" onclick={() => act(() => openPath(written))}>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={() => act(() => openPath(written))}>
         Abrir
       </button>
-      <button type="button" class="clear" onclick={() => act(() => revealInExplorer(written))}>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={() => act(() => revealInExplorer(written))}>
         Ver en la carpeta
       </button>
-      <button type="button" class="clear" onclick={() => (lastPdf = null)}>Descartar</button>
+      <button type="button" class="btn btn-sutil btn-compacto" onclick={() => (lastPdf = null)}>Descartar</button>
     </p>
   {/if}
 
   {#if loading && captures.length === 0}
     <p class="note">Cargando la biblioteca…</p>
   {:else if captures.length === 0}
-    <div class="placeholder">
+    <div class="vacio placeholder">
       {#if filtered}
+        <Icono nombre="buscar-grande" />
         <p>Ninguna captura coincide con estos filtros.</p>
-        <button type="button" class="clear" onclick={clearFilters}>Quitar filtros</button>
+        <button type="button" class="btn btn-sutil" onclick={clearFilters}>
+          <Icono nombre="filtrar-chico" />
+          Quitar filtros
+        </button>
       {:else}
+        <Icono nombre="biblioteca-grande" />
         <p>La biblioteca está vacía.</p>
-        <p class="hint">
+        <p class="pista">
           Cada captura que se guarde en disco aparecerá aquí. Las que solo van al
           portapapeles no dejan archivo que catalogar.
         </p>
-        <p class="hint">
+        <p class="pista">
           También puedes traer imágenes que Snat no capturó: suéltalas sobre la
           ventana, cópialas en la carpeta de capturas o usa «Importar imágenes…».
           Una vez aquí se pueden anotar como cualquier otra.
@@ -1135,7 +1242,10 @@
               -->
               <Marca marca={capture.watermark === null ? marca : null} {logo} />
             {:else}
-              <span class="missing">sin miniatura</span>
+              <span class="missing">
+                <Icono nombre="sin-imagen" />
+                sin miniatura
+              </span>
             {/if}
           </button>
 
@@ -1150,15 +1260,36 @@
               aria-pressed={capture.favorite}
               onclick={() => act(() => setFavorite(capture.id, !capture.favorite))}
             >
-              ★
+              <Icono nombre="favorito-chico" relleno={capture.favorite} />
             </button>
           </div>
 
           {#if capture.tags.length > 0}
-            <p class="tags">{capture.tags.join(' · ')}</p>
+            <p class="tags">
+              <Icono nombre="etiqueta" />
+              {capture.tags.join(' · ')}
+            </p>
           {/if}
         </li>
       {/each}
+
+      <!--
+        Va dentro de la rejilla, que es lo que se desplaza: fuera de ella el
+        centinela estaría siempre a la vista y pediría todas las páginas de
+        golpe nada más abrir la galería.
+      -->
+      <li class="mas">
+        <span class="cuenta">
+          {captures.length} {captures.length === 1 ? 'captura' : 'capturas'}{hayMas ? ' hasta aquí' : ''}
+        </span>
+        {#if hayMas}
+          <button type="button" class="chip" disabled={cargandoMas} onclick={() => void cargarMas()}>
+            <Icono nombre="chevron-abajo" />
+            {cargandoMas ? 'Cargando…' : 'Mostrar más'}
+          </button>
+          <span class="centinela" bind:this={centinela} aria-hidden="true"></span>
+        {/if}
+      </li>
     </ul>
   {/if}
 
@@ -1169,7 +1300,7 @@
     <aside class="detail">
       <header>
         <h3>{owner.source}</h3>
-        <button type="button" class="clear" onclick={() => (openId = null)} aria-label="Cerrar">
+        <button type="button" class="btn btn-sutil btn-compacto" onclick={() => (openId = null)} aria-label="Cerrar">
           ✕
         </button>
       </header>
@@ -1180,7 +1311,7 @@
         <div><dt>Archivo</dt><dd class="data">{sizeOf(owner)}</dd></div>
       </dl>
 
-      <p class="path data" title={owner.path}>{owner.path}</p>
+      <p class="path data selectable" title={owner.path}>{owner.path}</p>
 
       <!--
         Decirlo cuando la marca está dentro del archivo (HU-32).
@@ -1246,7 +1377,9 @@
                 recognizing = null
               }
             }}
+            class="btn btn-compacto"
           >
+            <Icono nombre="ocr" />
             {recognizing === owner.id ? 'Leyendo…' : owner.text ? 'Releer texto' : 'Extraer texto'}
           </button>
         {/if}
@@ -1264,9 +1397,28 @@
               editingId = null
             }
           }}
+          class="btn btn-compacto"
         >
+          <Icono nombre="editar" />
           {editingId === owner.id ? 'Abriendo…' : 'Anotar'}
         </button>
+        <!--
+          «Editar código» solo sale en las imágenes que Snat fabricó desde
+          código (HU-39): son las únicas que llevan el texto del que salieron, y
+          por tanto las únicas en las que cambiar una línea y volver a dibujar
+          la imagen significa algo.
+        -->
+        {#if owner.snippet !== null}
+          <button
+            type="button"
+            class="btn btn-compacto"
+            title="Abre el código de esta imagen para cambiarlo y volver a dibujarla"
+            onclick={() => oneditcode(owner.id, owner.snippet ?? '')}
+          >
+            <Icono nombre="codigo" />
+            Editar código
+          </button>
+        {/if}
         <button
           type="button"
           title="Copiar la captura tal como se tomó, sin lo dibujado"
@@ -1279,7 +1431,9 @@
               await copyCapture(owner.path, owner.watermark === null)
               copiadoDetalle = true
             })}
+          class="btn btn-compacto"
         >
+          <Icono nombre="copiar" />
           Copiar original
         </button>
         <!--
@@ -1300,28 +1454,48 @@
                 await copyEdited(owner.id)
                 copiadoDetalle = true
               })}
+            class="btn btn-compacto"
           >
+            <Icono nombre="copiar" />
             Copiar editado
           </button>
         {/if}
-        <button type="button" onclick={() => act(() => openPath(owner.path))}>Abrir</button>
-        <button type="button" onclick={() => act(() => revealInExplorer(owner.path))}>
-          Ver en la carpeta
-        </button>
-        {#if copiadoDetalle}
-          <span class="copiado-aviso" role="status">Copiada</span>
-        {/if}
         <button
           type="button"
-          class="danger"
+          class="btn btn-compacto"
+          onclick={() => act(() => openPath(owner.path))}
+        >
+          <Icono nombre="abrir" />
+          Abrir
+        </button>
+        <button
+          type="button"
+          class="btn btn-compacto"
+          onclick={() => act(() => revealInExplorer(owner.path))}
+        >
+          <Icono nombre="carpeta" />
+          Ver en la carpeta
+        </button>
+        <button
+          type="button"
+          class="btn btn-compacto btn-peligro"
           title="La quita de la biblioteca; el archivo se queda donde está"
           onclick={() => {
             openId = null
             void act(() => forgetCapture(owner.id, false))
           }}
         >
+          <Icono nombre="quitar" />
           Quitar del índice
         </button>
+        <!--
+          El aviso va el último, no junto a los botones de copiar: aparece y
+          desaparece, y en medio de la fila empujaba de sitio a «Quitar del
+          índice», que es el botón que menos debe moverse de todos.
+        -->
+        {#if copiadoDetalle}
+          <span class="copiado-aviso" role="status">Copiada</span>
+        {/if}
       </div>
     </aside>
   {/if}
@@ -1366,46 +1540,26 @@
     align-items: center;
   }
 
-  .search {
+  /* La lupa se superpone dentro del campo y el texto se aparta para dejarle
+     sitio. `pointer-events: none` para que pulsar sobre ella enfoque el campo. */
+  .buscador {
+    position: relative;
+    display: flex;
     flex: 1;
     min-width: 18ch;
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-  }
-
-  .chip {
-    display: inline-flex;
-    gap: var(--space-1);
     align-items: center;
-    padding: var(--space-1) var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
   }
 
-  .chip:hover {
-    color: var(--text-primary);
+  .buscador :global(.lupa) {
+    position: absolute;
+    left: var(--space-3);
+    color: var(--text-muted);
+    pointer-events: none;
   }
 
-  .chip.active {
-    background: color-mix(in srgb, var(--snat-red) 18%, transparent);
-    border-color: var(--snat-red);
-    color: var(--text-primary);
-  }
-
-  .clear {
-    padding: 0;
-    background: none;
-    border: none;
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  .search {
+    width: 100%;
+    padding-left: calc(var(--space-3) + 20px + var(--space-2));
   }
 
   /* Álbumes de proyecto (HU-31). */
@@ -1417,16 +1571,6 @@
     font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.06em;
-  }
-
-  /* Borrar archivos del disco no puede parecerse a las demás acciones. */
-  .chip.peligro {
-    border-color: var(--snat-red);
-    color: var(--snat-red);
-  }
-
-  .chip.peligro:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--snat-red) 16%, transparent);
   }
 
   .new-album {
@@ -1512,6 +1656,23 @@
     list-style: none;
   }
 
+  /* El pie de la rejilla: cuántas se ven y cómo pedir más (incidencia 0007). */
+  .mas {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: center;
+    grid-column: 1 / -1;
+    padding: var(--space-3) 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .centinela {
+    width: 1px;
+    height: 1px;
+  }
+
   .card {
     position: relative;
     display: flex;
@@ -1591,6 +1752,10 @@
   }
 
   .missing {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    align-items: center;
     color: var(--text-muted);
     font-size: var(--text-xs);
   }
@@ -1607,6 +1772,8 @@
     font-size: var(--text-xs);
   }
 
+  /* Ya no es el carácter ★ sino un icono, así que no lleva tamaño de letra:
+     el botón se ciñe al dibujo y el color lo hereda el `currentColor`. */
   .star {
     padding: 0;
     background: none;
@@ -1621,6 +1788,9 @@
   }
 
   .tags {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
     margin: 0;
     color: var(--text-muted);
     font-size: var(--text-xs);
@@ -1724,49 +1894,13 @@
     margin-top: var(--space-2);
   }
 
-  .actions button {
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  .actions button:hover {
-    border-color: var(--snat-red);
-  }
-
-  .actions .danger:hover {
-    color: var(--snat-red-text);
-  }
-
-  .note,
-  .placeholder {
+  .note {
     color: var(--text-secondary);
   }
 
+  /* El aspecto lo pone `.vacio`. Lo propio de este es ocupar el hueco que queda
+     bajo las barras de filtro, en vez de ceñirse a su contenido. */
   .placeholder {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: center;
     flex: 1;
-    padding: var(--space-6);
-    background: var(--surface-1);
-    border: 1px dashed var(--line-strong);
-    border-radius: var(--radius-lg);
-    text-align: center;
-  }
-
-  .placeholder p {
-    margin: 0;
-  }
-
-  .placeholder .hint {
-    max-width: 46ch;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
   }
 </style>

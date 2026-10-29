@@ -6,6 +6,7 @@
    * y porque el usuario necesita ver de un vistazo cuánto le queda para colocar
    * lo que va a capturar.
    */
+  import Icono from './icons/Icono.svelte'
   import { cancelCountdown } from './ipc'
 
   interface Props {
@@ -31,8 +32,9 @@
     <span class="digit data">{secondsLeft}</span>
   {/key}
   <p class="label">Capturando en…</p>
-  <button type="button" onclick={() => cancelCountdown()}>
-    Cancelar <span class="key">Esc</span>
+  <button type="button" class="btn" onclick={() => cancelCountdown()}>
+    <Icono nombre="cerrar" />
+    Cancelar <span class="tecla">Esc</span>
   </button>
 </div>
 
@@ -74,27 +76,14 @@
     color: var(--text-secondary);
   }
 
+  /* Sobre el velo de la cuenta atrás el botón va sin relleno, para no competir
+     con la cifra. Lo demás lo pone `.btn`. */
   button {
     margin-top: var(--space-4);
-    padding: var(--space-2) var(--space-4);
     background: transparent;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
   }
 
-  button:hover {
-    border-color: var(--snat-red);
-    color: var(--text-primary);
-  }
-
-  .key {
+  .tecla {
     margin-left: var(--space-1);
-    padding: 1px 5px;
-    border: 1px solid var(--line-strong);
-    border-radius: 3px;
-    font-family: var(--font-data);
-    font-size: var(--text-xs);
   }
 </style>

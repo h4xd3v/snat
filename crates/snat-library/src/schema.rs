@@ -155,10 +155,69 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE captures ADD COLUMN edited TEXT;
     ",
+    // v7 — el código del que salió una imagen de código (HU-39).
+    //
+    // # Por qué una imagen necesita guardar texto
+    //
+    // Una imagen de código se fabrica: se escribe el código, se elige lenguaje,
+    // tema y marco, y Snat dibuja el PNG. El PNG son píxeles, y de los píxeles
+    // no se saca el texto de vuelta: sin esta columna, cambiar una línea
+    // obligaría a volver a teclear el fragmento entero.
+    //
+    // Guarda el fragmento en JSON —código, lenguaje, tema, marco, título y las
+    // medidas—, que es justo lo que hace falta para volver a dibujar la misma
+    // imagen. Es la misma decisión que la v5 tomó con el documento del editor, y
+    // por el mismo motivo: lo que se guarda es **de dónde sale** la imagen, no
+    // la imagen.
+    //
+    // # Por qué aquí y no dentro del archivo
+    //
+    // Se consultó. Dentro del PNG la imagen sería autosuficiente —se podría
+    // llevar a otro equipo y seguir editándola—, pero cualquiera con el archivo
+    // leería el código aunque la imagen lo tuviera tapado, y la galería tendría
+    // que abrir y decodificar cada PNG para saber cuáles llevan código. En la
+    // biblioteca la pregunta «¿esta se puede editar?» es una columna.
+    "
+    ALTER TABLE captures ADD COLUMN snippet TEXT;
+    ",
 ];
 
 /// Versión del esquema que entiende este binario.
 pub const VERSION: u32 = STEPS.len() as u32;
+
+/// Comprueba que el esquema sea el de este binario, **sin migrar nada**.
+///
+/// Es lo que necesita quien abre la biblioteca en solo lectura (el servidor
+/// MCP): migrar es escribir, y escribir en el índice del usuario desde un
+/// proceso que prometió no hacerlo sería peor que no abrirlo. Y hay un daño
+/// concreto detrás: una migración desde un binario más nuevo dejaría el archivo
+/// en una versión que el Snat instalado **rechaza abrir**, así que la galería
+/// del usuario se quedaría vacía por haber leído su biblioteca.
+///
+/// # Errors
+///
+/// Devuelve [`crate::LibraryError::Corrupt`] si el archivo es de una versión
+/// distinta de la que este binario entiende, diciendo cuál en cada caso.
+pub fn check(connection: &Connection) -> Result<()> {
+    let current: u32 =
+        connection.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? as u32;
+
+    if current == VERSION {
+        return Ok(());
+    }
+
+    Err(crate::LibraryError::Corrupt {
+        id: 0,
+        reason: if current > VERSION {
+            format!("la biblioteca es de la versión {current} y esto entiende hasta la {VERSION}")
+        } else {
+            format!(
+                "la biblioteca está en la versión {current} y esto espera la {VERSION}: ábrela \
+                 una vez con Snat, que es quien migra"
+            )
+        },
+    })
+}
 
 /// Deja la conexión lista para usarse: opciones, esquema y migraciones.
 ///

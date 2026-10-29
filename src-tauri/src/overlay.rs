@@ -139,6 +139,13 @@ fn build_window(app: &AppHandle, context: &OverlayContext, bounds: Rect) -> Resu
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
+        // Sin sombra (incidencia 0008). En Windows, una ventana sin decoración
+        // **con** sombra —que es lo que Tauri pone por defecto— lleva un marco
+        // invisible por el que Windows atiende el ratón como si fuera un borde
+        // para redimensionar: en esa franja, pegada al lado izquierdo, el
+        // puntero «se escapaba» del overlay y no se podía empezar a seleccionar.
+        // La ventana del lápiz ya lo quitaba por otro motivo; aquí es por este.
+        .shadow(false)
         // El overlay es de pantalla completa por definición; el gestor de
         // ventanas no debe reposicionarlo ni centrarlo.
         .position(f64::from(bounds.x), f64::from(bounds.y))

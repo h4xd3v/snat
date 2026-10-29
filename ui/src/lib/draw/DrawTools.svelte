@@ -8,6 +8,7 @@
    */
   import { emit } from '@tauri-apps/api/event'
 
+  import Icono from '../icons/Icono.svelte'
   import { closeScreenDraw, setScreenDrawing } from '../ipc'
 
   /** Paleta de la guía de estilo, más los colores que se leen sobre cualquier fondo. */
@@ -87,9 +88,11 @@
   </div>
 
   <button type="button" class="ghost" title="Quita todo lo dibujado" onclick={() => emit('snat://draw-clear')}>
+    <Icono nombre="borrar" />
     Borrar
   </button>
   <button type="button" class="ghost" title="Cerrar el lápiz (Esc)" onclick={() => closeScreenDraw()}>
+    <Icono nombre="cerrar" />
     Salir
   </button>
 </div>
@@ -108,6 +111,31 @@
     overflow: hidden;
   }
 
+  /*
+   * Si falta sitio, lo que se encoge son los colores y los grosores. Nunca
+   * «Salir».
+   *
+   * Esta barra vive en una ventana de ancho fijo que recorta lo que sobra
+   * (`overflow: hidden`), y en una fila lo que sobra es lo último: el botón de
+   * salir. Pasó: al ponerle iconos a «Borrar» y «Salir» el contenido creció por
+   * encima del ancho de la ventana y «Salir» se quedó fuera, dejando el lápiz sin
+   * forma de cerrarse.
+   *
+   * Con esto no puede repetirse, y además cubre el escalado de Windows: la
+   * ventana se dimensiona en píxeles físicos y el CSS cuenta en lógicos, así que
+   * al 150 % la barra tiene un tercio menos de ancho del que parece.
+   */
+  .toggle,
+  .ghost {
+    flex: none;
+  }
+
+  .swatches,
+  .widths {
+    min-width: 0;
+    overflow: hidden;
+  }
+
   button {
     background: transparent;
     border: 1px solid transparent;
@@ -117,9 +145,21 @@
   }
 
   .toggle {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
     padding: var(--space-1) var(--space-3);
     border-color: var(--line-strong);
     white-space: nowrap;
+  }
+
+  /* Como la barra del editor: esta flota sobre el escritorio y la densidad es a
+     propósito, así que no usa el `.btn-sutil` general. */
+  .ghost {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
+    padding: var(--space-1) var(--space-2);
   }
 
   .toggle.on {
@@ -165,10 +205,6 @@
 
   .width.active span {
     background: var(--snat-red);
-  }
-
-  .ghost {
-    padding: var(--space-1) var(--space-2);
   }
 
   .ghost:hover {

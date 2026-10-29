@@ -19,6 +19,7 @@ import {
   type CompositionTemplate,
   type Config,
   type FinishedRecording,
+  type ImagenDeCodigo,
   type ImportSummary,
   type LibraryQuery,
   type Logo,
@@ -579,6 +580,41 @@ export function discardEdits(id: number): Promise<void> {
   return call<void>('discard_edits', { id })
 }
 
+// --- Imágenes de código (HU-39) ---
+
+/**
+ * Guarda la imagen de un bloque de código y la anota en la biblioteca.
+ *
+ * Con `captureId` se **reescribe** esa imagen: el mismo archivo y la misma
+ * ficha, con sus etiquetas y su favorito. Sin él, se crea una nueva.
+ *
+ * El PNG viaja como cuerpo binario, igual que `exportEdited` y por lo mismo. El
+ * fragmento de código va aparte, en [`saveSnippet`]: una petición con cuerpo
+ * binario no admite además argumentos con nombre.
+ */
+export async function saveCodeImage(
+  png: Uint8Array,
+  captureId: number | null,
+): Promise<ImagenDeCodigo> {
+  try {
+    return await invoke<ImagenDeCodigo>('save_code_image', png, {
+      headers: { 'x-snat-capture-id': captureId === null ? '' : String(captureId) },
+    })
+  } catch (error) {
+    throw toAppError(error)
+  }
+}
+
+/**
+ * Guarda el fragmento de código del que salió una imagen (HU-39).
+ *
+ * Es lo que permite reabrirla y editar el texto. `null` deja la imagen como una
+ * captura cualquiera: seguirá en la galería, pero sin código que editar.
+ */
+export function saveSnippet(id: number, snippet: string | null): Promise<void> {
+  return call<void>('save_snippet', { id, snippet })
+}
+
 /** Los logos guardados para la marca de agua (HU-32). */
 export function listLogos(): Promise<Logo[]> {
   return call<Logo[]>('list_logos', {})
@@ -637,6 +673,16 @@ export function revealInExplorer(path: string): Promise<void> {
  */
 export function copyCapture(path: string, applyWatermark: boolean): Promise<void> {
   return call<void>('copy_capture', { path, applyWatermark })
+}
+
+/**
+ * Deja un texto en el portapapeles, como la ruta de una captura.
+ *
+ * Por el backend y no por `navigator.clipboard`: el WebView no lo ofrece en
+ * este origen.
+ */
+export function copyText(text: string): Promise<void> {
+  return call<void>('copy_text', { text })
 }
 
 /**

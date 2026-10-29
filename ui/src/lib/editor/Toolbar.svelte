@@ -1,8 +1,19 @@
 <script lang="ts">
   /** Barra del editor: herramienta, estilo, historial y salida. */
+  import Icono from '../icons/Icono.svelte'
+  import { pathDelSello } from './sellos'
+  import type { NombreDeIcono } from '../icons/nombres.generated'
   import type { ExportTargets } from '../ipc'
   import type { SimplifyDetail } from '../types'
-  import type { Effects, RegionMode, StampGlyph, Style, Tool } from './model'
+  import {
+    MAX_VIEW_ZOOM,
+    stepViewZoom,
+    type Effects,
+    type RegionMode,
+    type StampGlyph,
+    type Style,
+    type Tool,
+  } from './model'
 
   interface Props {
     tool: Tool
@@ -11,6 +22,8 @@
     canUndo: boolean
     canRedo: boolean
     hasSelection: boolean
+    /** Qué tipo de anotación está seleccionada, para enseñar sus opciones. */
+    selectedKind: Tool | null
     /** `true` si no hay ninguna anotación todavía. */
     empty: boolean
     /** Qué se está haciendo con la zona elegida, si es que hay algo. */
@@ -48,7 +61,20 @@
     onsimplify: () => void
     /** Copiar la captura tal como se tomó, sin lo dibujado (HU-34). */
     oncopyoriginal: () => void
+    /** Ampliación de la vista sobre el ajuste a la ventana; 1 = cabe entera (HU-36). */
+    vista: number
+    onvista: (vista: number) => void
+    /** Volver a la imagen entera en la ventana (HU-36). */
+    onfitview: () => void
     onclose: () => void
+    /**
+     * Ruta del archivo en disco, o `null` si la captura todavía no se ha guardado.
+     *
+     * La barra solo la necesita para saber si enseña «Copiar ruta»: el texto de la
+     * ruta se lee bajo la imagen, que es donde cabe entera.
+     */
+    rutaDelArchivo: string | null
+    oncopypath: () => void
   }
 
   let {
@@ -58,6 +84,7 @@
     canUndo,
     canRedo,
     hasSelection,
+    selectedKind,
     empty,
     ontool,
     onstyle,
@@ -84,7 +111,12 @@
     ondetail,
     onsimplify,
     oncopyoriginal,
+    vista,
+    onvista,
+    onfitview,
     onclose,
+    rutaDelArchivo,
+    oncopypath,
   }: Props = $props()
 
   /** Los tres niveles de simplificación, del más fino al más grueso. */
@@ -95,21 +127,56 @@
   ]
 
   /**
-   * Herramientas en el orden en que se usan: primero elegir, luego señalar,
-   * luego encuadrar, luego explicar.
+   * Herramientas en el orden en que se usan: elegir, señalar, encuadrar,
+   * explicar, enseñar de cerca.
+   *
+   * # El sello y el resaltador estaban en el grupo de al lado
+   *
+   * Vivían en [`MASKS`], el grupo «Ocultar», y ninguno de los dos oculta nada:
+   * un sello pone un icono encima y un resaltador deja leer lo de debajo —es
+   * justo lo que lo distingue de tapar—. Estaban ahí por cómo se fueron
+   * añadiendo, no por lo que hacen, y el resultado era que la barra agrupaba
+   * por casualidad: cinco iconos seguidos en los que dos marcan y tres esconden.
    */
-  const TOOLS: { id: Tool; label: string; hint: string; glyph: string }[] = [
-    { id: 'select', label: 'Seleccionar', hint: 'Mover y redimensionar (V)', glyph: '⬉' },
-    { id: 'arrow', label: 'Flecha', hint: 'Señalar algo concreto (A)', glyph: '↗' },
-    { id: 'line', label: 'Línea', hint: 'Subrayar o tachar (L)', glyph: '╱' },
-    { id: 'rect', label: 'Rectángulo', hint: 'Encuadrar una zona (R)', glyph: '▭' },
-    { id: 'ellipse', label: 'Elipse', hint: 'Rodear un detalle (E)', glyph: '◯' },
-    { id: 'text', label: 'Texto', hint: 'Escribir una nota (T)', glyph: 'T' },
+  const TOOLS: { id: Tool; label: string; hint: string; icono: NombreDeIcono }[] = [
+    // Elegir.
+    { id: 'select', label: 'Seleccionar', hint: 'Mover y redimensionar (V)', icono: 'seleccionar' },
+
+    // Señalar.
+    { id: 'arrow', label: 'Flecha', hint: 'Señalar algo concreto (A)', icono: 'flecha' },
+    { id: 'line', label: 'Línea', hint: 'Subrayar o tachar (L)', icono: 'linea' },
+
+    // Encuadrar: las tres se dibujan arrastrando sobre una zona.
+    { id: 'rect', label: 'Rectángulo', hint: 'Encuadrar una zona (R)', icono: 'rectangulo' },
+    { id: 'ellipse', label: 'Elipse', hint: 'Rodear un detalle (E)', icono: 'elipse' },
+    {
+      id: 'highlight',
+      label: 'Resaltador',
+      hint: 'Resalta sin tapar (H): el texto de debajo se sigue leyendo',
+      icono: 'resaltar',
+    },
+
+    // Explicar: las tres ponen algo encima que no estaba en la captura.
+    { id: 'text', label: 'Texto', hint: 'Escribir una nota (T)', icono: 'texto' },
     {
       id: 'step',
       label: 'Paso',
       hint: 'Marca numerada; cada clic pone la siguiente (S)',
-      glyph: '①',
+      icono: 'pasos',
+    },
+    {
+      id: 'stamp',
+      label: 'Sello',
+      hint: 'Pone un icono de un clic (M): visto, aspa, aviso o estrella',
+      icono: 'sello',
+    },
+
+    // Enseñar de cerca.
+    {
+      id: 'magnify',
+      label: 'Lupa',
+      hint: 'Encuadra una zona pequeña y aparece ampliada al lado (Z)',
+      icono: 'lupa',
     },
   ]
 
@@ -119,36 +186,33 @@
    * La redacción va la última y es la que la interfaz recomienda: es la única
    * que garantiza que lo tapado no se puede recuperar. Ver `Mask` en el modelo.
    */
-  const MASKS: { id: Tool; label: string; hint: string; glyph: string }[] = [
-    {
-      id: 'stamp',
-      label: 'Sello',
-      hint: 'Pone un icono de un clic (M): visto, aspa, aviso o estrella',
-      glyph: '✔',
-    },
-    {
-      id: 'highlight',
-      label: 'Resaltador',
-      hint: 'Resalta sin tapar (H): el texto de debajo se sigue leyendo',
-      glyph: '▬',
-    },
+  /**
+   * Lo que **esconde** información, de lo más débil a lo único seguro.
+   *
+   * Ese orden es el mensaje: difuminar y pixelar transforman los píxeles y se
+   * han publicado ataques que recuperan textos cortos; tapar los sustituye. El
+   * aviso que sale debajo de la barra al elegir uno de los dos primeros dice
+   * exactamente eso, y tenerlos en este orden hace que «Tapar» sea el final del
+   * camino y no una opción más perdida entre las otras.
+   */
+  const MASKS: { id: Tool; label: string; hint: string; icono: NombreDeIcono }[] = [
     {
       id: 'blur',
       label: 'Difuminar',
       hint: 'Emborrona la zona (B). No garantiza que no se pueda recuperar',
-      glyph: '◍',
+      icono: 'difuminar',
     },
     {
       id: 'pixelate',
       label: 'Pixelar',
       hint: 'Cuadricula la zona (P). No garantiza que no se pueda recuperar',
-      glyph: '▩',
+      icono: 'pixelar',
     },
     {
       id: 'redact',
       label: 'Tapar',
       hint: 'Sustituye la zona por un bloque (X). La única opción segura',
-      glyph: '█',
+      icono: 'ocultar',
     },
   ]
 
@@ -179,15 +243,26 @@
     },
   ]
 
-  /** Los sellos disponibles, con el dibujo que los representa en la barra. */
-  const STAMPS: { id: StampGlyph; label: string; glyph: string }[] = [
-    { id: 'tick', label: 'Visto', glyph: '✔' },
-    { id: 'cross', label: 'Aspa', glyph: '✘' },
-    { id: 'warning', label: 'Aviso', glyph: '⚠' },
-    { id: 'star', label: 'Estrella', glyph: '★' },
+  /**
+   * Los sellos disponibles.
+   *
+   * El dibujo no se escribe aquí: sale de `pathDelSello`, el mismo sitio del que
+   * lo saca el lienzo. Antes esta tabla llevaba el carácter Unicode de cada uno
+   * —`✔`, `✘`, `⚠`, `★`, `☠`— y no era la forma que se estampaba: el botón
+   * enseñaba el dibujo de la fuente que hubiera instalada, con otro grosor y otra
+   * caja, y lo que acababa en la imagen era este trazado. Ver `sellos.ts`.
+   */
+  const STAMPS: { id: StampGlyph; label: string }[] = [
+    { id: 'tick', label: 'Visto' },
+    { id: 'cross', label: 'Aspa' },
+    { id: 'warning', label: 'Aviso' },
+    { id: 'star', label: 'Estrella' },
+    { id: 'skull', label: 'Peligro' },
   ]
 
   const stamping = $derived(tool === 'stamp')
+  /** La opción de marco se enseña con la lupa elegida o una lupa seleccionada. */
+  const magnifying = $derived(tool === 'magnify' || selectedKind === 'magnify')
 
   /** Tamaños que se ofrecen, como porcentaje del original. */
   const ZOOMS = [0.25, 0.5, 1, 2]
@@ -221,8 +296,17 @@
     </div>
 
     <div class="group end" role="group" aria-label="Confirmar">
-      <button type="button" class="ghost" onclick={oncancelregion}>Cancelar (Esc)</button>
-      <button type="button" class="primary" disabled={!canApplyRegion} onclick={onapplyregion}>
+      <button type="button" class="ghost" onclick={oncancelregion}>
+        <Icono nombre="cerrar" />
+        Cancelar (Esc)
+      </button>
+      <button
+        type="button"
+        class="btn btn-primario btn-compacto"
+        disabled={!canApplyRegion}
+        onclick={onapplyregion}
+      >
+        <Icono nombre="hecho" />
         {regionMode === 'crop' ? 'Recortar' : 'Quitar'}
       </button>
     </div>
@@ -238,7 +322,7 @@
         aria-pressed={tool === item.id}
         onclick={() => ontool(item.id)}
       >
-        <span aria-hidden="true">{item.glyph}</span>
+        <Icono nombre={item.icono} />
       </button>
     {/each}
   </div>
@@ -254,7 +338,7 @@
         aria-pressed={tool === item.id}
         onclick={() => ontool(item.id)}
       >
-        <span aria-hidden="true">{item.glyph}</span>
+        <Icono nombre={item.icono} />
       </button>
     {/each}
   </div>
@@ -273,42 +357,6 @@
       ></button>
     {/each}
   </div>
-
-  {#if stamping}
-    <div class="group" role="group" aria-label="Sello">
-      {#each STAMPS as item (item.id)}
-        <button
-          type="button"
-          class="tool"
-          class:active={glyph === item.id}
-          title={item.label}
-          aria-label={item.label}
-          aria-pressed={glyph === item.id}
-          onclick={() => onglyph(item.id)}
-        >
-          {item.glyph}
-        </button>
-      {/each}
-    </div>
-  {/if}
-
-  {#if masking && tool !== 'redact'}
-    <div class="group" role="group" aria-label="Intensidad">
-      {#each STRENGTHS as amount (amount)}
-        <button
-          type="button"
-          class="width"
-          class:active={style.maskStrength === amount}
-          title="Intensidad {amount}"
-          aria-label="Intensidad {amount}"
-          aria-pressed={style.maskStrength === amount}
-          onclick={() => onstyle({ ...style, maskStrength: amount })}
-        >
-          <span class="bar" style="height: {Math.min(amount / 2, 14)}px"></span>
-        </button>
-      {/each}
-    </div>
-  {/if}
 
   <div class="group" role="group" aria-label="Grosor">
     {#each WIDTHS as width (width)}
@@ -335,6 +383,71 @@
     </label>
   </div>
 
+  <!--
+    Grosor va pegado a Color, y los grupos que aparecen y desaparecen —sello,
+    marco de la lupa, intensidad— detrás de los dos.
+
+    Estaba al revés: los contextuales se metían **entre** Color y Grosor, así
+    que elegir el sello empujaba el grosor a otro sitio de la barra y había que
+    volver a buscarlo. Lo que cambia de sitio tiene que ser lo de la derecha,
+    nunca lo que ya estaba.
+  -->
+  {#if stamping}
+    <div class="group" role="group" aria-label="Sello">
+      {#each STAMPS as item (item.id)}
+        <button
+          type="button"
+          class="tool"
+          class:active={glyph === item.id}
+          title={item.label}
+          aria-label={item.label}
+          aria-pressed={glyph === item.id}
+          onclick={() => onglyph(item.id)}
+        >
+          <!--
+            `viewBox="-1 -1 2 2"` es el cuadrado en el que piensa `trazaElSello`, y
+            sin `fill-rule`: los huecos están calados por sentido de giro, que es
+            lo que resuelve la regla `nonzero` de por defecto.
+          -->
+          <svg class="sello" viewBox="-1 -1 2 2" aria-hidden="true" focusable="false">
+            <path d={pathDelSello(item.id)} fill="currentColor" />
+          </svg>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if magnifying}
+    <div class="group" role="group" aria-label="Lupa">
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={style.magnifierFrame ?? true}
+          onchange={(e) => onstyle({ ...style, magnifierFrame: e.currentTarget.checked })}
+        />
+        <span>Marco</span>
+      </label>
+    </div>
+  {/if}
+
+  {#if masking && tool !== 'redact'}
+    <div class="group" role="group" aria-label="Intensidad">
+      {#each STRENGTHS as amount (amount)}
+        <button
+          type="button"
+          class="width"
+          class:active={style.maskStrength === amount}
+          title="Intensidad {amount}"
+          aria-label="Intensidad {amount}"
+          aria-pressed={style.maskStrength === amount}
+          onclick={() => onstyle({ ...style, maskStrength: amount })}
+        >
+          <span class="bar" style="height: {Math.min(amount / 2, 14)}px"></span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
   <div class="group" role="group" aria-label="Imagen">
     <button
       type="button"
@@ -342,6 +455,7 @@
       title="Quedarse solo con una parte de la captura (C)"
       onclick={() => onregion('crop')}
     >
+      <Icono nombre="region" />
       Recortar…
     </button>
     <button
@@ -351,6 +465,7 @@
       title="Quitar algo de la captura rellenando con lo que lo rodea (Q)"
       onclick={() => onregion('heal')}
     >
+      <Icono nombre="quitar" />
       Quitar objeto…
     </button>
     <button
@@ -360,14 +475,31 @@
       title="Sustituir el contenido por bloques de color, para ilustrar sin enseñar datos (HU-19)"
       onclick={onsimplify}
     >
+      <Icono nombre="simplificar" />
       Simplificar
     </button>
+    <!--
+      El nivel va pegado a «Simplificar», que es lo único que lo usa. Estaba al
+      final del grupo, con «Girar», el tamaño y el lienzo por medio: un
+      desplegable suelto que no decía de qué era.
+    -->
+    <select
+      aria-label="Nivel de simplificación"
+      title="Cuánto se agrupa: de una pieza por palabra a una por panel"
+      value={detail}
+      onchange={(e) => ondetail(e.currentTarget.value as SimplifyDetail)}
+    >
+      {#each DETAILS as item (item.id)}
+        <option value={item.id}>{item.label}</option>
+      {/each}
+    </select>
     <button
       type="button"
       class="ghost"
       title="Gira la imagen un cuarto de vuelta a la derecha; las anotaciones giran con ella"
       onclick={onrotate}
     >
+      <Icono nombre="girar" />
       Girar{turns === 0 ? '' : ` (${turns * 90}°)`}
     </button>
     <select
@@ -390,16 +522,43 @@
         <option value={String(step)}>{step === 0 ? 'Sin margen' : `Margen ${step}`}</option>
       {/each}
     </select>
-    <select
-      aria-label="Nivel de simplificación"
-      title="Cuánto se agrupa: de una pieza por palabra a una por panel"
-      value={detail}
-      onchange={(e) => ondetail(e.currentTarget.value as SimplifyDetail)}
+  </div>
+
+  <!--
+    Acercarse para editar (HU-36). Es de la vista, no de la imagen: el «Tamaño»
+    de arriba cambia lo que se exporta y esto solo cuánto se ve. Por eso va en
+    su propio grupo y con otro nombre, para que no se confundan.
+  -->
+  <div class="group" role="group" aria-label="Vista">
+    <button
+      type="button"
+      class="ghost"
+      disabled={vista <= 1}
+      title="Alejar la vista (Ctrl y menos, o Ctrl y rueda)"
+      aria-label="Alejar"
+      onclick={() => onvista(stepViewZoom(vista, 'out'))}
     >
-      {#each DETAILS as item (item.id)}
-        <option value={item.id}>{item.label}</option>
-      {/each}
-    </select>
+      −
+    </button>
+    <button
+      type="button"
+      class="ghost vista"
+      disabled={vista <= 1}
+      title="Volver a ver la imagen entera (Ctrl y cero)"
+      onclick={onfitview}
+    >
+      {Math.round(vista * 100)} %
+    </button>
+    <button
+      type="button"
+      class="ghost"
+      disabled={vista >= MAX_VIEW_ZOOM}
+      title="Acercar la vista para editar con detalle (Ctrl y más, o Ctrl y rueda)"
+      aria-label="Acercar"
+      onclick={() => onvista(stepViewZoom(vista, 'in'))}
+    >
+      +
+    </button>
   </div>
 
   <div class="group" role="group" aria-label="Acabado">
@@ -428,9 +587,11 @@
 
   <div class="group" role="group" aria-label="Historial">
     <button type="button" class="ghost" disabled={!canUndo} onclick={onundo} title="Deshacer (Ctrl+Z)">
+      <Icono nombre="deshacer" />
       Deshacer
     </button>
     <button type="button" class="ghost" disabled={!canRedo} onclick={onredo} title="Rehacer (Ctrl+Y)">
+      <Icono nombre="rehacer" />
       Rehacer
     </button>
     <button
@@ -440,6 +601,7 @@
       onclick={ondelete}
       title="Borrar la anotación seleccionada (Supr)"
     >
+      <Icono nombre="borrar" />
       Borrar
     </button>
   </div>
@@ -454,8 +616,25 @@
 
   <div class="group end" role="group" aria-label="Salida">
     <button type="button" class="ghost" onclick={onclose} title="Volver sin exportar (Esc)">
+      <Icono nombre="cerrar" />
       Cerrar
     </button>
+    <!--
+      «Copiar ruta» vive aquí y no bajo la imagen, donde estaba: es una acción, y
+      las acciones de esta pantalla están todas en esta barra. Abajo se queda la
+      ruta para leerla y seleccionarla, que es lo que necesita sitio.
+    -->
+    {#if rutaDelArchivo !== null}
+      <button
+        type="button"
+        class="ghost"
+        onclick={oncopypath}
+        title="Copiar la ruta del archivo"
+      >
+        <Icono nombre="copiar-ruta" />
+        Copiar ruta
+      </button>
+    {/if}
     <!--
       Dos «copiar», no uno (HU-34). Lo normal es querer la anotada, pero a
       veces hace falta pegar la captura limpia sin deshacer lo dibujado; antes
@@ -463,27 +642,32 @@
     -->
     <button
       type="button"
+      class="btn btn-compacto"
       disabled={busy}
       onclick={oncopyoriginal}
       title="Copiar la captura tal como se tomó, sin lo dibujado"
     >
+      <Icono nombre="copiar" />
       Copiar original
     </button>
     <button
       type="button"
+      class="btn btn-compacto"
       disabled={busy}
       onclick={() => onexport({ save: false, clipboard: true })}
       title="Copiar la imagen con las anotaciones al portapapeles"
     >
+      <Icono nombre="copiar" />
       Copiar editado
     </button>
     <button
       type="button"
-      class="primary"
+      class="btn btn-primario btn-compacto"
       disabled={busy}
       onclick={() => onexport({ save: true, clipboard: false })}
       title={empty ? 'Guarda la captura tal cual, sin anotaciones' : 'Guardar la imagen anotada'}
     >
+      <Icono nombre="guardar" />
       {busy ? 'Guardando…' : 'Guardar'}
     </button>
   </div>
@@ -526,10 +710,18 @@
     color: var(--text-secondary);
   }
 
+  /* 32 px para un icono de 24 con 4 px de aire por lado. Antes eran 30 y un
+     glifo de texto; con el icono de Fluent dentro quedaba demasiado justo. */
   .tool {
-    width: 30px;
-    height: 30px;
-    font-size: var(--text-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    /* Para los botones de herramienta da igual, que dentro llevan un SVG. Es por
+       los sellos: su glifo (✔ ✘ ⚠ ★ ☠) sí es texto, porque es el dibujo que se
+       estampa en la imagen y no cromo de la interfaz. */
+    font-size: var(--text-base);
     line-height: 1;
   }
 
@@ -543,6 +735,13 @@
     background: color-mix(in srgb, var(--snat-red) 18%, transparent);
     border-color: var(--snat-red);
     color: var(--text-primary);
+  }
+
+  /* El sello se pinta a 18 px dentro del botón de 32: es un dibujo macizo, y a
+     24 como los iconos de trazo pesaba demasiado al lado de ellos. */
+  .sello {
+    width: 18px;
+    height: 18px;
   }
 
   .swatch {
@@ -606,7 +805,12 @@
     white-space: nowrap;
   }
 
+  /* El fantasma de la barra es más apretado que el `.btn-sutil` general: esta
+     superficie tiene veinte controles en una fila y la densidad es a propósito. */
   .ghost {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
     padding: var(--space-1) var(--space-2);
     font-size: var(--text-sm);
   }
@@ -627,25 +831,6 @@
   select:hover {
     color: var(--text-primary);
     border-color: var(--line-strong);
-  }
-
-  .end button:not(.ghost) {
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface-1);
-    border-color: var(--line-strong);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  .end .primary {
-    background: var(--action);
-    border-color: transparent;
-    color: var(--snat-bone);
-    font-weight: 600;
-  }
-
-  .end .primary:hover:not(:disabled) {
-    background: var(--action-hover);
   }
 
   button:disabled {

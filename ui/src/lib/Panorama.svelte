@@ -11,6 +11,7 @@
    * preguntar sin miedo: los que no aportan nada se descartan solos, así que el
    * usuario solo tiene que desplazar a su ritmo y pulsar «Terminar».
    */
+  import Icono from './icons/Icono.svelte'
   import {
     cancelPanorama,
     finishPanorama,
@@ -117,8 +118,10 @@
         type="button"
         disabled={busy || status.frames < 3}
         title="Quita el último fotograma sin empezar de cero"
+        class="btn btn-compacto"
         onclick={() => run(async () => (status = await panoramaUndo()))}
       >
+        <Icono nombre="deshacer" />
         Quitar el último
       </button>
       <button
@@ -129,25 +132,42 @@
             await cancelPanorama()
             status = null
           })}
+        class="btn btn-compacto"
       >
+        <Icono nombre="cerrar" />
         Cancelar
       </button>
-      <button type="button" class="primary" disabled={busy} onclick={finish}>
+      <button
+        type="button"
+        class="btn btn-primario btn-compacto"
+        disabled={busy}
+        onclick={finish}
+      >
+        <Icono nombre="hecho" />
         {busy ? 'Uniendo…' : 'Terminar'}
       </button>
     </div>
   </div>
 {:else if picking}
   <div class="picker">
-    <select bind:value={chosen} aria-label="Ventana de la panorámica">
+    <select class="campo" bind:value={chosen} aria-label="Ventana de la panorámica">
       {#each windows as window (window.id)}
         <option value={window.id}>{labelOf(window)}</option>
       {/each}
     </select>
-    <button type="button" class="primary" disabled={busy || chosen === null} onclick={begin}>
+    <button
+      type="button"
+      class="btn btn-primario btn-compacto"
+      disabled={busy || chosen === null}
+      onclick={begin}
+    >
+      <Icono nombre="panoramica" />
       Empezar
     </button>
-    <button type="button" onclick={() => (picking = false)}>Cancelar</button>
+    <button type="button" class="btn btn-compacto" onclick={() => (picking = false)}>
+      <Icono nombre="cerrar" />
+      Cancelar
+    </button>
 
     <p class="hint wide">
       Tú desplazas y Snat va uniendo. Funciona donde «Página completa…» no llega,
@@ -157,11 +177,13 @@
 {:else}
   <button
     type="button"
+    class="btn"
     onclick={() => {
       picking = true
       void refresh()
     }}
   >
+    <Icono nombre="panoramica" />
     Panorámica…
   </button>
 {/if}
@@ -205,47 +227,11 @@
     gap: var(--space-2);
   }
 
+  /* El aspecto del campo lo pone `.campo`; aquí solo cuánto sitio ocupa en la fila. */
   select {
     flex: 1;
     min-width: 16ch;
     max-width: 48ch;
-    padding: var(--space-2);
-    background: var(--surface-1);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  button {
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius);
-    color: var(--text-primary);
-    font-size: var(--text-sm);
-  }
-
-  button:hover:not(:disabled) {
-    border-color: var(--snat-red);
-  }
-
-  .primary {
-    background: var(--action);
-    border-color: transparent;
-    color: var(--snat-bone);
-    font-weight: 600;
-  }
-
-  .primary:hover:not(:disabled) {
-    background: var(--action-hover);
-  }
-
-  button:disabled {
-    background: var(--surface-1);
-    border-color: var(--line);
-    color: var(--text-muted);
-    cursor: not-allowed;
   }
 
   .hint {

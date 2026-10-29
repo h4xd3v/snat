@@ -28,6 +28,7 @@ pub mod capture;
 pub mod clipboard;
 pub mod collage;
 pub mod cursor;
+pub mod dpi;
 pub mod error;
 pub mod heal;
 pub mod monitor;
