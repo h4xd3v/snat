@@ -10,6 +10,148 @@ sube la menor; una corrección sola sube el parche; la mayor queda para cuando
 Snat deje de ser una vista previa. El instalador lleva la versión en el nombre,
 así que dos instaladores distintos no pueden llamarse igual.
 
+## 0.6.0 — 2026-11-23
+
+**Nuevo: iconografía mixta con Nerd Fonts Symbols (ADR 0022).** Pedido así:
+«una implementación de NerdFontsSymbolsOnly dentro de las diversas
+funcionalidades como mejora de UI/UX; en la interfaz general, de forma mixta,
+escogiendo el más idóneo para cada interfaz».
+
+Fluent sigue dibujando las acciones; Nerd Fonts pone lo que Fluent no tiene:
+
+- **Logotipo de la aplicación** en las capturas de ventana: en las tarjetas de
+  la biblioteca, en la ficha, en la vista de resultado y en el overlay al pasar
+  por una ventana. Chrome, Firefox, Edge, VS Code, Visual Studio, Terminal,
+  PowerShell, Explorador, Office, Teams, Slack, Discord y unas cuantas más; las
+  demás llevan un glifo genérico de aplicación. Los otros orígenes —región,
+  escritorio, página, código, importada, combinada— llevan también su icono.
+- **Logotipo del lenguaje** en las imágenes de código: junto al selector y en la
+  barra de título de la imagen.
+- **Glifos de terminal en las imágenes de código.** Si pegas la salida de una
+  terminal con Nerd Fonts —prompt de starship, Powerline, iconos de zellij o de
+  `ls`— la imagen los dibuja en vez de cuadrados. La fuente completa se carga
+  solo al entrar en esa pantalla.
+- Correo y enlace en «Enviar a», maletín para los espacios de trabajo,
+  calendario en el filtro de fechas, lupa y encajar en el visor, y una señal por
+  sección en Ajustes.
+
+Las cautelas que pedía la decisión anterior de no usar fuentes de iconos están
+puestas: la fuente va dentro del bundle recortada a los glifos que se usan,
+nunca pinta un carácter de relleno, y cada glifo lleva `aria-hidden` con texto
+al lado. Añadir un glifo es una línea en `assets/fonts/nerd/glifos.lista` y
+ejecutar `tools/nerd-gen.py`.
+
+## 0.5.3 — 2026-11-21
+
+**Corregido: dos capturas en el mismo segundo se pisaban (incidencia 0009).**
+Lo encontró una batería de pruebas externa sobre el MCP: la plantilla de nombre
+va al segundo, y la segunda captura sobrescribía a la primera sin aviso. Ahora
+quien va a escribir pide una ruta libre, y si la nominal está ocupada se añade
+` (2)`, ` (3)`… antes de la extensión, como hace el Explorador. Vale para la
+aplicación, el MCP, las imágenes de código y las grabaciones.
+
+**Corregido en el servidor MCP**, de la misma batería:
+
+- `arguments` que no era un objeto se tomaba como vacío y **capturaba la
+  pantalla** igual. Ahora es un error de protocolo antes de tocar nada.
+- Los filtros ilegibles de `buscar_capturas` se ignoraban en silencio. Ahora
+  cada herramienta declara qué argumentos admite y de qué tipo; lo que no
+  encaja —tipo, rango, propiedad desconocida— vuelve con `isError` diciendo qué
+  vale. `limite` va de 1 a 200 y `desde`/`hasta` tienen que ser RFC 3339.
+- Un lote JSON-RPC o un mensaje que no fuera un objeto se quedaba sin
+  respuesta. Ahora recibe su error.
+- `buscar_capturas` devuelve `coincidencias` y `hay_mas`, que es lo que hace
+  falta para paginar; `total_en_la_biblioteca` sigue, pero ya no es lo único.
+- Una línea con UTF-8 inválido cerraba el servidor; ahora se contesta con un
+  error y se sigue. Las líneas tienen tope de 16 MiB.
+- `extraer_texto` solo lee rutas locales de imagen, con el mismo error exista o
+  no el archivo. Los errores de región ya no enseñan el `Debug` de Rust.
+- `ancho_maximo` pasa a `lado_maximo` (el antiguo se sigue aceptando). El
+  `initialize` lleva `instructions` con la advertencia de privacidad, y las
+  herramientas llevan `title`, `annotations` y esquemas con valores por
+  defecto, rangos y descripciones en cada parámetro.
+
+## 0.5.2 — 2026-11-21
+
+**Nuevo: ver la galería en su versión editada (HU-34).** Pedido así: «quiero la
+opción de ver todas las imágenes pero con la preview de la edición en caso
+tuvieran». Un botón «Ediciones» junto a «Fecha»: encendido, cada captura con
+edición guardada enseña la miniatura de su versión editada, con un sello
+«Editada»; las demás salen como siempre. No es un filtro —se ven las mismas
+capturas— sino qué cara de cada una se mira. El visor abierto desde ahí arranca
+también en la editada.
+
+Por debajo, guardar una edición escribe ahora una **segunda miniatura**, la de
+la imagen aplanada, y la biblioteca la guarda junto a la del original
+(migración v9). Las ediciones guardadas por versiones anteriores no la tenían:
+la primera vez que se enciende la vista se rellenan solas y la galería se relee.
+Volver al original se lleva la imagen editada y su miniatura; borrar la captura,
+las dos miniaturas.
+
+## 0.5.1 — 2026-11-21
+
+**Nuevo: filtro por fechas en la biblioteca (HU-25).** Un botón «Fecha» junto a
+«Favoritas», con atajos relativos —última hora, hoy, ayer, últimos 7 y 30 días—
+y un rango a medida con dos campos. Se combina con el resto: texto, etiqueta,
+favoritas y espacio de trabajo. El «hasta» de un rango a medida es el día
+entero. El MCP lo acepta también, como `desde` y `hasta` en RFC 3339.
+
+**Nuevo: visor, para ver una captura entera sin abrir el editor (HU-25).**
+Hasta ahora, mirar una captura a tamaño real desde la galería obligaba a pasar
+por «Anotar», que monta el editor con todas sus herramientas. El visor se abre
+con la lupa de la esquina de cada tarjeta, con doble clic sobre la miniatura o
+con «Ver» en la ficha. Enseña la imagen encajada o a **tamaño real**, pasa a la
+anterior y a la siguiente con las flechas del teclado, y se cierra con Escape.
+
+Dentro del visor, en las capturas con edición guardada, se cambia entre la
+**versión original** y la **versión editada**; arranca en la editada, que es en
+la que se trabajó. Las dos van con la marca de agua pintada encima como capa,
+igual que las miniaturas, salvo en las capturas que ya la llevan dentro. Desde
+el visor se pasa a «Anotar» sin volver a la galería.
+
+Por debajo, el visor copia el archivo a la carpeta temporal igual que hace el
+editor: el WebView no tiene acceso a la carpeta de capturas, y no se le da.
+
+## 0.5.0 — 2026-11-21
+
+**Nuevo: espacios de trabajo, en lugar de álbumes (HU-31).** Pedido así: «que
+mejor exista la función de workspace que me permita trabajar bajo un espacio de
+trabajo para ver solo los items que tengo sobre mi espacio de trabajo; también
+una vista combinada de todos los workspaces como la actual, y la visualización
+segregada por workspace».
+
+Un espacio de trabajo es **dónde se está trabajando**, no una lista en la que se
+apunta después. Se elige en la cabecera —a la vista desde cualquier pestaña— y
+desde ese momento todo lo que entra en la biblioteca cae en él: las capturas de
+pantalla, las que llegan por atajo o desde la bandeja, las imágenes importadas y
+las de código. Una captura está en un espacio o en ninguno. Al cerrar Snat se
+sigue en el mismo espacio al volver.
+
+La biblioteca se mira de tres maneras, con tres botones fijos:
+
+- **Este espacio**: solo lo del espacio activo. Es la vista de trabajo y se abre
+  sola al activar uno.
+- **Todo**: la biblioteca entera mezclada por fecha, como hasta ahora.
+- **Por espacio**: la biblioteca entera separada en una sección por espacio, cada
+  una con su contador y su «Mostrar más», y al final las que no están en ninguno.
+  Desde cada sección se puede pasar a «Trabajar aquí».
+
+Crear un espacio lo activa. Para traer capturas anteriores: «Todo», marcarlas y
+«Mover a…», que ahora también ofrece «Sin espacio» (lo que antes era «sacar del
+álbum»). La ficha de detalle dice en qué espacio está cada captura.
+
+**Migración de la biblioteca (v8).** Cada álbum pasa a ser un espacio con el
+mismo nombre, y cada captura se queda en el **primer** álbum en que estaba. Una
+captura que estuviera en varios álbumes queda solo en el primero: con el modelo
+nuevo no puede estar en dos, y esa es la única información que se pierde.
+Ningún espacio queda activo tras migrar.
+
+**MCP:** herramienta nueva `listar_espacios` (qué espacios hay, cuántas capturas
+tiene cada uno y cuál está activo), y `buscar_capturas` acepta `espacio` y
+`sin_espacio`. Siguen siendo de solo lectura.
+
+El porqué del modelo está en [`docs/adr/0021`](docs/adr/0021-espacios-de-trabajo.md).
+
 ## 0.4.2 — 2026-10-26
 
 **La aplicación no cambia respecto a la 0.4.1.** Se publica para que el número

@@ -72,6 +72,22 @@ Escala: 12 / 13 / 15 / 20 / 28 px. Interlineado 1.5 en texto corrido.
 Las etiquetas de sección van en versalitas, 12 px, peso 600, `letter-spacing:
 0.14em`.
 
+## Iconografía
+
+Dos familias, una regla (ADR 0022):
+
+- **Fluent UI System Icons** para las acciones y el mobiliario: lo que se pulsa,
+  lo que navega, los estados vacíos. Sprite SVG, `<Icono>`, trazo `regular` y
+  `filled` para el estado activo. Ver `assets/icons/fluent/iconos.lista`.
+- **Nerd Fonts Symbols** para lo que es un logotipo o un símbolo que Fluent no
+  tiene: lenguajes, aplicaciones, marcas, destinos externos, y los glifos de
+  terminal dentro de las imágenes de código. `<Nerd>`, con la fuente recortada a
+  lo que se usa. Ver `assets/fonts/nerd/glifos.lista`.
+
+Si Fluent tiene un dibujo bueno para la idea, va Fluent. Los dos van siempre en
+el color del texto que acompañan y con `aria-hidden`: ningún icono es la única
+forma de entender una acción.
+
 ## Voz
 
 Frases cortas, en indicativo, sin exclamaciones. Los botones dicen lo que va a

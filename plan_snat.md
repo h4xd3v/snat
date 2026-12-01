@@ -129,10 +129,11 @@ snat/
 
 - HU-25 Biblioteca automática: toda captura se indexa en SQLite con fecha, aplicación de origen, dimensiones y miniatura; vista de galería con búsqueda y filtros.
 - HU-26 Etiquetas y favoritos.
-- HU-31 Álbumes de proyecto y borrado en lote: agrupar capturas en álbumes con nombre,
-  ver solo las de uno, y marcar varias a la vez para quitarlas del índice o borrarlas.
-  **Pendiente.** Solapa en parte con las etiquetas de HU-26, que ya agrupan y filtran;
-  lo que hoy no existe es el borrado en lote ni el álbum como objeto con nombre y orden.
+- HU-31 Espacios de trabajo y borrado en lote: trabajar dentro de un espacio con nombre
+  —lo que se capture cae en él y la galería enseña solo lo suyo—, ver la biblioteca entera
+  mezclada o segregada por espacio, y marcar varias a la vez para quitarlas del índice o
+  borrarlas. **Hecha.** Nació como «álbumes» (agrupar a mano, después); se rehízo como
+  espacios a petición del usuario. Ver ADR 0021.
 - HU-23 OCR con `Windows.Media.Ocr`: botón "Grab Text" en el editor y búsqueda por texto dentro de la biblioteca (indexar el OCR de cada captura — diferenciador fuerte).
 - HU-24 Plantillas: layouts prediseñados (guía paso a paso, comparación lado a lado, ficha con título) donde se arrastran capturas.
 

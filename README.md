@@ -54,8 +54,10 @@ Snat/
 │   └── src/lib/codigo/ # Imágenes de código: resaltado propio, temas y dibujo.
 ├── assets/brand/       # SVG de marca y guía de estilo. Fuente de la verdad del branding.
 ├── assets/icons/fluent/ # Iconos de Fluent vendorizados + iconos.lista, que los declara.
+├── assets/fonts/nerd/   # Nerd Fonts Symbols + glifos.lista: logotipos de lenguajes y aplicaciones.
 ├── tools/icon-gen/     # Rasteriza los SVG de marca a PNG/ICO. Fuera del workspace.
 ├── tools/fluent-gen/   # Convierte los iconos de Fluent en el sprite de la interfaz.
+├── tools/nerd-gen.py   # Recorta la fuente de Nerd a los glifos de la lista y escribe su tabla.
 └── docs/adr/           # Decisiones de arquitectura y su porqué.
 ```
 
@@ -240,7 +242,7 @@ vuelta: por eso el fragmento se guarda aparte, en el índice, igual que el
 documento del editor (HU-15).
 
 Regenerar **reescribe el mismo archivo**, y la ficha conserva sus etiquetas, su
-álbum y su favorito. Si cada regenerado escribiera un archivo nuevo, arreglar una
+espacio de trabajo y su favorito. Si cada regenerado escribiera un archivo nuevo, arreglar una
 línea dejaría un PNG huérfano en la carpeta y una ficha más en la galería.
 
 Las imágenes de código siempre son PNG, aunque la salida esté en JPEG: un bloque
@@ -264,7 +266,7 @@ propio y el texto en el índice y no dentro del PNG— están en
 ## Usar Snat desde un agente (MCP)
 
 `snat-mcp` es un servidor [MCP](https://modelcontextprotocol.io) sin ventana:
-habla por la entrada y la salida estándar y le da a un agente cinco
+habla por la entrada y la salida estándar y le da a un agente seis
 herramientas. Funciona con Snat cerrado —enlaza los mismos crates que la
 aplicación, que no dependen de Tauri— y también con Snat abierto.
 
@@ -288,7 +290,8 @@ En la configuración del cliente MCP, como servidor de tipo stdio:
 | `listar_monitores` | Los monitores, con su identificador y su tamaño. |
 | `listar_ventanas` | Las ventanas visibles, de delante hacia atrás, con aplicación y título. |
 | `capturar` | Pantalla, escritorio entero, un monitor, una ventana o una región por coordenadas. Devuelve la ruta; con `devolver_imagen` también la imagen, reducida, dentro de la respuesta. |
-| `buscar_capturas` | Busca en la biblioteca por texto —incluido lo reconocido por OCR—, etiqueta, álbum o favoritas. |
+| `listar_espacios` | Los espacios de trabajo, con cuántas capturas tiene cada uno y cuál está activo. |
+| `buscar_capturas` | Busca en la biblioteca por texto —incluido lo reconocido por OCR—, etiqueta, espacio de trabajo, rango de fechas o favoritas. |
 | `extraer_texto` | Lee el texto de una captura de la biblioteca o de cualquier imagen del disco. |
 
 **Ninguna escribe en la biblioteca**, y no es una promesa: el índice se abre en
