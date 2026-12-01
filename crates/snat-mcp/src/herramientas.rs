@@ -738,7 +738,7 @@ impl Herramientas {
         vista.insert("margen".to_owned(), Value::Number(margen.into()));
         let sombra = argumentos.get("sombra").cloned().unwrap_or(Value::Bool(false));
         vista.insert("sombra".to_owned(), sombra);
-        let ancho_maximo = entero(argumentos, "ancho_maximo")?.unwrap_or(901);
+        let ancho_maximo = entero(argumentos, "ancho_maximo")?.unwrap_or(1200);
         if ancho_maximo > 0 {
             vista.insert("ancho_maximo".to_owned(), Value::Number(ancho_maximo.into()));
         }
@@ -1130,7 +1130,8 @@ impl Catalogo for Herramientas {
                             "default": 720,
                             "description": "Ancho máximo en píxeles lógicos. 720 produce imágenes \
                                             de 1440 px a escala HiDPI, ideales para diapositivas. \
-                                            Con 0 la imagen crece con la línea más larga.",
+                                            Con 0 la imagen crece con la línea más larga; \
+                                            el panel limita a 120 líneas.",
                         },
                         "devolver_imagen": {
                             "type": "boolean", "default": false,
@@ -1235,10 +1236,12 @@ impl Catalogo for Herramientas {
                         },
                         "ancho_maximo": {
                             "type": "integer", "minimum": 0, "maximum": 4096,
-                            "default": 901,
-                            "description": "Ancho máximo en píxeles lógicos. 901 produce dos \
-                                            mitades de 450 px, ideales para diapositivas. \
-                                            Con 0 la imagen crece con la línea más larga.",
+                            "default": 1200,
+                            "description": "Ancho máximo en píxeles lógicos. 1200 produce dos \
+                                            mitades de ~600 px con ~90 columnas cada una, \
+                                            ideal para cabeceras HTTP en diapositivas. \
+                                            Con 0 la imagen crece con la línea más larga; \
+                                            el panel limita a 80 líneas por mitad.",
                         },
                         "devolver_imagen": {
                             "type": "boolean", "default": false,

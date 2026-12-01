@@ -99,6 +99,20 @@ export function componeEn(lienzo: HTMLCanvasElement, fragmento: Fragmento, escal
     numerosOriginales = envueltas.numerosOriginales
   }
 
+  // Limitar la cantidad de líneas para evitar imágenes torre. La última línea
+  // avisa de cuántas se quedaron fuera; va sin número (`0`).
+  const MAX_LINEAS = 120
+  if (lineas.length > MAX_LINEAS) {
+    const omitidas = lineas.length - MAX_LINEAS + 1
+    // Sin envoltura no hay numeración propia: se fabrica para que el aviso no
+    // salga numerado como si fuera una línea más del original.
+    const numeros = numerosOriginales ?? lineas.map((_, i) => i + 1)
+    lineas = lineas.slice(0, MAX_LINEAS - 1)
+    lineas.push([{ texto: `… (${omitidas} líneas más)`, clase: 'comentario' }])
+    numerosOriginales = numeros.slice(0, MAX_LINEAS - 1)
+    numerosOriginales.push(0)
+  }
+
   const reparto = distribuye(fragmento, avance, lineas, numerosOriginales)
 
   lienzo.width = reparto.ancho * escala

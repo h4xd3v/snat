@@ -109,7 +109,7 @@ export function fragmentoNuevo(): Fragmento {
     cuerpo: 16,
     margen: 32,
     sombra: true,
-    ancho_maximo: 0,
+    ancho_maximo: 720,
   }
 }
 

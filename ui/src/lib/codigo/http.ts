@@ -66,7 +66,7 @@ export function vistaHttpNueva(): VistaHttp {
     cuerpo: 16,
     margen: 0,
     sombra: false,
-    ancho_maximo: 0,
+    ancho_maximo: 1200,
   }
 }
 
@@ -168,6 +168,22 @@ export function componeHttpEn(lienzo: HTMLCanvasElement, vista: VistaHttp, escal
       const envueltas = envuelveLineas(panel.lineas, maxColumnas)
       panel.lineas = envueltas.lineas
       panel.numerosOriginales = envueltas.numerosOriginales
+    }
+  }
+
+  // Limitar la cantidad de líneas por panel para evitar imágenes torre.
+  // La última línea avisa de cuántas se quedaron fuera; va sin número (`0`).
+  const MAX_LINEAS = 80
+  for (const panel of paneles) {
+    if (panel.lineas.length > MAX_LINEAS) {
+      const omitidas = panel.lineas.length - MAX_LINEAS + 1
+      // Sin envoltura no hay numeración propia: se fabrica para que el aviso
+      // no salga numerado como si fuera una línea más del original.
+      const numeros = panel.numerosOriginales ?? panel.lineas.map((_, i) => i + 1)
+      panel.lineas = panel.lineas.slice(0, MAX_LINEAS - 1)
+      panel.lineas.push([{ texto: `… (${omitidas} líneas más)`, clase: 'comentario' }])
+      panel.numerosOriginales = numeros.slice(0, MAX_LINEAS - 1)
+      panel.numerosOriginales.push(0)
     }
   }
 
