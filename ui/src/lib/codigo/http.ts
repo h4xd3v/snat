@@ -173,7 +173,7 @@ export function componeHttpEn(lienzo: HTMLCanvasElement, vista: VistaHttp, escal
 
   // Limitar la cantidad de líneas por panel para evitar imágenes torre.
   // La última línea avisa de cuántas se quedaron fuera; va sin número (`0`).
-  const MAX_LINEAS = 80
+  const MAX_LINEAS = 40
   for (const panel of paneles) {
     if (panel.lineas.length > MAX_LINEAS) {
       const omitidas = panel.lineas.length - MAX_LINEAS + 1

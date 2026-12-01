@@ -101,7 +101,7 @@ export function componeEn(lienzo: HTMLCanvasElement, fragmento: Fragmento, escal
 
   // Limitar la cantidad de líneas para evitar imágenes torre. La última línea
   // avisa de cuántas se quedaron fuera; va sin número (`0`).
-  const MAX_LINEAS = 120
+  const MAX_LINEAS = 60
   if (lineas.length > MAX_LINEAS) {
     const omitidas = lineas.length - MAX_LINEAS + 1
     // Sin envoltura no hay numeración propia: se fabrica para que el aviso no

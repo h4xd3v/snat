@@ -1131,7 +1131,7 @@ impl Catalogo for Herramientas {
                             "description": "Ancho máximo en píxeles lógicos. 720 produce imágenes \
                                             de 1440 px a escala HiDPI, ideales para diapositivas. \
                                             Con 0 la imagen crece con la línea más larga; \
-                                            el panel limita a 120 líneas.",
+                                            el panel limita a 60 líneas.",
                         },
                         "devolver_imagen": {
                             "type": "boolean", "default": false,
@@ -1241,7 +1241,7 @@ impl Catalogo for Herramientas {
                                             mitades de ~600 px con ~90 columnas cada una, \
                                             ideal para cabeceras HTTP en diapositivas. \
                                             Con 0 la imagen crece con la línea más larga; \
-                                            el panel limita a 80 líneas por mitad.",
+                                            el panel limita a 40 líneas por mitad.",
                         },
                         "devolver_imagen": {
                             "type": "boolean", "default": false,
