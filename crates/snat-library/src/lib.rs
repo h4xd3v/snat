@@ -27,11 +27,11 @@
 //! # Ok::<(), snat_library::LibraryError>(())
 //! ```
 
-pub mod album;
 pub mod entry;
 pub mod error;
 pub mod query;
 pub mod schema;
+pub mod workspace;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -39,15 +39,16 @@ use std::path::{Path, PathBuf};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension as _, params, params_from_iter};
 
-pub use album::{Album, MAX_ALBUM_NAME};
 pub use entry::{Capture, NewCapture};
 pub use error::{LibraryError, Result};
 pub use query::{DEFAULT_LIMIT, Query};
+pub use workspace::{MAX_WORKSPACE_NAME, Workspace};
 
 /// Columnas de una captura, en el orden en que las lee [`read_capture`].
 const COLUMNS: &str = "c.id, c.path, c.thumbnail, c.captured_at, c.source,
                        c.width, c.height, c.bytes, c.favorite, c.text, c.watermark,
-                       c.edits, c.edited, c.snippet";
+                       c.edits, c.edited, c.snippet, c.workspace_id,
+                       c.edited_thumbnail";
 
 /// El índice de capturas.
 pub struct Library {
@@ -140,16 +141,24 @@ impl Library {
     /// Indexa una captura recién guardada y devuelve su identificador.
     ///
     /// Si esa ruta ya estaba indexada se actualizan sus datos en lugar de
-    /// duplicarla, conservando etiquetas y favorito: volver a guardar sobre el
-    /// mismo archivo es reemplazar la captura, no añadir otra.
+    /// duplicarla, conservando etiquetas, favorito y espacio: volver a guardar
+    /// sobre el mismo archivo es reemplazar la captura, no añadir otra.
+    ///
+    /// Una captura **nueva cae en el espacio de trabajo activo** (HU-31), si
+    /// hay uno. Es la biblioteca quien lo decide y no quien llama, a propósito:
+    /// entran capturas por tres caminos —la captura, la importación y la imagen
+    /// de código— y la regla es una sola, «lo que entra mientras se trabaja en
+    /// un espacio, entra en el espacio». Con cada camino decidiéndolo por su
+    /// cuenta, uno se olvidaría.
     ///
     /// # Errors
     ///
     /// Devuelve [`LibraryError::Database`] si la inserción falla.
     pub fn record(&self, capture: &NewCapture) -> Result<i64> {
         self.connection.execute(
-            "INSERT INTO captures (path, thumbnail, captured_at, source, width, height, bytes)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO captures
+                 (path, thumbnail, captured_at, source, width, height, bytes, workspace_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, (SELECT id FROM workspaces WHERE active = 1))
              ON CONFLICT (path) DO UPDATE SET
                  thumbnail   = excluded.thumbnail,
                  captured_at = excluded.captured_at,
@@ -271,6 +280,56 @@ impl Library {
     ///
     /// Devuelve [`LibraryError::Database`] si la consulta falla.
     pub fn list(&self, query: &Query) -> Result<Vec<Capture>> {
+        let (filter, mut bindings) = filter_of(query);
+
+        bindings.push(Value::Integer(i64::from(query.effective_limit())));
+        bindings.push(Value::Integer(i64::from(query.offset)));
+        let limit_slot = bindings.len() - 1;
+        let offset_slot = bindings.len();
+
+        // El desempate por `id` mantiene el orden estable entre páginas cuando
+        // dos capturas comparten marca de tiempo.
+        let sql = format!(
+            "SELECT {COLUMNS} FROM captures c {filter}
+             ORDER BY c.captured_at DESC, c.id DESC
+             LIMIT ?{limit_slot} OFFSET ?{offset_slot}"
+        );
+
+        let mut statement = self.connection.prepare(&sql)?;
+        let rows = statement.query_map(params_from_iter(bindings), read_capture)?;
+
+        let mut captures = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        self.attach_tags(&mut captures)?;
+        Ok(captures)
+    }
+
+    /// Cuántas capturas cumplen una consulta, sin paginar.
+    ///
+    /// Es lo que necesita quien pagina para saber si queda algo detrás: el
+    /// límite y el salto de la consulta se ignoran. Con [`Library::count`] no
+    /// bastaba —cuenta el índice entero— y una búsqueda sin resultados seguía
+    /// diciendo «887», que es lo que hacía pasar página sobre la nada.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn count_matching(&self, query: &Query) -> Result<u32> {
+        let (filter, bindings) = filter_of(query);
+        let total: i64 = self.connection.query_row(
+            &format!("SELECT COUNT(*) FROM captures c {filter}"),
+            params_from_iter(bindings),
+            |row| row.get(0),
+        )?;
+        Ok(u32::try_from(total).unwrap_or(u32::MAX))
+    }
+}
+
+/// El `WHERE` de una consulta y sus parámetros, compartido por listar y contar.
+///
+/// Si listar y contar construyeran el filtro cada uno por su lado, acabarían
+/// discrepando en algún caso y la paginación mentiría justo ahí.
+fn filter_of(query: &Query) -> (String, Vec<Value>) {
+    {
         let mut clauses = Vec::new();
         let mut bindings: Vec<Value> = Vec::new();
 
@@ -296,17 +355,31 @@ impl Library {
             ));
         }
 
-        if let Some(album) = query.album {
-            bindings.push(Value::Integer(album));
+        // «Las de ninguno» manda sobre «las de este»: ver [`Query::without_workspace`].
+        if query.without_workspace {
+            clauses.push("c.workspace_id IS NULL".to_owned());
+        } else if let Some(workspace) = query.workspace {
+            bindings.push(Value::Integer(workspace));
             let slot = bindings.len();
-            clauses.push(format!(
-                "EXISTS (SELECT 1 FROM album_captures ac
-                         WHERE ac.capture_id = c.id AND ac.album_id = ?{slot})"
-            ));
+            clauses.push(format!("c.workspace_id = ?{slot}"));
         }
 
         if query.favorites_only {
             clauses.push("c.favorite = 1".to_owned());
+        }
+
+        // Las fechas se comparan como texto: vale porque las dos partes están
+        // en UTC y RFC 3339. Ver [`Query::from_bound`]. Desde incluido, hasta
+        // excluido.
+        if let Some(from) = query.from_bound() {
+            bindings.push(Value::Text(from));
+            let slot = bindings.len();
+            clauses.push(format!("c.captured_at >= ?{slot}"));
+        }
+        if let Some(to) = query.to_bound() {
+            bindings.push(Value::Text(to));
+            let slot = bindings.len();
+            clauses.push(format!("c.captured_at < ?{slot}"));
         }
 
         let filter = if clauses.is_empty() {
@@ -315,27 +388,11 @@ impl Library {
             format!("WHERE {}", clauses.join(" AND "))
         };
 
-        bindings.push(Value::Integer(i64::from(query.effective_limit())));
-        bindings.push(Value::Integer(i64::from(query.offset)));
-        let limit_slot = bindings.len() - 1;
-        let offset_slot = bindings.len();
-
-        // El desempate por `id` mantiene el orden estable entre páginas cuando
-        // dos capturas comparten marca de tiempo.
-        let sql = format!(
-            "SELECT {COLUMNS} FROM captures c {filter}
-             ORDER BY c.captured_at DESC, c.id DESC
-             LIMIT ?{limit_slot} OFFSET ?{offset_slot}"
-        );
-
-        let mut statement = self.connection.prepare(&sql)?;
-        let rows = statement.query_map(params_from_iter(bindings), read_capture)?;
-
-        let mut captures = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        self.attach_tags(&mut captures)?;
-        Ok(captures)
+        (filter, bindings)
     }
+}
 
+impl Library {
     /// Cuántas capturas hay indexadas en total.
     ///
     /// # Errors
@@ -499,7 +556,9 @@ impl Library {
         // galería seguiría ofreciendo como «la versión editada» (HU-34).
         let changed = self.connection.execute(
             "UPDATE captures
-             SET edits = ?1, edited = CASE WHEN ?1 IS NULL THEN NULL ELSE edited END
+             SET edits = ?1,
+                 edited = CASE WHEN ?1 IS NULL THEN NULL ELSE edited END,
+                 edited_thumbnail = CASE WHEN ?1 IS NULL THEN NULL ELSE edited_thumbnail END
              WHERE id = ?2",
             params![edits, id],
         )?;
@@ -518,12 +577,58 @@ impl Library {
     /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada o
     /// no tiene ninguna edición guardada.
     pub fn set_edited(&self, id: i64, edited: Option<&Path>) -> Result<()> {
+        // Una imagen nueva deja la miniatura anterior sin dueño —ya no se
+        // parece a lo que hay—, así que se borra aquí y quien la escribe la
+        // vuelve a poner con [`Library::set_edited_thumbnail`].
         let changed = self.connection.execute(
-            "UPDATE captures SET edited = ?1 WHERE id = ?2 AND edits IS NOT NULL",
+            "UPDATE captures SET edited = ?1, edited_thumbnail = NULL
+             WHERE id = ?2 AND edits IS NOT NULL",
             params![edited.map(path_to_text), id],
         )?;
 
         if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
+    }
+
+    /// Anota dónde quedó la miniatura de la imagen editada (HU-34).
+    ///
+    /// Solo con una imagen editada anotada: una miniatura de algo que no existe
+    /// no significa nada, y la galería la enseñaría igual.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::NotFound`] si la captura ya no está indexada o
+    /// no tiene imagen editada.
+    pub fn set_edited_thumbnail(&self, id: i64, thumbnail: Option<&Path>) -> Result<()> {
+        let changed = self.connection.execute(
+            "UPDATE captures SET edited_thumbnail = ?1 WHERE id = ?2 AND edited IS NOT NULL",
+            params![thumbnail.map(path_to_text), id],
+        )?;
+
+        if changed == 0 { Err(LibraryError::NotFound { id }) } else { Ok(()) }
+    }
+
+    /// Capturas con imagen editada pero **sin** su miniatura todavía (HU-34).
+    ///
+    /// Son las ediciones guardadas antes de que la miniatura existiera. Es la
+    /// lista que hay que recorrer para rellenarlas, y se vacía sola conforme
+    /// se rellenan.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn without_edited_thumbnail(&self) -> Result<Vec<Capture>> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM captures c
+             WHERE c.edited IS NOT NULL AND c.edited_thumbnail IS NULL
+             ORDER BY c.captured_at DESC, c.id DESC"
+        );
+
+        let mut statement = self.connection.prepare(&sql)?;
+        let rows = statement.query_map([], read_capture)?;
+
+        let mut captures = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        self.attach_tags(&mut captures)?;
+        Ok(captures)
     }
 
     /// Guarda el fragmento de código del que salió una imagen, o lo borra (HU-39).
@@ -598,113 +703,117 @@ impl Library {
         Ok(captures)
     }
 
-    // --- Álbumes de proyecto (HU-31) ---
+    // --- Espacios de trabajo (HU-31) ---
 
-    /// Crea un álbum vacío y devuelve su identificador.
+    /// Crea un espacio de trabajo vacío y devuelve su identificador.
     ///
-    /// Nace sin ninguna captura a propósito: un proyecto se abre antes de tener
-    /// nada dentro. Esa es la diferencia con una etiqueta, que solo existe
-    /// mientras algo la lleve.
+    /// Nace vacío y **sin activar**: abrir un espacio y ponerse a trabajar en
+    /// él son dos gestos, y el segundo es [`Library::set_active_workspace`].
+    /// Que la interfaz los encadene es decisión suya; la biblioteca no se pone
+    /// a trabajar en ningún sitio por su cuenta.
     ///
     /// # Errors
     ///
-    /// Devuelve [`LibraryError::BlankAlbum`] o
-    /// [`LibraryError::AlbumNameTooLong`] si el nombre no vale, y
-    /// [`LibraryError::DuplicateAlbum`] si ya hay uno así llamado.
-    pub fn create_album(&self, name: &str) -> Result<i64> {
-        let name = album::clean_name(name)?;
+    /// Devuelve [`LibraryError::BlankWorkspace`] o
+    /// [`LibraryError::WorkspaceNameTooLong`] si el nombre no vale, y
+    /// [`LibraryError::DuplicateWorkspace`] si ya hay uno así llamado.
+    pub fn create_workspace(&self, name: &str) -> Result<i64> {
+        let name = workspace::clean_name(name)?;
 
-        // La fecha la pone la biblioteca y no quien llama: dos capturas creadas
+        // La fecha la pone la biblioteca y no quien llama: dos espacios creados
         // en el mismo segundo desde sitios distintos tendrían formatos
         // distintos, y la lista se ordenaría mal.
         let created_at = chrono::Local::now().to_rfc3339();
 
         let inserted = self.connection.execute(
-            "INSERT OR IGNORE INTO albums (name, created_at) VALUES (?1, ?2)",
+            "INSERT OR IGNORE INTO workspaces (name, created_at) VALUES (?1, ?2)",
             params![name, created_at],
         )?;
 
         if inserted == 0 {
-            return Err(LibraryError::DuplicateAlbum { name });
+            return Err(LibraryError::DuplicateWorkspace { name });
         }
 
         Ok(self.connection.last_insert_rowid())
     }
 
-    /// Cambia el nombre de un álbum.
+    /// Cambia el nombre de un espacio de trabajo.
     ///
     /// # Errors
     ///
-    /// Las mismas que [`Library::create_album`] para el nombre, y
-    /// [`LibraryError::AlbumNotFound`] si el álbum ya no existe.
-    pub fn rename_album(&self, id: i64, name: &str) -> Result<()> {
-        let name = album::clean_name(name)?;
-        self.ensure_album_exists(id)?;
+    /// Las mismas que [`Library::create_workspace`] para el nombre, y
+    /// [`LibraryError::WorkspaceNotFound`] si el espacio ya no existe.
+    pub fn rename_workspace(&self, id: i64, name: &str) -> Result<()> {
+        let name = workspace::clean_name(name)?;
+        self.ensure_workspace_exists(id)?;
 
         // Se mira el choque antes de escribir para poder decir de quién es el
         // nombre. Con la restricción de la tabla a secas saldría un error de
         // SQLite, que no distingue este caso de una avería.
         //
-        // El propio álbum no cuenta como choque: renombrar «rimac» a «Rimac»
+        // El propio espacio no cuenta como choque: renombrar «rimac» a «Rimac»
         // —solo cambiando mayúsculas— es legítimo, y `NOCASE` haría que
         // chocara consigo mismo.
         let ocupado: Option<i64> = self
             .connection
             .query_row(
-                "SELECT id FROM albums WHERE name = ?1 AND id <> ?2",
+                "SELECT id FROM workspaces WHERE name = ?1 AND id <> ?2",
                 params![name, id],
                 |row| row.get(0),
             )
             .optional()?;
 
         if ocupado.is_some() {
-            return Err(LibraryError::DuplicateAlbum { name });
+            return Err(LibraryError::DuplicateWorkspace { name });
         }
 
-        self.connection.execute("UPDATE albums SET name = ?1 WHERE id = ?2", params![name, id])?;
+        self.connection
+            .execute("UPDATE workspaces SET name = ?1 WHERE id = ?2", params![name, id])?;
 
         Ok(())
     }
 
-    /// Borra un álbum. **No borra sus capturas.**
+    /// Borra un espacio de trabajo. **No borra sus capturas.**
     ///
-    /// El `ON DELETE CASCADE` de `album_captures` suelta los vínculos y las
-    /// imágenes se quedan en la biblioteca, que es lo que pide la historia:
-    /// cerrar un proyecto no es tirar sus capturas.
+    /// El `ON DELETE SET NULL` de la columna las deja en la biblioteca sin
+    /// espacio, que es lo que pide la historia: cerrar un trabajo no es tirar
+    /// sus capturas. Si era el activo, deja de haber espacio activo.
     ///
     /// # Errors
     ///
-    /// Devuelve [`LibraryError::AlbumNotFound`] si ya no existía.
-    pub fn delete_album(&self, id: i64) -> Result<()> {
-        let changed = self.connection.execute("DELETE FROM albums WHERE id = ?1", params![id])?;
+    /// Devuelve [`LibraryError::WorkspaceNotFound`] si ya no existía.
+    pub fn delete_workspace(&self, id: i64) -> Result<()> {
+        let changed =
+            self.connection.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
 
-        if changed == 0 { Err(LibraryError::AlbumNotFound { id }) } else { Ok(()) }
+        if changed == 0 { Err(LibraryError::WorkspaceNotFound { id }) } else { Ok(()) }
     }
 
-    /// Todos los álbumes, con cuántas capturas tiene cada uno.
+    /// Todos los espacios, con cuántas capturas tiene cada uno y cuál está activo.
     ///
     /// Ordenados por nombre. Un `LEFT JOIN` y no un `JOIN`: con el segundo, un
-    /// álbum recién creado no saldría en la lista hasta meterle algo, y el
-    /// usuario no encontraría el proyecto que acaba de abrir.
+    /// espacio recién creado no saldría en la lista hasta meterle algo, y el
+    /// usuario no encontraría el que acaba de abrir.
     ///
     /// # Errors
     ///
     /// Devuelve [`LibraryError::Database`] si la consulta falla.
-    pub fn albums(&self) -> Result<Vec<Album>> {
+    pub fn workspaces(&self) -> Result<Vec<Workspace>> {
         let mut statement = self.connection.prepare(
-            "SELECT a.id, a.name, a.created_at, COUNT(ac.capture_id) AS total
-             FROM albums a
-             LEFT JOIN album_captures ac ON ac.album_id = a.id
-             GROUP BY a.id
-             ORDER BY a.name COLLATE NOCASE",
+            "SELECT w.id, w.name, w.created_at, w.active, COUNT(c.id) AS total
+             FROM workspaces w
+             LEFT JOIN captures c ON c.workspace_id = w.id
+             GROUP BY w.id
+             ORDER BY w.name COLLATE NOCASE",
         )?;
 
         let rows = statement.query_map([], |row| {
-            let total: i64 = row.get(3)?;
-            Ok(Album {
+            let total: i64 = row.get(4)?;
+            Ok(Workspace {
                 id: row.get(0)?,
                 name: row.get(1)?,
                 created_at: row.get(2)?,
+                active: row.get::<_, i64>(3)? != 0,
                 total: u32::try_from(total).unwrap_or(u32::MAX),
             })
         })?;
@@ -712,93 +821,114 @@ impl Library {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
-    /// Un álbum por su identificador.
+    /// Un espacio de trabajo por su identificador.
     ///
     /// # Errors
     ///
-    /// Devuelve [`LibraryError::AlbumNotFound`] si no existe.
-    pub fn album(&self, id: i64) -> Result<Album> {
-        self.albums()?
+    /// Devuelve [`LibraryError::WorkspaceNotFound`] si no existe.
+    pub fn workspace(&self, id: i64) -> Result<Workspace> {
+        self.workspaces()?
             .into_iter()
             .find(|each| each.id == id)
-            .ok_or(LibraryError::AlbumNotFound { id })
+            .ok_or(LibraryError::WorkspaceNotFound { id })
     }
 
-    /// Mete capturas en un álbum. Las que ya estuvieran se quedan como están.
+    /// Elige en qué espacio se trabaja, o en ninguno con `None`.
     ///
-    /// Devuelve cuántas se añadieron de verdad, que es lo que la interfaz
-    /// necesita para decir «3 añadidas» en vez de repetir el total marcado.
+    /// Desde ese momento lo que entre en la biblioteca cae ahí (ver
+    /// [`Library::record`]). Lo que ya estaba no se mueve: activar un espacio
+    /// es decir dónde va lo siguiente, no reorganizar lo anterior.
+    ///
+    /// Las dos escrituras van en una transacción porque el índice único de la
+    /// tabla no admite dos activos ni un instante: apagar el anterior y
+    /// encender el nuevo tiene que verse como un solo cambio.
     ///
     /// # Errors
     ///
-    /// Devuelve [`LibraryError::AlbumNotFound`] si el álbum no existe y
-    /// [`LibraryError::NotFound`] si alguna captura no está indexada. En ese
-    /// caso **no se añade ninguna**: se comprueban todas antes de escribir, y
-    /// así una lista con un identificador viejo no deja el álbum a medias.
-    pub fn add_to_album(&self, album: i64, captures: &[i64]) -> Result<usize> {
-        self.ensure_album_exists(album)?;
-        for id in captures {
-            self.ensure_exists(*id)?;
+    /// Devuelve [`LibraryError::WorkspaceNotFound`] si el espacio no existe.
+    pub fn set_active_workspace(&self, id: Option<i64>) -> Result<()> {
+        if let Some(id) = id {
+            self.ensure_workspace_exists(id)?;
         }
 
-        let mut added = 0;
-        for id in captures {
-            added += self.connection.execute(
-                "INSERT OR IGNORE INTO album_captures (album_id, capture_id) VALUES (?1, ?2)",
-                params![album, id],
-            )?;
+        let transaction = self.connection.unchecked_transaction()?;
+        transaction.execute("UPDATE workspaces SET active = 0 WHERE active = 1", [])?;
+        if let Some(id) = id {
+            transaction.execute("UPDATE workspaces SET active = 1 WHERE id = ?1", params![id])?;
         }
+        transaction.commit()?;
 
-        Ok(added)
+        tracing::info!(?id, "espacio de trabajo activo");
+        Ok(())
     }
 
-    /// Saca capturas de un álbum. **No las borra de la biblioteca.**
-    ///
-    /// Devuelve cuántas se sacaron. Que alguna no estuviera dentro no es un
-    /// error: el resultado que el usuario pidió —que no esté— ya se cumple.
-    ///
-    /// # Errors
-    ///
-    /// Devuelve [`LibraryError::AlbumNotFound`] si el álbum no existe.
-    pub fn remove_from_album(&self, album: i64, captures: &[i64]) -> Result<usize> {
-        self.ensure_album_exists(album)?;
-
-        let mut removed = 0;
-        for id in captures {
-            removed += self.connection.execute(
-                "DELETE FROM album_captures WHERE album_id = ?1 AND capture_id = ?2",
-                params![album, id],
-            )?;
-        }
-
-        Ok(removed)
-    }
-
-    /// Álbumes en los que está una captura, en orden alfabético.
+    /// El espacio en el que se está trabajando, si hay uno.
     ///
     /// # Errors
     ///
     /// Devuelve [`LibraryError::Database`] si la consulta falla.
-    pub fn albums_of(&self, capture: i64) -> Result<Vec<String>> {
-        let mut statement = self.connection.prepare(
-            "SELECT a.name FROM albums a
-             JOIN album_captures ac ON ac.album_id = a.id
-             WHERE ac.capture_id = ?1
-             ORDER BY a.name COLLATE NOCASE",
-        )?;
-
-        let names = statement.query_map(params![capture], |row| row.get(0))?;
-        Ok(names.collect::<rusqlite::Result<Vec<_>>>()?)
+    pub fn active_workspace(&self) -> Result<Option<Workspace>> {
+        Ok(self.workspaces()?.into_iter().find(|each| each.active))
     }
 
-    /// Falla si el álbum no existe.
-    fn ensure_album_exists(&self, id: i64) -> Result<()> {
+    /// Mueve capturas a un espacio, o las saca de todos con `None`.
+    ///
+    /// Devuelve cuántas cambiaron de sitio de verdad, que es lo que la
+    /// interfaz necesita para decir «3 movidas» en vez de repetir el total
+    /// marcado: las que ya estaban allí no cuentan.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::WorkspaceNotFound`] si el espacio no existe y
+    /// [`LibraryError::NotFound`] si alguna captura no está indexada. En ese
+    /// caso **no se mueve ninguna**: se comprueban todas antes de escribir, y
+    /// así una lista con un identificador viejo no deja el trabajo a medias.
+    pub fn move_to_workspace(&self, workspace: Option<i64>, captures: &[i64]) -> Result<usize> {
+        if let Some(workspace) = workspace {
+            self.ensure_workspace_exists(workspace)?;
+        }
+        for id in captures {
+            self.ensure_exists(*id)?;
+        }
+
+        let mut moved = 0;
+        for id in captures {
+            // `IS NOT` y no `<>`: compara bien con NULL, que es «sin espacio».
+            moved += self.connection.execute(
+                "UPDATE captures SET workspace_id = ?1
+                 WHERE id = ?2 AND workspace_id IS NOT ?1",
+                params![workspace, id],
+            )?;
+        }
+
+        Ok(moved)
+    }
+
+    /// Cuántas capturas no están en ningún espacio.
+    ///
+    /// Es el número de la última sección de la vista por espacios, que no sale
+    /// de [`Library::workspaces`] porque ahí no hay fila que lo lleve.
+    ///
+    /// # Errors
+    ///
+    /// Devuelve [`LibraryError::Database`] si la consulta falla.
+    pub fn count_without_workspace(&self) -> Result<u32> {
+        let total: i64 = self.connection.query_row(
+            "SELECT COUNT(*) FROM captures WHERE workspace_id IS NULL",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(u32::try_from(total).unwrap_or(u32::MAX))
+    }
+
+    /// Falla si el espacio de trabajo no existe.
+    fn ensure_workspace_exists(&self, id: i64) -> Result<()> {
         let found: Option<i64> = self
             .connection
-            .query_row("SELECT id FROM albums WHERE id = ?1", params![id], |row| row.get(0))
+            .query_row("SELECT id FROM workspaces WHERE id = ?1", params![id], |row| row.get(0))
             .optional()?;
 
-        found.map(|_| ()).ok_or(LibraryError::AlbumNotFound { id })
+        found.map(|_| ()).ok_or(LibraryError::WorkspaceNotFound { id })
     }
 
     /// Quita una captura del índice. No toca el archivo en disco.
@@ -892,6 +1022,8 @@ fn read_capture(row: &rusqlite::Row<'_>) -> rusqlite::Result<Capture> {
         edits: row.get(11)?,
         edited: row.get::<_, Option<String>>(12)?.map(PathBuf::from),
         snippet: row.get(13)?,
+        workspace: row.get(14)?,
+        edited_thumbnail: row.get::<_, Option<String>>(15)?.map(PathBuf::from),
         tags: Vec::new(),
     })
 }

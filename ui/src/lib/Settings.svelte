@@ -4,6 +4,7 @@
   import { onMount } from 'svelte'
 
   import HotkeyField from './HotkeyField.svelte'
+  import Nerd from './icons/Nerd.svelte'
   import {
     addLogo,
     assetUrl,
@@ -280,7 +281,7 @@
 
 <div class="settings">
   <section>
-    <h2 class="eyebrow">Al capturar</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-captura" /> Al capturar</h2>
 
     <label class="row">
       <span class="name">Retraso</span>
@@ -320,7 +321,7 @@
   </section>
 
   <section>
-    <h2 class="eyebrow">Al terminar</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-terminar" /> Al terminar</h2>
 
     <label class="check">
       <input
@@ -354,7 +355,7 @@
   </section>
 
   <section>
-    <h2 class="eyebrow">Marca de agua</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-marca" /> Marca de agua</h2>
 
     <label class="check">
       <input
@@ -507,7 +508,7 @@
   </section>
 
   <section>
-    <h2 class="eyebrow">Al grabar</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-grabar" /> Al grabar</h2>
 
     <label class="row">
       <span class="name">Fotogramas</span>
@@ -664,7 +665,7 @@
   </section>
 
   <section>
-    <h2 class="eyebrow">Enlace para compartir</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-enlace" /> Enlace para compartir</h2>
 
     <p class="hint">
       Esta es la única función que <strong>saca tus capturas de este equipo</strong>.
@@ -772,7 +773,7 @@
   </section>
 
   <section>
-    <h2 class="eyebrow">Guardar en</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-guardar" /> Guardar en</h2>
 
     <div class="row">
       <span class="name">Carpeta</span>
@@ -839,7 +840,7 @@
   </section>
 
   <section>
-    <h2 class="eyebrow">Atajos globales</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-atajos" /> Atajos globales</h2>
 
     <HotkeyField
       label="Pantalla completa"
@@ -872,7 +873,7 @@
   </section>
 
   <section>
-    <h2 class="eyebrow">Arranque</h2>
+    <h2 class="eyebrow con-icono"><Nerd nombre="ajuste-arranque" /> Arranque</h2>
 
     <label class="check">
       <input

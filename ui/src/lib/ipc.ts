@@ -10,7 +10,6 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 
 import {
   toAppError,
-  type Album,
   type AppError,
   type Capture,
   type CaptureKind,
@@ -30,8 +29,10 @@ import {
   type ShareDestination,
   type SimplifyDetail,
   type Sketch,
+  type StagedCapture,
   type TagCount,
   type WindowInfo,
+  type Workspace,
 } from './types'
 
 /** Eventos que el backend emite por su cuenta. Reflejo de `src-tauri/src/events.rs`. */
@@ -43,6 +44,7 @@ export const events = {
   countdownTick: 'snat://countdown-tick',
   countdownCancelled: 'snat://countdown-cancelled',
   configChanged: 'snat://config-changed',
+  renderCode: 'snat://renderizar-codigo',
 } as const
 
 /**
@@ -262,6 +264,16 @@ export function buildSlideshow(ids: number[], seconds: number): Promise<string> 
  */
 export function editCapture(id: number): Promise<CaptureOutcome> {
   return call<CaptureOutcome>('edit_capture', { id })
+}
+
+/**
+ * Deja una captura donde el WebView pueda verla entera, sin abrir el editor (HU-25).
+ *
+ * Es lo que hay detrás del visor de la biblioteca. Devuelve copias temporales
+ * de la original y, si la hay, de la editada; las dos limpias, sin marca.
+ */
+export function stageCapture(id: number): Promise<StagedCapture> {
+  return call<StagedCapture>('stage_capture', { id })
 }
 
 /**
@@ -514,7 +526,7 @@ export function forgetCapture(id: number, deleteFile: boolean): Promise<void> {
   return call<void>('forget_capture', { id, deleteFile })
 }
 
-// --- Álbumes de proyecto (HU-31) ---
+// --- Espacios de trabajo y borrado en lote (HU-31) ---
 
 /**
  * Quita varias capturas de una vez y devuelve cuántas salieron.
@@ -530,34 +542,48 @@ export function forgetCaptures(ids: number[], deleteFile: boolean): Promise<numb
   return call<number>('forget_captures', { ids, deleteFile })
 }
 
-/** Los álbumes guardados, con cuántas capturas tiene cada uno. */
-export function listAlbums(): Promise<Album[]> {
-  return call<Album[]>('list_albums')
+/** Los espacios de trabajo, con cuántas capturas tiene cada uno y cuál está activo. */
+export function listWorkspaces(): Promise<Workspace[]> {
+  return call<Workspace[]>('list_workspaces')
 }
 
-/** Crea un álbum vacío y devuelve su identificador. */
-export function createAlbum(name: string): Promise<number> {
-  return call<number>('create_album', { name })
+/** Crea un espacio de trabajo vacío, sin activarlo, y devuelve su identificador. */
+export function createWorkspace(name: string): Promise<number> {
+  return call<number>('create_workspace', { name })
 }
 
-/** Cambia el nombre de un álbum. */
-export function renameAlbum(id: number, name: string): Promise<void> {
-  return call<void>('rename_album', { id, name })
+/** Cambia el nombre de un espacio de trabajo. */
+export function renameWorkspace(id: number, name: string): Promise<void> {
+  return call<void>('rename_workspace', { id, name })
 }
 
-/** Borra un álbum. Sus capturas se quedan en la biblioteca. */
-export function deleteAlbum(id: number): Promise<void> {
-  return call<void>('delete_album', { id })
+/** Borra un espacio de trabajo. Sus capturas se quedan en la biblioteca, sin espacio. */
+export function deleteWorkspace(id: number): Promise<void> {
+  return call<void>('delete_workspace', { id })
 }
 
-/** Mete capturas en un álbum y devuelve cuántas entraron de verdad. */
-export function addToAlbum(album: number, ids: number[]): Promise<number> {
-  return call<number>('add_to_album', { album, ids })
+/**
+ * Elige en qué espacio se trabaja, o en ninguno con `null`.
+ *
+ * Desde ese momento todo lo que entre en la biblioteca cae ahí: capturas,
+ * importaciones e imágenes de código. Lo que ya estaba no se mueve.
+ */
+export function setActiveWorkspace(id: number | null): Promise<void> {
+  return call<void>('set_active_workspace', { id })
 }
 
-/** Saca capturas de un álbum sin borrarlas de la biblioteca. */
-export function removeFromAlbum(album: number, ids: number[]): Promise<number> {
-  return call<number>('remove_from_album', { album, ids })
+/**
+ * Mueve capturas a un espacio, o las saca de todos con `null`.
+ *
+ * @returns cuántas cambiaron de sitio de verdad; las que ya estaban no cuentan.
+ */
+export function moveToWorkspace(workspace: number | null, ids: number[]): Promise<number> {
+  return call<number>('move_to_workspace', { workspace, ids })
+}
+
+/** Cuántas capturas no están en ningún espacio de trabajo. */
+export function countWithoutWorkspace(): Promise<number> {
+  return call<number>('count_without_workspace')
 }
 
 /**
@@ -727,6 +753,18 @@ export async function saveEditedImage(id: number, png: Uint8Array): Promise<stri
   } catch (error) {
     throw toAppError(error)
   }
+}
+
+/**
+ * Rellena las miniaturas de las ediciones que aún no la tengan (HU-34).
+ *
+ * La galería lo pide al encender la vista «ediciones»: las ediciones guardadas
+ * por una versión anterior de Snat tienen imagen pero no miniatura.
+ *
+ * @returns cuántas se rellenaron; cero si no faltaba ninguna.
+ */
+export function refreshEditedThumbnails(): Promise<number> {
+  return call<number>('refresh_edited_thumbnails')
 }
 
 /**

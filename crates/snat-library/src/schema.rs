@@ -180,6 +180,78 @@ const STEPS: &[&str] = &[
     "
     ALTER TABLE captures ADD COLUMN snippet TEXT;
     ",
+    // v8 — espacios de trabajo en vez de álbumes (HU-31).
+    //
+    // # Qué cambia respecto al álbum
+    //
+    // El álbum agrupaba **después**: se capturaba, se marcaba y se metía. Y una
+    // captura podía estar en varios. Lo que se pidió es otra cosa: *trabajar
+    // dentro de* un espacio, de modo que lo que se capture caiga ahí solo y la
+    // galería enseñe solo eso. Un espacio es un sitio donde se está, no una
+    // lista en la que se apunta; y en un sitio se está en uno solo.
+    //
+    // Por eso la pertenencia pasa de una tabla intermedia a una **columna de la
+    // captura**: una captura tiene un espacio o ninguno. Y por eso hay un
+    // espacio **activo**, que vive aquí y no en la configuración: es un
+    // identificador de esta biblioteca, y guardarlo fuera dejaría a la
+    // configuración apuntando a algo que un índice reiniciado no tiene.
+    //
+    // # Qué pasa con lo que había
+    //
+    // Cada álbum se convierte en un espacio con el mismo identificador, nombre
+    // y fecha, así que nada que apuntara a él deja de encontrarlo. Cada captura
+    // se queda en el **primer** álbum en que la metieron: con el modelo nuevo
+    // no puede estar en dos, y el primero es el proyecto al que se archivó
+    // originalmente. Las demás pertenencias se pierden a sabiendas; se dice en
+    // el registro de cambios.
+    //
+    // `ON DELETE SET NULL` y no `CASCADE`: borrar un espacio suelta sus
+    // capturas, que se quedan en la biblioteca sin espacio. Cerrar un trabajo
+    // no es tirar sus imágenes, igual que con el álbum.
+    //
+    // El índice único parcial es lo que impide que haya dos activos aunque dos
+    // ventanas escriban a la vez.
+    "
+    CREATE TABLE workspaces (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+        created_at TEXT    NOT NULL,
+        active     INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE UNIQUE INDEX workspaces_one_active ON workspaces (active) WHERE active = 1;
+
+    INSERT INTO workspaces (id, name, created_at)
+    SELECT id, name, created_at FROM albums;
+
+    ALTER TABLE captures ADD COLUMN workspace_id INTEGER
+        REFERENCES workspaces (id) ON DELETE SET NULL;
+
+    UPDATE captures SET workspace_id = (
+        SELECT MIN(ac.album_id) FROM album_captures ac WHERE ac.capture_id = captures.id
+    );
+
+    CREATE INDEX captures_by_workspace ON captures (workspace_id);
+
+    DROP TABLE album_captures;
+    DROP TABLE albums;
+    ",
+    // v9 — la miniatura de la versión editada (HU-34).
+    //
+    // La galería enseña miniaturas, y hasta aquí solo había una por captura:
+    // la del original. Con la edición guardada como documento (v5) y aplanada
+    // como imagen (v6), faltaba poder **mirar la galería en su versión
+    // editada**: ver de un vistazo qué quedó de cada captura después de
+    // anotarla, sin abrir una a una.
+    //
+    // Es una columna aparte y no una sustitución de `thumbnail` porque las dos
+    // vistas tienen que poder convivir: el original sigue siendo el archivo,
+    // y la edición se puede descartar. Nace vacía; se escribe al guardar la
+    // edición y se rellena para las ediciones anteriores la primera vez que
+    // se pide la vista.
+    "
+    ALTER TABLE captures ADD COLUMN edited_thumbnail TEXT;
+    ",
 ];
 
 /// Versión del esquema que entiende este binario.
@@ -336,11 +408,21 @@ mod tests {
     /// Simula la biblioteca que ya tiene un usuario que viene de una versión
     /// anterior de Snat.
     fn en_la_version_1() -> Connection {
+        en_la_version(1)
+    }
+
+    /// Deja la conexión en la versión pedida, con los pasos posteriores sin aplicar.
+    fn en_la_version(hasta: usize) -> Connection {
         let connection = Connection::open_in_memory().unwrap();
         connection.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        connection
-            .execute_batch(&format!("BEGIN; {} PRAGMA user_version = 1; COMMIT;", STEPS[0]))
-            .unwrap();
+        for (index, step) in STEPS.iter().enumerate().take(hasta) {
+            connection
+                .execute_batch(&format!(
+                    "BEGIN; {step} PRAGMA user_version = {}; COMMIT;",
+                    index + 1
+                ))
+                .unwrap();
+        }
         connection
     }
 
@@ -403,107 +485,6 @@ mod tests {
     }
 
     #[test]
-    fn migrar_desde_la_version_1_crea_las_tablas_de_albumes() {
-        let connection = en_la_version_1();
-        assert!(
-            connection.execute("SELECT id FROM albums", []).is_err(),
-            "la v1 no debería tener la tabla todavía"
-        );
-
-        prepare(&connection).unwrap();
-
-        connection
-            .execute(
-                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
-                [],
-            )
-            .expect("la tabla debería existir tras migrar");
-    }
-
-    #[test]
-    fn el_nombre_de_un_album_no_distingue_mayusculas() {
-        let connection = migrated();
-        connection
-            .execute(
-                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
-                [],
-            )
-            .unwrap();
-
-        let duplicado = connection.execute(
-            "INSERT INTO albums (name, created_at) VALUES ('rimac', '2026-08-29T00:00:00+00:00')",
-            [],
-        );
-
-        assert!(duplicado.is_err(), "«rimac» y «Rimac» deben ser el mismo álbum");
-    }
-
-    #[test]
-    fn borrar_un_album_no_borra_sus_capturas() {
-        // El criterio de la HU-31 que más fácil sería incumplir: vaciar o
-        // borrar un álbum es una operación sobre el álbum, no sobre las
-        // imágenes que contiene.
-        let connection = migrated();
-        connection
-            .execute(
-                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
-                 VALUES ('C:\\Capturas\\a.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute("INSERT INTO album_captures (album_id, capture_id) VALUES (1, 1)", [])
-            .unwrap();
-
-        connection.execute("DELETE FROM albums WHERE id = 1", []).unwrap();
-
-        let capturas: i64 =
-            connection.query_row("SELECT COUNT(*) FROM captures", [], |r| r.get(0)).unwrap();
-        let vinculos: i64 =
-            connection.query_row("SELECT COUNT(*) FROM album_captures", [], |r| r.get(0)).unwrap();
-
-        assert_eq!(capturas, 1, "borrar el álbum se llevó por delante la captura");
-        assert_eq!(vinculos, 0, "el vínculo debería haberse ido con el álbum");
-    }
-
-    #[test]
-    fn borrar_una_captura_la_saca_de_sus_albumes() {
-        let connection = migrated();
-        connection
-            .execute(
-                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
-                 VALUES ('C:\\Capturas\\a.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute(
-                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
-                [],
-            )
-            .unwrap();
-        connection
-            .execute("INSERT INTO album_captures (album_id, capture_id) VALUES (1, 1)", [])
-            .unwrap();
-
-        connection.execute("DELETE FROM captures WHERE id = 1", []).unwrap();
-
-        let vinculos: i64 =
-            connection.query_row("SELECT COUNT(*) FROM album_captures", [], |r| r.get(0)).unwrap();
-        let albumes: i64 =
-            connection.query_row("SELECT COUNT(*) FROM albums", [], |r| r.get(0)).unwrap();
-
-        assert_eq!(vinculos, 0, "el vínculo debería haberse ido con la captura");
-        assert_eq!(albumes, 1, "el álbum tiene que sobrevivir a quedarse vacío");
-    }
-
-    #[test]
     fn migrar_desde_la_version_1_anade_la_columna_de_la_marca() {
         let connection = en_la_version_1();
         assert!(
@@ -545,6 +526,26 @@ mod tests {
     }
 
     #[test]
+    fn migrar_desde_la_version_1_anade_la_miniatura_de_la_edicion() {
+        let connection = en_la_version_1();
+        assert!(
+            connection.execute("SELECT edited_thumbnail FROM captures", []).is_err(),
+            "la v1 no debería tener la columna todavía"
+        );
+
+        prepare(&connection).unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO captures
+                     (path, captured_at, source, width, height, bytes, edited_thumbnail)
+                 VALUES ('C:\\x.png', '2026-01-01T00:00:00+00:00', 'Región', 1, 1, 1, 'C:\\m.png')",
+                [],
+            )
+            .expect("la columna debería existir tras migrar");
+    }
+
+    #[test]
     fn migrar_desde_la_version_1_anade_la_columna_de_la_imagen_editada() {
         let connection = en_la_version_1();
         assert!(
@@ -564,26 +565,186 @@ mod tests {
     }
 
     #[test]
-    fn una_captura_no_entra_dos_veces_en_el_mismo_album() {
+    fn migrar_desde_la_version_1_crea_la_tabla_de_espacios() {
+        let connection = en_la_version_1();
+        assert!(
+            connection.execute("SELECT id FROM workspaces", []).is_err(),
+            "la v1 no debería tener la tabla todavía"
+        );
+
+        prepare(&connection).unwrap();
+
+        connection
+            .execute(
+                "INSERT INTO workspaces (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                [],
+            )
+            .expect("la tabla debería existir tras migrar");
+        connection
+            .execute(
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes, workspace_id)
+                 VALUES ('C:\\x.png', '2026-01-01T00:00:00+00:00', 'Región', 1, 1, 1, 1)",
+                [],
+            )
+            .expect("la columna del espacio debería existir tras migrar");
+    }
+
+    #[test]
+    fn los_albumes_se_convierten_en_espacios_al_migrar() {
+        // La comprobación que importa a quien ya usaba álbumes: ninguno se
+        // pierde, y cada captura se queda en el primero en que la metieron.
+        let connection = en_la_version(3);
+        for ruta in ["a", "b", "c"] {
+            connection
+                .execute(
+                    &format!(
+                        "INSERT INTO captures (path, captured_at, source, width, height, bytes)
+                         VALUES ('C:\\Capturas\\{ruta}.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)"
+                    ),
+                    [],
+                )
+                .unwrap();
+        }
+        connection
+            .execute(
+                "INSERT INTO albums (id, name, created_at) VALUES
+                 (7, 'Rimac', '2026-08-29T00:00:00+00:00'),
+                 (9, 'Stefanini', '2026-08-30T00:00:00+00:00')",
+                [],
+            )
+            .unwrap();
+        // La «a» está en los dos, la «b» solo en el segundo, la «c» en ninguno.
+        connection
+            .execute(
+                "INSERT INTO album_captures (album_id, capture_id) VALUES (7, 1), (9, 1), (9, 2)",
+                [],
+            )
+            .unwrap();
+
+        prepare(&connection).unwrap();
+
+        let espacios: Vec<(i64, String)> = connection
+            .prepare("SELECT id, name FROM workspaces ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            espacios,
+            vec![(7, "Rimac".to_owned()), (9, "Stefanini".to_owned())],
+            "los álbumes tienen que seguir ahí, con su mismo identificador"
+        );
+
+        let espacio_de = |id: i64| -> Option<i64> {
+            connection
+                .query_row("SELECT workspace_id FROM captures WHERE id = ?1", [id], |r| r.get(0))
+                .unwrap()
+        };
+        assert_eq!(espacio_de(1), Some(7), "la que estaba en dos se queda en el primero");
+        assert_eq!(espacio_de(2), Some(9));
+        assert_eq!(espacio_de(3), None, "la que no estaba en ninguno sigue sin espacio");
+
+        assert!(
+            connection.execute("SELECT 1 FROM albums", []).is_err(),
+            "la tabla vieja no debería quedar"
+        );
+        let activos: i64 = connection
+            .query_row("SELECT COUNT(*) FROM workspaces WHERE active = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            activos, 0,
+            "migrar no puede ponerse a trabajar en ningún espacio por su cuenta"
+        );
+    }
+
+    #[test]
+    fn el_nombre_de_un_espacio_no_distingue_mayusculas() {
         let connection = migrated();
         connection
             .execute(
-                "INSERT INTO captures (path, captured_at, source, width, height, bytes)
-                 VALUES ('C:\\Capturas\\a.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99)",
+                "INSERT INTO workspaces (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                [],
+            )
+            .unwrap();
+
+        let duplicado = connection.execute(
+            "INSERT INTO workspaces (name, created_at) VALUES ('rimac', '2026-08-29T00:00:00+00:00')",
+            [],
+        );
+
+        assert!(duplicado.is_err(), "«rimac» y «Rimac» deben ser el mismo espacio");
+    }
+
+    #[test]
+    fn solo_puede_haber_un_espacio_activo() {
+        // Lo garantiza la base y no el código que la usa: dos ventanas que
+        // activen a la vez no pueden dejar dos encendidos.
+        let connection = migrated();
+        connection
+            .execute(
+                "INSERT INTO workspaces (name, created_at, active) VALUES
+                 ('Rimac', '2026-08-29T00:00:00+00:00', 1)",
+                [],
+            )
+            .unwrap();
+
+        let segundo = connection.execute(
+            "INSERT INTO workspaces (name, created_at, active) VALUES
+             ('Stefanini', '2026-08-29T00:00:00+00:00', 1)",
+            [],
+        );
+
+        assert!(segundo.is_err(), "no puede haber dos espacios activos");
+    }
+
+    /// Una captura dentro de un espacio, los dos recién creados.
+    fn con_una_captura_en_un_espacio() -> Connection {
+        let connection = migrated();
+        connection
+            .execute(
+                "INSERT INTO workspaces (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
                 [],
             )
             .unwrap();
         connection
             .execute(
-                "INSERT INTO albums (name, created_at) VALUES ('Rimac', '2026-08-29T00:00:00+00:00')",
+                "INSERT INTO captures (path, captured_at, source, width, height, bytes, workspace_id)
+                 VALUES ('C:\\Capturas\\a.png', '2026-01-01T00:00:00+00:00', 'Región', 8, 6, 99, 1)",
                 [],
             )
             .unwrap();
-        let insert = "INSERT INTO album_captures (album_id, capture_id) VALUES (1, 1)";
+        connection
+    }
 
-        connection.execute(insert, []).unwrap();
+    #[test]
+    fn borrar_un_espacio_no_borra_sus_capturas() {
+        // El criterio de la HU-31 que más fácil sería incumplir: cerrar un
+        // espacio es una operación sobre el espacio, no sobre las imágenes.
+        let connection = con_una_captura_en_un_espacio();
 
-        assert!(connection.execute(insert, []).is_err(), "la pareja debe ser única");
+        connection.execute("DELETE FROM workspaces WHERE id = 1", []).unwrap();
+
+        let capturas: i64 =
+            connection.query_row("SELECT COUNT(*) FROM captures", [], |r| r.get(0)).unwrap();
+        let espacio: Option<i64> = connection
+            .query_row("SELECT workspace_id FROM captures WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+
+        assert_eq!(capturas, 1, "borrar el espacio se llevó por delante la captura");
+        assert_eq!(espacio, None, "la captura debería haberse quedado sin espacio");
+    }
+
+    #[test]
+    fn borrar_una_captura_no_toca_su_espacio() {
+        let connection = con_una_captura_en_un_espacio();
+
+        connection.execute("DELETE FROM captures WHERE id = 1", []).unwrap();
+
+        let espacios: i64 =
+            connection.query_row("SELECT COUNT(*) FROM workspaces", [], |r| r.get(0)).unwrap();
+
+        assert_eq!(espacios, 1, "el espacio tiene que sobrevivir a quedarse vacío");
     }
 
     #[test]

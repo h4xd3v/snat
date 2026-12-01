@@ -301,6 +301,12 @@ export interface Capture {
    */
   edited: string | null
   /**
+   * Miniatura de la versión editada, para la vista «ediciones» de la galería
+   * (HU-34). `null` si no hay edición, o si la edición es anterior a que
+   * existiera y aún no se ha rellenado.
+   */
+  editedThumbnail: string | null
+  /**
    * El fragmento de código del que salió esta imagen, en JSON (HU-39).
    *
    * Solo lo tienen las imágenes que Snat fabricó desde código. Es lo que hace
@@ -309,6 +315,13 @@ export interface Capture {
    * pantalla, que no vino de ningún texto.
    */
   snippet: string | null
+  /**
+   * Espacio de trabajo al que pertenece, o `null` si no está en ninguno (HU-31).
+   *
+   * Lo pone la biblioteca al indexarla, con el espacio activo en ese momento,
+   * y cambia solo al moverla.
+   */
+  workspace: number | null
   /** Etiquetas del usuario, en orden alfabético. */
   tags: string[]
 }
@@ -329,28 +342,49 @@ export interface LibraryQuery {
   text?: string | null
   tag?: string | null
   /**
-   * Solo las capturas de este álbum (HU-31).
+   * Solo las capturas de este espacio de trabajo (HU-31).
    *
-   * Por identificador y no por nombre, al revés que `tag`: un álbum se puede
+   * Por identificador y no por nombre, al revés que `tag`: un espacio se puede
    * renombrar y el filtro tiene que seguir apuntando al mismo sitio.
    */
-  album?: number | null
+  workspace?: number | null
+  /** Solo las capturas que no están en ningún espacio (HU-31). Manda sobre `workspace`. */
+  withoutWorkspace?: boolean
   favoritesOnly?: boolean
+  /** Solo las tomadas desde este instante, incluido, en RFC 3339 (HU-25). */
+  from?: string | null
+  /** Solo las tomadas antes de este instante, excluido, en RFC 3339 (HU-25). */
+  to?: string | null
   limit?: number
   offset?: number
+}
+
+/**
+ * Las copias temporales de una captura para el visor (HU-25). Refleja
+ * `commands::StagedCapture`.
+ *
+ * Las dos rutas hay que pasarlas por `assetUrl`. Van limpias: la marca de agua
+ * se pinta encima como capa.
+ */
+export interface StagedCapture {
+  original: string
+  /** La versión editada aplanada, si la captura tiene una guardada (HU-34). */
+  edited: string | null
 }
 
 /** Una etiqueta con cuántas capturas la llevan. */
 export type TagCount = [name: string, count: number]
 
-/** Un álbum de proyecto (HU-31). Refleja `snat_library::Album`. */
-export interface Album {
+/** Un espacio de trabajo (HU-31). Refleja `snat_library::Workspace`. */
+export interface Workspace {
   id: number
   name: string
   /** Cuándo se creó, en RFC 3339 con la hora local. */
   createdAt: string
   /** Cuántas capturas contiene ahora mismo. */
   total: number
+  /** `true` si es en el que se está trabajando: lo que se capture cae aquí. */
+  active: boolean
 }
 
 /** Un logo guardado para la marca de agua (HU-32). Refleja `logos::Logo`. */

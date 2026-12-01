@@ -3,6 +3,10 @@
   import { confirm, open } from '@tauri-apps/plugin-dialog'
 
   import Icono from './icons/Icono.svelte'
+  import Nerd from './icons/Nerd.svelte'
+  import Origen from './icons/Origen.svelte'
+  import type { NombreDeIcono } from './icons/nombres.generated'
+  import type { NombreNerd } from './icons/nerd.generated'
 
   import {
     assetUrl,
@@ -133,6 +137,31 @@
    * aparece su botón solo.
    */
   let destinations = $state<ShareDestination[]>([])
+
+  /**
+   * El icono de cada destino de «enviar a» (HU-27, ADR 0022).
+   *
+   * Fluent donde lo tiene —copiar, carpeta—; Nerd para el correo, el enlace y
+   * «abrir con», que Fluent no dibuja. Un destino nuevo del catálogo sin icono
+   * aquí sale solo con su texto, que es lo que hacía antes todo.
+   */
+  function iconoDeDestino(id: string): { fluent: NombreDeIcono } | { nerd: NombreNerd } | null {
+    switch (id) {
+      case 'clipboard':
+        return { fluent: 'copiar' }
+      case 'folder':
+      case 'explorer':
+        return { fluent: 'carpeta' }
+      case 'open':
+        return { nerd: 'destino-abrir' }
+      case 'mail':
+        return { nerd: 'destino-correo' }
+      case 'link':
+        return { nerd: 'destino-enlace' }
+      default:
+        return null
+    }
+  }
   let sending = $state<string | null>(null)
   /** Lo que contó el último destino al terminar. */
   let sent = $state<string | null>(null)
@@ -191,6 +220,7 @@
       sending = null
     }
   }
+
 </script>
 
 <figure class="preview">
@@ -202,7 +232,7 @@
     <dl>
       <div>
         <dt>Origen</dt>
-        <dd>{outcome.source}</dd>
+        <dd class="con-icono"><Origen origen={outcome.source} tamanyo={16} /> {outcome.source}</dd>
       </div>
       <div>
         <dt>Tamaño</dt>
@@ -272,6 +302,7 @@
     <div class="share">
       <span class="share-label">Enviar a</span>
       {#each destinations as destination (destination.id)}
+        {@const icono = iconoDeDestino(destination.id)}
         <button
           type="button"
           class="btn btn-compacto"
@@ -279,6 +310,11 @@
           title={destination.hint}
           onclick={() => share(destination)}
         >
+          {#if icono !== null && 'fluent' in icono}
+            <Icono nombre={icono.fluent} />
+          {:else if icono !== null}
+            <Nerd nombre={icono.nerd} />
+          {/if}
           {sending === destination.id ? 'Enviando…' : destination.label}
         </button>
       {/each}
@@ -365,7 +401,10 @@
     max-height: 52vh;
     object-fit: contain;
     /* Los píxeles de una captura son datos, no fotografía: escalar suave es
-       correcto al reducir, que es lo único que hace la vista previa. */
+       correcto al reducir, que es lo único que hace la vista previa. Se dice
+       en vez de darlo por supuesto porque `image-rendering` se hereda, y el
+       `pixelated` que sí quiere el selector de región no debe llegar aquí. */
+    image-rendering: auto;
     border-radius: 2px;
     box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
   }
@@ -460,4 +499,5 @@
     color: var(--text-secondary);
     font-size: var(--text-sm);
   }
+
 </style>

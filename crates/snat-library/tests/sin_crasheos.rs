@@ -2,7 +2,7 @@
 
 //! Que la biblioteca no reviente con lo que se le pueda meter.
 //!
-//! Cubre lo añadido en las últimas historias —álbumes (HU-31) y el documento
+//! Cubre lo añadido en las últimas historias —espacios de trabajo (HU-31) y el documento
 //! de edición (HU-15)— con entradas que un usuario puede producir sin querer:
 //! nombres larguísimos, texto con comillas, JSON que no es JSON,
 //! identificadores de capturas que ya no existen.
@@ -42,21 +42,23 @@ fn textos_dificiles() -> Vec<String> {
 }
 
 #[test]
-fn los_nombres_dificiles_no_revientan_los_albumes() {
+fn los_nombres_dificiles_no_revientan_los_espacios() {
     let library = Library::open_in_memory().unwrap();
 
     for texto in textos_dificiles() {
         // Crear puede fallar —hay nombres que no valen— y eso está bien; lo que
         // no puede es reventar.
-        if let Ok(id) = library.create_album(&texto) {
-            let _ = library.rename_album(id, &texto);
-            let _ = library.album(id);
-            let _ = library.delete_album(id);
+        if let Ok(id) = library.create_workspace(&texto) {
+            let _ = library.rename_workspace(id, &texto);
+            let _ = library.workspace(id);
+            let _ = library.set_active_workspace(Some(id));
+            let _ = library.delete_workspace(id);
         }
     }
 
     // Y la biblioteca sigue utilizable después de todo eso.
-    assert!(library.albums().is_ok());
+    assert!(library.workspaces().is_ok());
+    assert!(library.active_workspace().unwrap().is_none(), "el activo se borró con su espacio");
 }
 
 #[test]
@@ -80,7 +82,7 @@ fn un_documento_de_edicion_raro_se_guarda_y_se_lee_tal_cual() {
 }
 
 #[test]
-fn operar_sobre_capturas_y_albumes_que_no_existen_devuelve_error() {
+fn operar_sobre_capturas_y_espacios_que_no_existen_devuelve_error() {
     // Pasa de verdad: la galería tiene la lista en pantalla y el usuario borra
     // desde otra ventana, o desde el Explorador.
     let library = Library::open_in_memory().unwrap();
@@ -91,28 +93,32 @@ fn operar_sobre_capturas_y_albumes_que_no_existen_devuelve_error() {
     assert!(library.set_snippet(FANTASMA, Some("{}")).is_err());
     assert!(library.snippet_of(FANTASMA).is_err());
     assert!(library.set_watermark(FANTASMA, Some("logo.png")).is_err());
-    assert!(library.album(FANTASMA).is_err());
-    assert!(library.rename_album(FANTASMA, "otro").is_err());
-    assert!(library.delete_album(FANTASMA).is_err());
-    assert!(library.add_to_album(FANTASMA, &[1]).is_err());
-    assert!(library.remove_from_album(FANTASMA, &[1]).is_err());
-    assert!(library.albums_of(FANTASMA).is_ok(), "sin álbumes no es un error, es una lista vacía");
+    assert!(library.workspace(FANTASMA).is_err());
+    assert!(library.rename_workspace(FANTASMA, "otro").is_err());
+    assert!(library.delete_workspace(FANTASMA).is_err());
+    assert!(library.set_active_workspace(Some(FANTASMA)).is_err());
+    assert!(library.move_to_workspace(Some(FANTASMA), &[1]).is_err());
+    assert!(library.move_to_workspace(None, &[FANTASMA]).is_err());
+    assert!(
+        library.active_workspace().unwrap().is_none(),
+        "un fallo al activar no deja nada activo"
+    );
 }
 
 #[test]
 fn una_tanda_vacia_o_gigante_no_revienta() {
     let library = Library::open_in_memory().unwrap();
     let id = library.record(&ficha("una")).unwrap();
-    let album = library.create_album("Proyecto").unwrap();
+    let espacio = library.create_workspace("Proyecto").unwrap();
 
     // Vacía: no hay nada que hacer y no es un error.
-    assert_eq!(library.add_to_album(album, &[]).unwrap(), 0);
-    assert_eq!(library.remove_from_album(album, &[]).unwrap(), 0);
+    assert_eq!(library.move_to_workspace(Some(espacio), &[]).unwrap(), 0);
+    assert_eq!(library.move_to_workspace(None, &[]).unwrap(), 0);
 
-    // La misma captura repetida mil veces: entra una.
+    // La misma captura repetida mil veces: se mueve una vez.
     let repetida: Vec<i64> = std::iter::repeat_n(id, 1000).collect();
-    assert_eq!(library.add_to_album(album, &repetida).unwrap(), 1);
-    assert_eq!(library.list(&Query::in_album(album)).unwrap().len(), 1);
+    assert_eq!(library.move_to_workspace(Some(espacio), &repetida).unwrap(), 1);
+    assert_eq!(library.list(&Query::in_workspace(espacio)).unwrap().len(), 1);
 }
 
 #[test]
@@ -123,8 +129,9 @@ fn buscar_con_filtros_absurdos_no_revienta() {
     let absurdos = [
         Query { limit: 0, offset: u32::MAX, ..Query::all() },
         Query { limit: u32::MAX, ..Query::all() },
-        Query { album: Some(-1), ..Query::all() },
-        Query { album: Some(i64::MAX), ..Query::all() },
+        Query { workspace: Some(-1), ..Query::all() },
+        Query { workspace: Some(i64::MAX), ..Query::all() },
+        Query { workspace: Some(1), without_workspace: true, ..Query::all() },
         Query::matching("%_\\"),
         Query::tagged("'; DROP TABLE tags; --"),
     ];
@@ -138,23 +145,23 @@ fn buscar_con_filtros_absurdos_no_revienta() {
 }
 
 #[test]
-fn una_captura_borrada_deja_su_edicion_y_su_album_en_orden() {
+fn una_captura_borrada_deja_su_edicion_y_su_espacio_en_orden() {
     // Borrar una captura tiene que llevarse lo suyo sin dejar filas colgando
     // que hagan fallar la consulta siguiente.
     let library = Library::open_in_memory().unwrap();
     let id = library.record(&ficha("una")).unwrap();
-    let album = library.create_album("Proyecto").unwrap();
+    let espacio = library.create_workspace("Proyecto").unwrap();
 
-    library.add_to_album(album, &[id]).unwrap();
+    library.move_to_workspace(Some(espacio), &[id]).unwrap();
     library.set_edits(id, Some(r#"{"annotations":[]}"#)).unwrap();
     library.set_watermark(id, Some("logo.png")).unwrap();
 
     library.forget(id).unwrap();
 
     assert!(library.edits_of(id).is_err(), "la captura ya no está");
-    assert_eq!(library.album(album).unwrap().total, 0);
-    assert!(library.list(&Query::in_album(album)).unwrap().is_empty());
-    assert!(library.albums().is_ok());
+    assert_eq!(library.workspace(espacio).unwrap().total, 0);
+    assert!(library.list(&Query::in_workspace(espacio)).unwrap().is_empty());
+    assert!(library.workspaces().is_ok());
 }
 
 #[test]
@@ -182,6 +189,8 @@ fn en_solo_lectura_no_se_puede_escribir_ni_migrar() {
     assert!(solo_lectura.set_favorite(id, true).is_err());
     assert!(solo_lectura.add_tag(id, "agente").is_err());
     assert!(solo_lectura.set_snippet(id, Some("{}")).is_err());
+    assert!(solo_lectura.create_workspace("agente").is_err());
+    assert!(solo_lectura.set_active_workspace(None).is_err());
     assert!(solo_lectura.forget(id).is_err());
 
     // Y lo de fuera sigue como estaba.

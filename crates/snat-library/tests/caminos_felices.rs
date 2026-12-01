@@ -367,185 +367,340 @@ fn hu32_la_anotacion_de_la_marca_sobrevive_a_cerrar_y_abrir() {
 }
 
 #[test]
-fn hu31_trabajar_un_proyecto_en_su_album_de_principio_a_fin() {
-    // El recorrido que describió el usuario: abre un proyecto, mete lo suyo,
-    // mira solo eso, y al terminar cierra el proyecto sin perder las imágenes.
+fn hu31_trabajar_en_un_espacio_de_principio_a_fin() {
+    // El recorrido que describió el usuario: abre un espacio, se pone a
+    // trabajar en él, lo que captura cae ahí solo, mira solo eso, y al terminar
+    // lo cierra sin perder las imágenes.
     let library = Library::open_in_memory().unwrap();
-    let rimac = library.record(&ficha("rimac-login", 9)).unwrap();
-    let otra = library.record(&ficha("nota-suelta", 10)).unwrap();
+    let suelta = library.record(&ficha("nota-suelta", 8)).unwrap();
 
-    // Se crea vacío: el proyecto existe antes de tener nada dentro.
-    let album = library.create_album("Proyecto Rimac").unwrap();
-    assert_eq!(library.album(album).unwrap().total, 0);
+    // Se crea vacío y sin activar: el espacio existe antes de tener nada dentro.
+    let rimac = library.create_workspace("Proyecto Rimac").unwrap();
+    assert_eq!(library.workspace(rimac).unwrap().total, 0);
+    assert!(!library.workspace(rimac).unwrap().active, "crearlo no es ponerse a trabajar en él");
     assert!(
-        library.albums().unwrap().iter().any(|each| each.id == album),
-        "un álbum recién creado tiene que salir en la lista aunque esté vacío"
+        library.workspaces().unwrap().iter().any(|each| each.id == rimac),
+        "un espacio recién creado tiene que salir en la lista aunque esté vacío"
     );
 
-    assert_eq!(library.add_to_album(album, &[rimac]).unwrap(), 1);
+    // Se activa, y lo que entra desde entonces cae dentro.
+    library.set_active_workspace(Some(rimac)).unwrap();
+    assert_eq!(library.active_workspace().unwrap().map(|w| w.id), Some(rimac));
+    let login = library.record(&ficha("rimac-login", 9)).unwrap();
+    assert_eq!(library.get(login).unwrap().workspace, Some(rimac));
+    assert_eq!(library.get(suelta).unwrap().workspace, None, "activar no mueve lo de antes");
 
-    // Ver el álbum enseña solo lo suyo.
-    let dentro = library.list(&Query::in_album(album)).unwrap();
-    assert_eq!(dentro.len(), 1, "el álbum enseñó algo que no era suyo");
-    assert_eq!(dentro[0].id, rimac);
+    // Ver el espacio enseña solo lo suyo.
+    let dentro = library.list(&Query::in_workspace(rimac)).unwrap();
+    assert_eq!(dentro.len(), 1, "el espacio enseñó algo que no era suyo");
+    assert_eq!(dentro[0].id, login);
 
-    // Y la biblioteca entera sigue teniendo las dos.
+    // La vista combinada sigue teniendo las dos, y la de «sin espacio» una.
     assert_eq!(library.list(&Query::all()).unwrap().len(), 2);
+    assert_eq!(library.list(&Query::without_workspace()).unwrap().len(), 1);
+    assert_eq!(library.count_without_workspace().unwrap(), 1);
 
-    // Cerrar el proyecto no se lleva las capturas por delante.
-    library.delete_album(album).unwrap();
+    // Cerrar el espacio no se lleva las capturas por delante, y deja de estar activo.
+    library.delete_workspace(rimac).unwrap();
     let quedan = library.list(&Query::all()).unwrap();
-    assert_eq!(quedan.len(), 2, "borrar el álbum se llevó capturas");
-    assert!(quedan.iter().any(|c| c.id == otra));
+    assert_eq!(quedan.len(), 2, "borrar el espacio se llevó capturas");
+    assert_eq!(library.get(login).unwrap().workspace, None);
+    assert!(library.active_workspace().unwrap().is_none());
 }
 
 #[test]
-fn hu31_una_captura_puede_estar_en_varios_albumes_a_la_vez() {
-    // El criterio dice «una captura puede estar en varios álbumes». Es lo que
-    // separa un álbum de una carpeta: la imagen no se mueve a ningún sitio.
+fn hu31_una_captura_esta_en_un_espacio_o_en_ninguno() {
+    // Lo que separa un espacio de un álbum: es un sitio, y en un sitio se está
+    // en uno solo. Moverla a otro la saca del anterior.
     let library = Library::open_in_memory().unwrap();
     let id = library.record(&ficha("compartida", 9)).unwrap();
-    let uno = library.create_album("Rimac").unwrap();
-    let dos = library.create_album("Stefanini").unwrap();
+    let uno = library.create_workspace("Rimac").unwrap();
+    let dos = library.create_workspace("Stefanini").unwrap();
 
-    library.add_to_album(uno, &[id]).unwrap();
-    library.add_to_album(dos, &[id]).unwrap();
+    assert_eq!(library.move_to_workspace(Some(uno), &[id]).unwrap(), 1);
+    assert_eq!(library.move_to_workspace(Some(dos), &[id]).unwrap(), 1);
 
-    assert_eq!(library.list(&Query::in_album(uno)).unwrap().len(), 1);
-    assert_eq!(library.list(&Query::in_album(dos)).unwrap().len(), 1);
-    assert_eq!(library.albums_of(id).unwrap(), vec!["Rimac".to_owned(), "Stefanini".to_owned()]);
+    assert!(library.list(&Query::in_workspace(uno)).unwrap().is_empty());
+    assert_eq!(library.list(&Query::in_workspace(dos)).unwrap().len(), 1);
+    assert_eq!(library.workspace(uno).unwrap().total, 0);
+    assert_eq!(library.workspace(dos).unwrap().total, 1);
 }
 
 #[test]
-fn hu31_sacar_una_captura_del_album_no_la_borra_de_la_biblioteca() {
-    // La distinción que más fácil sería equivocar: quitar del álbum, quitar
+fn hu31_sacar_una_captura_del_espacio_no_la_borra_de_la_biblioteca() {
+    // La distinción que más fácil sería equivocar: sacar del espacio, quitar
     // del índice y borrar el archivo son tres cosas distintas.
     let library = Library::open_in_memory().unwrap();
     let id = library.record(&ficha("una", 9)).unwrap();
-    let album = library.create_album("Rimac").unwrap();
-    library.add_to_album(album, &[id]).unwrap();
+    let rimac = library.create_workspace("Rimac").unwrap();
+    library.move_to_workspace(Some(rimac), &[id]).unwrap();
 
-    assert_eq!(library.remove_from_album(album, &[id]).unwrap(), 1);
+    assert_eq!(library.move_to_workspace(None, &[id]).unwrap(), 1);
 
-    assert!(library.list(&Query::in_album(album)).unwrap().is_empty());
+    assert!(library.list(&Query::in_workspace(rimac)).unwrap().is_empty());
     assert_eq!(library.list(&Query::all()).unwrap().len(), 1, "la captura se fue de la biblioteca");
-    assert_eq!(library.album(album).unwrap().total, 0, "el álbum tiene que seguir existiendo");
+    assert_eq!(
+        library.workspace(rimac).unwrap().total,
+        0,
+        "el espacio tiene que seguir existiendo"
+    );
 }
 
 #[test]
-fn hu31_borrar_una_captura_la_saca_de_sus_albumes_sin_tocar_el_album() {
+fn hu31_borrar_una_captura_no_toca_su_espacio() {
     let library = Library::open_in_memory().unwrap();
     let id = library.record(&ficha("una", 9)).unwrap();
-    let album = library.create_album("Rimac").unwrap();
-    library.add_to_album(album, &[id]).unwrap();
+    let rimac = library.create_workspace("Rimac").unwrap();
+    library.move_to_workspace(Some(rimac), &[id]).unwrap();
 
     library.forget(id).unwrap();
 
-    assert_eq!(library.album(album).unwrap().total, 0);
-    assert!(library.list(&Query::in_album(album)).unwrap().is_empty());
+    assert_eq!(library.workspace(rimac).unwrap().total, 0);
+    assert!(library.list(&Query::in_workspace(rimac)).unwrap().is_empty());
 }
 
 #[test]
-fn hu31_el_album_se_puede_combinar_con_la_busqueda() {
-    // Buscar dentro de un proyecto: el álbum acota y el texto busca dentro.
+fn hu31_el_espacio_se_puede_combinar_con_la_busqueda() {
+    // Buscar dentro de un espacio: el espacio acota y el texto busca dentro.
     let library = Library::open_in_memory().unwrap();
     let login = library.record(&ficha("rimac-login", 9)).unwrap();
     let pago = library.record(&ficha("rimac-pago", 10)).unwrap();
-    let album = library.create_album("Rimac").unwrap();
-    library.add_to_album(album, &[login, pago]).unwrap();
+    let rimac = library.create_workspace("Rimac").unwrap();
+    library.move_to_workspace(Some(rimac), &[login, pago]).unwrap();
 
-    let filtrado = library.list(&Query { album: Some(album), ..Query::matching("login") }).unwrap();
+    let filtrado =
+        library.list(&Query { workspace: Some(rimac), ..Query::matching("login") }).unwrap();
 
     assert_eq!(filtrado.len(), 1);
     assert_eq!(filtrado[0].id, login);
 }
 
 #[test]
-fn hu31_meter_dos_veces_la_misma_captura_no_la_duplica() {
+fn hu31_mover_a_donde_ya_estaba_no_cuenta() {
     let library = Library::open_in_memory().unwrap();
     let id = library.record(&ficha("una", 9)).unwrap();
-    let album = library.create_album("Rimac").unwrap();
+    let rimac = library.create_workspace("Rimac").unwrap();
 
-    assert_eq!(library.add_to_album(album, &[id]).unwrap(), 1);
-    assert_eq!(library.add_to_album(album, &[id]).unwrap(), 0, "la segunda vez no añade nada");
-
-    assert_eq!(library.list(&Query::in_album(album)).unwrap().len(), 1);
+    assert_eq!(library.move_to_workspace(Some(rimac), &[id]).unwrap(), 1);
+    assert_eq!(library.move_to_workspace(Some(rimac), &[id]).unwrap(), 0, "ya estaba ahí");
+    assert_eq!(library.move_to_workspace(None, &[id]).unwrap(), 1);
+    assert_eq!(library.move_to_workspace(None, &[id]).unwrap(), 0, "ya estaba fuera");
 }
 
 #[test]
-fn hu31_una_tanda_con_un_identificador_muerto_no_deja_el_album_a_medias() {
-    // Si se añadieran una a una sin comprobar antes, la primera entraría y la
-    // segunda fallaría: el usuario vería un error y el álbum a medio llenar,
-    // sin saber qué llegó a entrar.
+fn hu31_una_tanda_con_un_identificador_muerto_no_mueve_nada() {
+    // Si se movieran una a una sin comprobar antes, la primera entraría y la
+    // segunda fallaría: el usuario vería un error y el trabajo a medias, sin
+    // saber qué llegó a moverse.
     let library = Library::open_in_memory().unwrap();
     let buena = library.record(&ficha("buena", 9)).unwrap();
-    let album = library.create_album("Rimac").unwrap();
+    let rimac = library.create_workspace("Rimac").unwrap();
 
-    let error = library.add_to_album(album, &[buena, 9_999]).unwrap_err();
+    let error = library.move_to_workspace(Some(rimac), &[buena, 9_999]).unwrap_err();
 
     assert!(matches!(error, snat_library::LibraryError::NotFound { id } if id == 9_999));
     assert!(
-        library.list(&Query::in_album(album)).unwrap().is_empty(),
-        "no debería haber entrado ninguna"
+        library.list(&Query::in_workspace(rimac)).unwrap().is_empty(),
+        "no debería haberse movido ninguna"
     );
 }
 
 #[test]
-fn hu31_un_album_se_renombra_sin_perder_lo_que_tiene() {
+fn hu31_volver_a_guardar_sobre_el_mismo_archivo_no_cambia_de_espacio() {
+    // Pasa al regenerar una imagen de código o al reindexar: la ficha es la
+    // misma, y el espacio activo de ahora no manda sobre dónde se archivó.
     let library = Library::open_in_memory().unwrap();
-    let id = library.record(&ficha("una", 9)).unwrap();
-    let album = library.create_album("Proyecto sin nombre").unwrap();
-    library.add_to_album(album, &[id]).unwrap();
+    let rimac = library.create_workspace("Rimac").unwrap();
+    let otro = library.create_workspace("Otro").unwrap();
 
-    library.rename_album(album, "Proyecto Rimac").unwrap();
+    library.set_active_workspace(Some(rimac)).unwrap();
+    let id = library.record(&ficha("codigo", 9)).unwrap();
 
-    let renombrado = library.album(album).unwrap();
-    assert_eq!(renombrado.name, "Proyecto Rimac");
-    assert_eq!(renombrado.total, 1, "renombrar vació el álbum");
+    library.set_active_workspace(Some(otro)).unwrap();
+    let mismo = library.record(&ficha("codigo", 9)).unwrap();
+
+    assert_eq!(mismo, id);
+    assert_eq!(
+        library.get(id).unwrap().workspace,
+        Some(rimac),
+        "cambió de espacio sin que nadie la moviera"
+    );
 }
 
 #[test]
-fn hu31_dos_albumes_no_pueden_llamarse_igual() {
+fn hu31_un_espacio_se_renombra_sin_perder_lo_que_tiene() {
     let library = Library::open_in_memory().unwrap();
-    library.create_album("Rimac").unwrap();
+    let id = library.record(&ficha("una", 9)).unwrap();
+    let rimac = library.create_workspace("Proyecto sin nombre").unwrap();
+    library.move_to_workspace(Some(rimac), &[id]).unwrap();
+
+    library.rename_workspace(rimac, "Proyecto Rimac").unwrap();
+
+    let renombrado = library.workspace(rimac).unwrap();
+    assert_eq!(renombrado.name, "Proyecto Rimac");
+    assert_eq!(renombrado.total, 1, "renombrar vació el espacio");
+}
+
+#[test]
+fn hu31_dos_espacios_no_pueden_llamarse_igual() {
+    let library = Library::open_in_memory().unwrap();
+    library.create_workspace("Rimac").unwrap();
 
     // Ni escribiéndolo distinto: nadie recuerda cómo lo puso la primera vez, y
     // dos «Rimac» en la lista no se distinguen mirándolos.
-    let repetido = library.create_album("rimac").unwrap_err();
+    let repetido = library.create_workspace("rimac").unwrap_err();
 
-    assert!(matches!(repetido, snat_library::LibraryError::DuplicateAlbum { .. }));
-    assert_eq!(library.albums().unwrap().len(), 1);
+    assert!(matches!(repetido, snat_library::LibraryError::DuplicateWorkspace { .. }));
+    assert_eq!(library.workspaces().unwrap().len(), 1);
 }
 
 #[test]
-fn hu31_un_album_se_puede_reescribir_cambiando_solo_las_mayusculas() {
-    // El caso que el control de duplicados podría romper sin querer: el álbum
+fn hu31_un_espacio_se_puede_reescribir_cambiando_solo_las_mayusculas() {
+    // El caso que el control de duplicados podría romper sin querer: el espacio
     // chocaría consigo mismo y no habría forma de corregir la mayúscula.
     let library = Library::open_in_memory().unwrap();
-    let album = library.create_album("proyecto rimac").unwrap();
+    let rimac = library.create_workspace("proyecto rimac").unwrap();
 
-    library.rename_album(album, "Proyecto Rimac").unwrap();
+    library.rename_workspace(rimac, "Proyecto Rimac").unwrap();
 
-    assert_eq!(library.album(album).unwrap().name, "Proyecto Rimac");
+    assert_eq!(library.workspace(rimac).unwrap().name, "Proyecto Rimac");
 }
 
 #[test]
-fn hu31_los_albumes_sobreviven_a_cerrar_y_abrir_snat() {
+fn hu31_cambiar_de_espacio_activo_apaga_el_anterior() {
+    let library = Library::open_in_memory().unwrap();
+    let uno = library.create_workspace("Rimac").unwrap();
+    let dos = library.create_workspace("Stefanini").unwrap();
+
+    library.set_active_workspace(Some(uno)).unwrap();
+    library.set_active_workspace(Some(dos)).unwrap();
+
+    let activos: Vec<i64> =
+        library.workspaces().unwrap().into_iter().filter(|w| w.active).map(|w| w.id).collect();
+    assert_eq!(activos, vec![dos]);
+
+    library.set_active_workspace(None).unwrap();
+    assert!(library.active_workspace().unwrap().is_none(), "trabajar en ninguno también vale");
+}
+
+#[test]
+fn hu31_los_espacios_y_el_activo_sobreviven_a_cerrar_y_abrir_snat() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("biblioteca.sqlite");
 
-    let album = {
+    let rimac = {
         let library = Library::open(&path).unwrap();
-        let id = library.record(&ficha("una", 9)).unwrap();
-        let album = library.create_album("Proyecto Rimac").unwrap();
-        library.add_to_album(album, &[id]).unwrap();
-        album
+        let rimac = library.create_workspace("Proyecto Rimac").unwrap();
+        library.set_active_workspace(Some(rimac)).unwrap();
+        library.record(&ficha("una", 9)).unwrap();
+        rimac
     };
 
     let library = Library::open(&path).unwrap();
-    let recuperado = library.album(album).unwrap();
+    let recuperado = library.workspace(rimac).unwrap();
 
     assert_eq!(recuperado.name, "Proyecto Rimac");
     assert_eq!(recuperado.total, 1);
-    assert_eq!(library.list(&Query::in_album(album)).unwrap().len(), 1);
+    assert!(recuperado.active, "al volver a abrir Snat se sigue trabajando donde se estaba");
+    assert_eq!(library.list(&Query::in_workspace(rimac)).unwrap().len(), 1);
+}
+
+#[test]
+fn hu25_el_rango_de_fechas_acota_la_galeria() {
+    // «Las de esta semana», «las de ayer»: el filtro que faltaba. Desde
+    // incluido, hasta excluido, para que «hasta el día X» sea «antes de X+1».
+    let library = Library::open_in_memory().unwrap();
+    let temprana = library.record(&ficha("temprana", 8)).unwrap();
+    let media = library.record(&ficha("media", 12)).unwrap();
+    let tardia = library.record(&ficha("tardia", 20)).unwrap();
+
+    let desde = Local.with_ymd_and_hms(2026, 8, 29, 12, 0, 0).unwrap().to_rfc3339();
+    let hasta = Local.with_ymd_and_hms(2026, 8, 29, 20, 0, 0).unwrap().to_rfc3339();
+
+    let solo_media = library
+        .list(&Query { from: Some(desde.clone()), to: Some(hasta.clone()), ..Query::all() })
+        .unwrap();
+    assert_eq!(solo_media.iter().map(|c| c.id).collect::<Vec<_>>(), vec![media]);
+
+    let desde_el_mediodia = library.list(&Query { from: Some(desde), ..Query::all() }).unwrap();
+    assert_eq!(desde_el_mediodia.len(), 2, "«desde» incluye el instante exacto");
+    assert!(desde_el_mediodia.iter().all(|c| c.id != temprana));
+
+    let antes_de_la_tarde = library.list(&Query { to: Some(hasta), ..Query::all() }).unwrap();
+    assert_eq!(antes_de_la_tarde.len(), 2, "«hasta» excluye el instante exacto");
+    assert!(antes_de_la_tarde.iter().all(|c| c.id != tardia));
+}
+
+#[test]
+fn hu25_el_rango_de_fechas_se_combina_con_el_espacio_y_el_texto() {
+    let library = Library::open_in_memory().unwrap();
+    let rimac = library.create_workspace("Rimac").unwrap();
+    library.set_active_workspace(Some(rimac)).unwrap();
+    let login = library.record(&ficha("rimac-login", 9)).unwrap();
+    library.record(&ficha("rimac-pago", 18)).unwrap();
+    library.set_active_workspace(None).unwrap();
+    library.record(&ficha("otro-login", 10)).unwrap();
+
+    let hasta = Local.with_ymd_and_hms(2026, 8, 29, 12, 0, 0).unwrap().to_rfc3339();
+    let filtrado = library
+        .list(&Query { workspace: Some(rimac), to: Some(hasta), ..Query::matching("login") })
+        .unwrap();
+
+    assert_eq!(filtrado.iter().map(|c| c.id).collect::<Vec<_>>(), vec![login]);
+}
+
+#[test]
+fn hu34_la_miniatura_editada_va_y_viene_con_la_imagen_editada() {
+    // La vista «ediciones» de la galería se apoya en esto: la miniatura solo
+    // existe mientras exista la imagen editada, y volver al original la suelta.
+    let library = Library::open_in_memory().unwrap();
+    let id = library.record(&ficha("captura", 9)).unwrap();
+    let editada = PathBuf::from(r"C:\Snat\editadas\1.png");
+    let miniatura = PathBuf::from(r"C:\Snat\miniaturas\editada_1.png");
+
+    // Sin imagen editada no hay miniatura que anotar.
+    assert!(library.set_edited_thumbnail(id, Some(&miniatura)).is_err());
+    assert_eq!(library.without_edited_thumbnail().unwrap().len(), 0);
+
+    library.set_edits(id, Some(r#"{"annotations":[]}"#)).unwrap();
+    library.set_edited(id, Some(&editada)).unwrap();
+    assert_eq!(
+        library.without_edited_thumbnail().unwrap().iter().map(|c| c.id).collect::<Vec<_>>(),
+        vec![id],
+        "con imagen y sin miniatura, está pendiente"
+    );
+
+    library.set_edited_thumbnail(id, Some(&miniatura)).unwrap();
+    assert_eq!(library.get(id).unwrap().edited_thumbnail.as_deref(), Some(miniatura.as_path()));
+    assert!(library.without_edited_thumbnail().unwrap().is_empty());
+
+    // Una imagen editada nueva deja la miniatura vieja sin valor.
+    library.set_edited(id, Some(&PathBuf::from(r"C:\Snat\editadas\1-v2.png"))).unwrap();
+    assert_eq!(library.get(id).unwrap().edited_thumbnail, None, "la miniatura vieja sobrevivió");
+
+    // Volver al original se lleva las dos.
+    library.set_edited_thumbnail(id, Some(&miniatura)).unwrap();
+    library.set_edits(id, None).unwrap();
+    let vuelta = library.get(id).unwrap();
+    assert_eq!(vuelta.edited, None);
+    assert_eq!(vuelta.edited_thumbnail, None, "volver al original dejó la miniatura editada");
+}
+
+#[test]
+fn hu25_contar_las_coincidencias_ignora_la_paginacion_y_sigue_al_filtro() {
+    // Lo que necesita quien pagina —el MCP, la galería— para saber si queda
+    // algo detrás: cuántas cumplen el filtro, no cuántas hay en total.
+    let library = Library::open_in_memory().unwrap();
+    for (nombre, hora) in [("rimac-login", 9), ("rimac-pago", 10), ("nota", 11)] {
+        library.record(&ficha(nombre, hora)).unwrap();
+    }
+
+    assert_eq!(library.count_matching(&Query::all()).unwrap(), 3);
+    assert_eq!(library.count_matching(&Query::matching("rimac")).unwrap(), 2);
+    assert_eq!(library.count_matching(&Query::matching("no existe")).unwrap(), 0);
+
+    // La página no cambia la cuenta.
+    let paginada = Query { limit: 1, offset: 5, ..Query::matching("rimac") };
+    assert!(library.list(&paginada).unwrap().is_empty(), "el salto se pasa de largo");
+    assert_eq!(library.count_matching(&paginada).unwrap(), 2);
 }

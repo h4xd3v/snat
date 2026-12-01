@@ -20,7 +20,7 @@ use crate::state::AppState;
 ///
 /// 320 px se ve nítido en una rejilla incluso con pantallas a 200 % de escalado,
 /// y un PNG de ese tamaño ronda las decenas de kilobytes.
-const THUMBNAIL_SIDE: u32 = 320;
+pub(crate) const THUMBNAIL_SIDE: u32 = 320;
 
 /// Abre la biblioteca y la deja en el estado de la aplicación.
 ///

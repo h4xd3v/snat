@@ -72,6 +72,13 @@ pub struct Capture {
     /// borra. `None` también en las ediciones guardadas por una versión de Snat
     /// anterior a esta columna, hasta que se vuelvan a guardar.
     pub edited: Option<PathBuf>,
+    /// Miniatura de la versión editada, para la galería (HU-34).
+    ///
+    /// Va y viene con [`Capture::edited`]: es lo que permite mirar la galería
+    /// «en su versión editada» sin decodificar sesenta imágenes a tamaño real.
+    /// `None` también en las ediciones guardadas antes de que existiera, hasta
+    /// que se rellene.
+    pub edited_thumbnail: Option<PathBuf>,
     /// El fragmento de código del que salió esta imagen, en JSON (HU-39).
     ///
     /// Solo lo tienen las imágenes que Snat fabricó a partir de código: el
@@ -82,6 +89,12 @@ pub struct Capture {
     /// `None` en todo lo demás, que es la inmensa mayoría: una captura de
     /// pantalla no viene de ningún texto.
     pub snippet: Option<String>,
+    /// Espacio de trabajo al que pertenece, si está en alguno (HU-31).
+    ///
+    /// Una captura está en un espacio o en ninguno: es dónde se archivó, no
+    /// una lista de las que se apuntó. Lo pone la biblioteca al indexarla, con
+    /// el espacio activo en ese momento, y se cambia moviéndola.
+    pub workspace: Option<i64>,
     /// Etiquetas del usuario, en orden alfabético (HU-26).
     pub tags: Vec<String>,
 }
@@ -168,7 +181,9 @@ mod tests {
             watermark: None,
             edits: None,
             edited: None,
+            edited_thumbnail: None,
             snippet: None,
+            workspace: None,
             tags: Vec::new(),
         };
 

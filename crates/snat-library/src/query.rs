@@ -17,15 +17,34 @@ pub struct Query {
     pub text: Option<String>,
     /// Solo capturas con esta etiqueta.
     pub tag: Option<String>,
-    /// Solo capturas de este álbum (HU-31).
+    /// Solo capturas de este espacio de trabajo (HU-31).
     ///
     /// Se filtra por identificador y no por nombre, al revés que la etiqueta:
-    /// un álbum se puede renombrar, y una vista guardada por nombre dejaría de
-    /// encontrarlo. La etiqueta *es* su nombre, así que ahí no hay nada que
+    /// un espacio se puede renombrar, y una vista guardada por nombre dejaría
+    /// de encontrarlo. La etiqueta *es* su nombre, así que ahí no hay nada que
     /// desincronizar.
-    pub album: Option<i64>,
+    pub workspace: Option<i64>,
+    /// Solo las capturas que no están en ningún espacio (HU-31).
+    ///
+    /// Es lo que necesita la vista por espacios para su última sección: las
+    /// que quedaron fuera de todos. Va aparte de `workspace` porque `None` ahí
+    /// ya significa «no filtrar», y hacía falta una forma de pedir «las de
+    /// ninguno». Si vienen las dos, manda esta: pedir «las de ninguno» y «las
+    /// del 3» a la vez no tiene respuesta, y antes vacío que inventarse una.
+    pub without_workspace: bool,
     /// Solo favoritas.
     pub favorites_only: bool,
+    /// Solo capturas tomadas **desde** este instante, incluido (HU-25).
+    ///
+    /// En RFC 3339, con la zona que sea: se normaliza antes de comparar. Un
+    /// valor ilegible se ignora en vez de fallar, porque viene de un campo de
+    /// fecha de la interfaz y un filtro roto no debe dejar la galería en blanco.
+    pub from: Option<String>,
+    /// Solo capturas tomadas **antes** de este instante, excluido (HU-25).
+    ///
+    /// Excluido para que «hasta el día 21» se pueda pedir como «antes del 22 a
+    /// las 0:00» sin tener que calcular el último instante del 21.
+    pub to: Option<String>,
     /// Cuántas devolver.
     pub limit: u32,
     /// Cuántas saltar, para paginar.
@@ -37,8 +56,11 @@ impl Default for Query {
         Self {
             text: None,
             tag: None,
-            album: None,
+            workspace: None,
+            without_workspace: false,
             favorites_only: false,
+            from: None,
+            to: None,
             limit: DEFAULT_LIMIT,
             offset: 0,
         }
@@ -64,10 +86,16 @@ impl Query {
         Self { tag: Some(tag.into()), ..Self::default() }
     }
 
-    /// Consulta filtrada por álbum (HU-31).
+    /// Consulta filtrada por espacio de trabajo (HU-31).
     #[must_use]
-    pub fn in_album(album: i64) -> Self {
-        Self { album: Some(album), ..Self::default() }
+    pub fn in_workspace(workspace: i64) -> Self {
+        Self { workspace: Some(workspace), ..Self::default() }
+    }
+
+    /// Solo las capturas que no están en ningún espacio (HU-31).
+    #[must_use]
+    pub fn without_workspace() -> Self {
+        Self { without_workspace: true, ..Self::default() }
     }
 
     /// Solo las favoritas.
@@ -91,12 +119,38 @@ impl Query {
         self.tag.as_deref().map(str::trim).filter(|name| !name.is_empty())
     }
 
+    /// El límite inferior del rango de fechas, en el formato en que se guarda.
+    #[must_use]
+    pub fn from_bound(&self) -> Option<String> {
+        self.from.as_deref().and_then(stored_instant)
+    }
+
+    /// El límite superior del rango de fechas, en el formato en que se guarda.
+    #[must_use]
+    pub fn to_bound(&self) -> Option<String> {
+        self.to.as_deref().and_then(stored_instant)
+    }
+
     /// Límite efectivo, acotado para que una consulta no se traiga la biblioteca entera.
     #[must_use]
     pub fn effective_limit(&self) -> u32 {
         const MAX: u32 = 500;
         if self.limit == 0 { DEFAULT_LIMIT } else { self.limit.min(MAX) }
     }
+}
+
+/// Un instante de la consulta, reescrito **exactamente** como se guarda.
+///
+/// Las fechas se comparan como texto en SQL, y eso solo vale si las dos partes
+/// tienen la misma forma: UTC y RFC 3339, que es lo que escribe
+/// [`crate::entry::encode_instant`]. Un «2026-11-21T00:00:00-05:00» que llegara
+/// tal cual se compararía letra a letra con un «2026-11-21T05:00:00+00:00» y
+/// daría un resultado que no es ni verdadero ni falso, sino casual.
+///
+/// Un texto que no es una fecha devuelve `None`, y el filtro no se aplica.
+fn stored_instant(raw: &str) -> Option<String> {
+    let parsed = chrono::DateTime::parse_from_rfc3339(raw.trim()).ok()?;
+    Some(parsed.with_timezone(&chrono::Utc).to_rfc3339())
 }
 
 /// Envuelve un término en comodines para el `LIKE` de SQL.
@@ -186,32 +240,75 @@ mod tests {
     }
 
     #[test]
-    fn la_consulta_de_todo_no_filtra_por_album() {
-        assert_eq!(Query::all().album, None);
+    fn un_limite_de_fecha_se_normaliza_a_utc() {
+        // Es lo que hace que la comparación como texto sea correcta.
+        let query = Query { from: Some("2026-11-21T00:00:00-05:00".into()), ..Query::all() };
+        assert_eq!(query.from_bound().as_deref(), Some("2026-11-21T05:00:00+00:00"));
     }
 
     #[test]
-    fn una_consulta_puede_pedir_un_album() {
-        assert_eq!(Query::in_album(7).album, Some(7));
+    fn un_limite_de_fecha_ilegible_no_filtra() {
+        let query = Query { to: Some("ayer".into()), ..Query::all() };
+        assert_eq!(query.to_bound(), None);
     }
 
     #[test]
-    fn el_album_llega_desde_el_frontend() {
-        // La galería manda `album` en camelCase junto al resto del filtro; sin
-        // esto el panel de proyecto pediría el álbum y recibiría la biblioteca
-        // entera, que es justo lo que la historia quiere evitar.
-        let query: Query = serde_json::from_str(r#"{"album":3,"favoritesOnly":false}"#).unwrap();
-
-        assert_eq!(query.album, Some(3));
+    fn la_consulta_de_todo_no_tiene_fechas() {
+        let query = Query::all();
+        assert!(query.from_bound().is_none() && query.to_bound().is_none());
     }
 
     #[test]
-    fn el_album_se_puede_combinar_con_los_demas_filtros() {
-        // Buscar dentro de un proyecto es lo normal: el álbum acota y el texto
+    fn las_fechas_llegan_desde_el_frontend() {
+        let query: Query =
+            serde_json::from_str(r#"{"from":"2026-11-01T00:00:00Z","to":"2026-11-22T00:00:00Z"}"#)
+                .unwrap();
+        assert_eq!(query.from_bound().as_deref(), Some("2026-11-01T00:00:00+00:00"));
+        assert_eq!(query.to_bound().as_deref(), Some("2026-11-22T00:00:00+00:00"));
+    }
+
+    #[test]
+    fn la_consulta_de_todo_no_filtra_por_workspace() {
+        let query = Query::all();
+        assert_eq!(query.workspace, None);
+        assert!(!query.without_workspace);
+    }
+
+    #[test]
+    fn una_consulta_puede_pedir_un_workspace() {
+        assert_eq!(Query::in_workspace(7).workspace, Some(7));
+    }
+
+    #[test]
+    fn una_consulta_puede_pedir_las_que_no_tienen_workspace() {
+        assert!(Query::without_workspace().without_workspace);
+    }
+
+    #[test]
+    fn el_workspace_llega_desde_el_frontend() {
+        // La galería manda `workspace` en camelCase junto al resto del filtro;
+        // sin esto la vista del espacio pediría el espacio y recibiría la
+        // biblioteca entera, que es justo lo que la historia quiere evitar.
+        let query: Query =
+            serde_json::from_str(r#"{"workspace":3,"favoritesOnly":false}"#).unwrap();
+
+        assert_eq!(query.workspace, Some(3));
+    }
+
+    #[test]
+    fn las_sin_workspace_llegan_desde_el_frontend() {
+        let query: Query = serde_json::from_str(r#"{"withoutWorkspace":true}"#).unwrap();
+
+        assert!(query.without_workspace);
+    }
+
+    #[test]
+    fn el_workspace_se_puede_combinar_con_los_demas_filtros() {
+        // Buscar dentro de un espacio es lo normal: el espacio acota y el texto
         // busca dentro de lo acotado.
-        let query: Query = serde_json::from_str(r#"{"album":3,"text":"error"}"#).unwrap();
+        let query: Query = serde_json::from_str(r#"{"workspace":3,"text":"error"}"#).unwrap();
 
-        assert_eq!(query.album, Some(3));
+        assert_eq!(query.workspace, Some(3));
         assert_eq!(query.search_term(), Some("error"));
     }
 }

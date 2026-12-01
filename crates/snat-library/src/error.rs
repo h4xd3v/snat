@@ -50,36 +50,36 @@ pub enum LibraryError {
     #[error("la etiqueta no puede estar en blanco")]
     BlankTag,
 
-    /// Un álbum no tiene un nombre utilizable (HU-31).
-    #[error("el álbum tiene que llevar un nombre")]
-    BlankAlbum,
+    /// Un espacio de trabajo no tiene un nombre utilizable (HU-31).
+    #[error("el espacio de trabajo tiene que llevar un nombre")]
+    BlankWorkspace,
 
-    /// El nombre del álbum pasa del largo permitido (HU-31).
+    /// El nombre del espacio pasa del largo permitido (HU-31).
     ///
     /// Lleva los dos números porque «demasiado largo» sin decir cuánto obliga a
     /// probar a ojo hasta acertar.
-    #[error("el nombre del álbum tiene {length} caracteres y el máximo es {max}")]
-    AlbumNameTooLong {
+    #[error("el nombre del espacio tiene {length} caracteres y el máximo es {max}")]
+    WorkspaceNameTooLong {
         /// Largo del nombre rechazado, en caracteres.
         length: usize,
         /// Largo máximo admitido.
         max: usize,
     },
 
-    /// Ya hay un álbum con ese nombre (HU-31).
+    /// Ya hay un espacio de trabajo con ese nombre (HU-31).
     ///
     /// Se distingue de un fallo cualquiera de SQLite porque tiene arreglo desde
     /// la interfaz: el usuario elige otro nombre y sigue. Un error genérico de
     /// base de datos parecería una avería.
-    #[error("ya hay un álbum llamado «{name}»")]
-    DuplicateAlbum {
+    #[error("ya hay un espacio de trabajo llamado «{name}»")]
+    DuplicateWorkspace {
         /// Nombre que se intentó usar.
         name: String,
     },
 
-    /// Se pidió un álbum que no existe (HU-31).
-    #[error("el álbum {id} ya no está en la biblioteca")]
-    AlbumNotFound {
+    /// Se pidió un espacio de trabajo que no existe (HU-31).
+    #[error("el espacio de trabajo {id} ya no está en la biblioteca")]
+    WorkspaceNotFound {
         /// Identificador solicitado.
         id: i64,
     },

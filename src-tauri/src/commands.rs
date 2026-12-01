@@ -306,6 +306,53 @@ pub async fn edit_capture(id: i64, app: AppHandle) -> Result<CaptureOutcome> {
     open_for_editing(&app, capture).await
 }
 
+/// Las copias temporales de una captura que el visor puede enseñar (HU-25).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedCapture {
+    /// La captura tal como se tomó, en `%TEMP%\snat`; hay que pasarla por `convertFileSrc`.
+    pub original: PathBuf,
+    /// La versión editada aplanada, si la captura tiene una guardada (HU-34).
+    pub edited: Option<PathBuf>,
+}
+
+/// Deja una captura donde el WebView pueda verla entera, sin abrir el editor.
+///
+/// Es el «modo visualizar» de la biblioteca: mirar la imagen a tamaño real, y
+/// pasar entre la original y la editada, sin convertir cada vistazo en una
+/// sesión de anotación. Por el mismo motivo que [`edit_capture`], se copia a la
+/// carpeta de vistas previas: el protocolo `asset:` no alcanza la carpeta del
+/// usuario, y abrírsela entera al WebView no es aceptable.
+///
+/// Las dos imágenes van **limpias**: la marca de agua es una capa que el
+/// frontend pinta encima, igual que sobre las miniaturas, salvo en las capturas
+/// que ya la llevan quemada dentro.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Library`] si la captura ya no está en el índice y
+/// [`AppError::Preview`] si alguna copia falla.
+#[tauri::command]
+pub async fn stage_capture(id: i64, app: AppHandle) -> Result<StagedCapture> {
+    let capture = with_library(&app, |library| library.get(id))?;
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let original = crate::preview::stage_image(&capture.path)?;
+        // Una editada que ya no está en disco no tumba el visor: se enseña la
+        // original y se calla la otra, que es lo único que se puede hacer.
+        let edited = capture
+            .edited
+            .as_deref()
+            .filter(|path| path.is_file())
+            .map(crate::preview::stage_image)
+            .transpose()?;
+
+        Ok(StagedCapture { original, edited })
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?
+}
+
 /// Prepara una captura ya indexada para el editor.
 ///
 /// Sale de [`edit_capture`] para que los atajos puedan usar el mismo camino
@@ -457,6 +504,7 @@ pub fn forget_capture(id: i64, delete_file: bool, app: AppHandle) -> Result<()> 
 
     with_library(&app, |library| library.forget(id))?;
     crate::library::forget_thumbnail(capture.thumbnail.as_deref());
+    crate::library::forget_thumbnail(capture.edited_thumbnail.as_deref());
     crate::edited::forget(capture.edited.as_deref());
 
     if delete_file {
@@ -528,6 +576,7 @@ pub fn discard_edits(id: i64, app: AppHandle) -> Result<()> {
     let capture = with_library(&app, |library| library.get(id))?;
     with_library(&app, |library| library.set_edits(id, None))?;
     crate::edited::forget(capture.edited.as_deref());
+    crate::library::forget_thumbnail(capture.edited_thumbnail.as_deref());
     Ok(())
 }
 
@@ -559,16 +608,81 @@ pub async fn save_edited_image(
     let id = crate::edited::capture_id_from(request.headers())?;
     let bytes = bytes.clone();
 
-    let path = tauri::async_runtime::spawn_blocking(move || {
+    let (path, thumbnail) = tauri::async_runtime::spawn_blocking(move || {
         let shot = snat_capture::Screenshot::from_png(&bytes, snat_capture::CaptureSource::Edited)?;
-        crate::edited::write(id, &shot)
+        let path = crate::edited::write(id, &shot)?;
+        // La miniatura sale de la misma imagen ya decodificada: es lo que
+        // permite ver la galería «en su versión editada» sin volver a abrir
+        // cada archivo.
+        let thumbnail = crate::edited::write_thumbnail(id, &shot);
+        Ok::<_, AppError>((path, thumbnail))
     })
     .await
     .map_err(|err| AppError::Task { reason: err.to_string() })??;
 
-    with_library(&app, |library| library.set_edited(id, Some(&path)))?;
+    with_library(&app, |library| {
+        library.set_edited(id, Some(&path))?;
+        library.set_edited_thumbnail(id, thumbnail.as_deref())
+    })?;
     tracing::info!(id, path = %path.display(), "imagen editada guardada");
     Ok(path)
+}
+
+/// Rellena las miniaturas editadas que falten (HU-34).
+///
+/// Las ediciones guardadas antes de que existiera la miniatura tienen imagen
+/// pero no miniatura, y sin ella la vista «ediciones» de la galería enseñaría
+/// el original como si no estuvieran editadas. Se recorren las que faltan, se
+/// escribe cada miniatura desde la imagen aplanada y se anota. Devuelve
+/// cuántas se rellenaron.
+///
+/// Lo pide la galería al encender la vista. Es idempotente y barato cuando no
+/// falta ninguna: una consulta que devuelve cero filas.
+///
+/// # Errors
+///
+/// Igual que [`search_library`]. Una imagen que ya no está en disco se salta
+/// y queda en el registro; no corta a las demás.
+#[tauri::command]
+pub async fn refresh_edited_thumbnails(app: AppHandle) -> Result<usize> {
+    let pendientes = with_library(&app, snat_library::Library::without_edited_thumbnail)?;
+    if pendientes.is_empty() {
+        return Ok(0);
+    }
+
+    let hechas = tauri::async_runtime::spawn_blocking(move || {
+        let mut hechas = Vec::new();
+        for capture in pendientes {
+            let Some(edited) = capture.edited.as_deref() else { continue };
+            match snat_capture::Screenshot::from_file(edited, snat_capture::CaptureSource::Edited) {
+                Ok(shot) => {
+                    if let Some(thumbnail) = crate::edited::write_thumbnail(capture.id, &shot) {
+                        hechas.push((capture.id, thumbnail));
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!(?err, id = capture.id, "la imagen editada no se pudo leer");
+                }
+            }
+        }
+        hechas
+    })
+    .await
+    .map_err(|err| AppError::Task { reason: err.to_string() })?;
+
+    let total = hechas.len();
+    for (id, thumbnail) in hechas {
+        // Si la captura se borró entre tanto, la miniatura queda huérfana en
+        // disco y nada más: no vale la pena fallar por eso.
+        if let Err(err) =
+            with_library(&app, |library| library.set_edited_thumbnail(id, Some(&thumbnail)))
+        {
+            tracing::debug!(?err, id, "no se pudo anotar la miniatura editada");
+        }
+    }
+
+    tracing::info!(total, "miniaturas editadas rellenadas");
+    Ok(total)
 }
 
 // --- Imágenes de código (HU-39) ---
@@ -633,6 +747,25 @@ pub fn save_snippet(id: i64, snippet: Option<String>, app: AppHandle) -> Result<
     Ok(())
 }
 
+/// El WebView devuelve el PNG renderizado para el puente MCP (HU-39).
+#[tauri::command]
+pub fn puente_respuesta(request: tauri::ipc::Request<'_>, app: AppHandle) -> Result<()> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        app.state::<crate::puente::PuenteSlot>()
+            .entrega(Err("se esperaba la imagen en el cuerpo de la petición".to_owned()));
+        return Ok(());
+    };
+    app.state::<crate::puente::PuenteSlot>().entrega(Ok(bytes.clone()));
+    Ok(())
+}
+
+/// El WebView informa de un error al renderizar para el puente MCP (HU-39).
+#[tauri::command]
+pub fn puente_error(error: String, app: AppHandle) -> Result<()> {
+    app.state::<crate::puente::PuenteSlot>().entrega(Err(error));
+    Ok(())
+}
+
 // Aquí vivían `count_without_watermark` y `apply_watermark_to_library`, que
 // estampaban la marca en las capturas ya guardadas reescribiendo el archivo.
 //
@@ -645,69 +778,93 @@ pub fn save_snippet(id: i64, snippet: Option<String>, app: AppHandle) -> Result<
 // Lo que hace su trabajo ahora es la composición al vuelo: ver `flow::stamped`
 // y la capa de la galería.
 
-/// Los álbumes de la biblioteca, con cuántas capturas tiene cada uno (HU-31).
+// --- Espacios de trabajo (HU-31) ---
+
+/// Los espacios de trabajo, con cuántas capturas tiene cada uno y cuál está activo.
 ///
 /// # Errors
 ///
 /// Igual que [`search_library`].
 #[tauri::command]
-pub fn list_albums(app: AppHandle) -> Result<Vec<snat_library::Album>> {
-    with_library(&app, snat_library::Library::albums)
+pub fn list_workspaces(app: AppHandle) -> Result<Vec<snat_library::Workspace>> {
+    with_library(&app, snat_library::Library::workspaces)
 }
 
-/// Crea un álbum vacío y devuelve su identificador (HU-31).
+/// Crea un espacio de trabajo vacío y devuelve su identificador.
+///
+/// No lo activa: eso lo pide la interfaz aparte, con [`set_active_workspace`],
+/// para que crear uno no deje la galería en blanco de golpe.
 ///
 /// # Errors
 ///
 /// Igual que [`search_library`], más el nombre en blanco, demasiado largo o ya
-/// usado por otro álbum.
+/// usado por otro espacio.
 #[tauri::command]
-pub fn create_album(name: String, app: AppHandle) -> Result<i64> {
-    with_library(&app, |library| library.create_album(&name))
+pub fn create_workspace(name: String, app: AppHandle) -> Result<i64> {
+    with_library(&app, |library| library.create_workspace(&name))
 }
 
-/// Cambia el nombre de un álbum (HU-31).
+/// Cambia el nombre de un espacio de trabajo.
 ///
 /// # Errors
 ///
-/// Igual que [`create_album`], más el álbum inexistente.
+/// Igual que [`create_workspace`], más el espacio inexistente.
 #[tauri::command]
-pub fn rename_album(id: i64, name: String, app: AppHandle) -> Result<()> {
-    with_library(&app, |library| library.rename_album(id, &name))
+pub fn rename_workspace(id: i64, name: String, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.rename_workspace(id, &name))
 }
 
-/// Borra un álbum sin tocar sus capturas (HU-31).
+/// Borra un espacio de trabajo sin tocar sus capturas.
 ///
-/// Cerrar un proyecto no es tirar sus imágenes: siguen en la biblioteca y en
-/// los demás álbumes donde estuvieran.
+/// Cerrar un trabajo no es tirar sus imágenes: se quedan en la biblioteca, sin
+/// espacio. Si era el activo, se deja de trabajar en ninguno.
 ///
 /// # Errors
 ///
-/// Igual que [`search_library`], más el álbum inexistente.
+/// Igual que [`search_library`], más el espacio inexistente.
 #[tauri::command]
-pub fn delete_album(id: i64, app: AppHandle) -> Result<()> {
-    with_library(&app, |library| library.delete_album(id))
+pub fn delete_workspace(id: i64, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.delete_workspace(id))
 }
 
-/// Mete capturas en un álbum y dice cuántas entraron de verdad (HU-31).
+/// Elige en qué espacio se trabaja, o en ninguno con `null`.
+///
+/// Desde ese momento, todo lo que entre en la biblioteca —capturas,
+/// importaciones, imágenes de código— cae en ese espacio. Lo que ya estaba no
+/// se mueve.
 ///
 /// # Errors
 ///
-/// Igual que [`search_library`]. Si alguna captura ya no está indexada no entra
-/// ninguna, para no dejar el álbum a medias.
+/// Igual que [`search_library`], más el espacio inexistente.
 #[tauri::command]
-pub fn add_to_album(album: i64, ids: Vec<i64>, app: AppHandle) -> Result<usize> {
-    with_library(&app, |library| library.add_to_album(album, &ids))
+pub fn set_active_workspace(id: Option<i64>, app: AppHandle) -> Result<()> {
+    with_library(&app, |library| library.set_active_workspace(id))
 }
 
-/// Saca capturas de un álbum sin borrarlas de la biblioteca (HU-31).
+/// Cuántas capturas no están en ningún espacio de trabajo.
+///
+/// Es el número de la última sección de la vista por espacios: las que quedaron
+/// fuera de todos no tienen fila en [`list_workspaces`] que lo lleve.
 ///
 /// # Errors
 ///
-/// Igual que [`search_library`], más el álbum inexistente.
+/// Igual que [`search_library`].
 #[tauri::command]
-pub fn remove_from_album(album: i64, ids: Vec<i64>, app: AppHandle) -> Result<usize> {
-    with_library(&app, |library| library.remove_from_album(album, &ids))
+pub fn count_without_workspace(app: AppHandle) -> Result<u32> {
+    with_library(&app, snat_library::Library::count_without_workspace)
+}
+
+/// Mueve capturas a un espacio de trabajo, o las saca de todos con `null`.
+///
+/// Dice cuántas cambiaron de sitio de verdad: las que ya estaban no cuentan.
+///
+/// # Errors
+///
+/// Igual que [`search_library`]. Si alguna captura ya no está indexada no se
+/// mueve ninguna, para no dejar el trabajo a medias.
+#[tauri::command]
+pub fn move_to_workspace(workspace: Option<i64>, ids: Vec<i64>, app: AppHandle) -> Result<usize> {
+    with_library(&app, |library| library.move_to_workspace(workspace, &ids))
 }
 
 /// Trae a la biblioteca las imágenes indicadas (HU-25).

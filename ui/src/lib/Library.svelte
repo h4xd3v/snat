@@ -6,10 +6,20 @@
    * carpeta que elija el usuario, y darle al WebView acceso a toda esa carpeta
    * solo para enseñarla saldría caro. Ver a tamaño completo abre el archivo con
    * el visor del sistema.
+   *
+   * # Tres vistas (HU-31)
+   *
+   * La galería se mira de tres maneras, y cuál se usa depende de si se está
+   * trabajando en un espacio:
+   *
+   * - **Este espacio**: solo lo del espacio activo. Es la vista de trabajo, y
+   *   la que se abre sola al activar uno.
+   * - **Todo**: la biblioteca entera mezclada por fecha, como siempre.
+   * - **Por espacio**: la misma biblioteca entera, pero segregada en una sección
+   *   por espacio, con las que no están en ninguno al final.
    */
   import {
     addTag,
-    addToAlbum,
     assetUrl,
     applyTemplate,
     buildSlideshow,
@@ -19,23 +29,25 @@
     combineCaptures,
     copyCapture,
     copyEdited,
-    createAlbum,
-    deleteAlbum,
+    countWithoutWorkspace,
+    createWorkspace,
+    deleteWorkspace,
     exportPdf,
     forgetCapture,
     forgetCaptures,
     importImages,
-    listAlbums,
     listTags,
+    moveToWorkspace,
     ocrAvailable,
     openPath,
     recognizeText,
-    removeFromAlbum,
+    refreshEditedThumbnails,
     removeTag,
-    renameAlbum,
+    renameWorkspace,
     revealInExplorer,
     scanCaptureFolder,
     searchLibrary,
+    setActiveWorkspace,
     setFavorite,
     stageVideo,
     startNarration,
@@ -43,7 +55,6 @@
   } from './ipc'
   import {
     toAppError,
-    type Album,
     type AppError,
     type Capture,
     type CaptureOutcome,
@@ -51,10 +62,15 @@
     type ImportSummary,
     type TagCount,
     type WatermarkConfig,
+    type Workspace,
   } from './types'
+  import FiltroFecha, { type RangoFechas } from './FiltroFecha.svelte'
   import Icono from './icons/Icono.svelte'
+  import Nerd from './icons/Nerd.svelte'
+  import Origen from './icons/Origen.svelte'
   import Marca from './Marca.svelte'
   import MenuBuscable from './MenuBuscable.svelte'
+  import Visor from './Visor.svelte'
   import { open as pickFiles } from '@tauri-apps/plugin-dialog'
   import { getCurrentWebview } from '@tauri-apps/api/webview'
 
@@ -102,27 +118,98 @@
      * nuevo exportado. Este número es la señal de releer.
      */
     refresco?: number
+    /**
+     * Los espacios de trabajo, con cuál está activo (HU-31).
+     *
+     * Vienen de `App`, que es quien tiene el selector en la cabecera: el
+     * espacio activo manda sobre toda la aplicación, no solo sobre esta vista.
+     */
+    espacios: Workspace[]
+    /** La galería cambió algo de los espacios y `App` tiene que releerlos. */
+    oncambiaespacios: () => void
   }
 
-  let { onerror, onedit, oneditcode, marca, logo, refresco = 0 }: Props = $props()
+  let {
+    onerror,
+    onedit,
+    oneditcode,
+    marca,
+    logo,
+    refresco = 0,
+    espacios,
+    oncambiaespacios,
+  }: Props = $props()
 
   let captures = $state<Capture[]>([])
   let tags = $state<TagCount[]>([])
   let search = $state('')
   let activeTag = $state<string | null>(null)
+  /** Rango de fechas del filtro, o `null` si no acota (HU-25). */
+  let rango = $state<RangoFechas | null>(null)
   /**
-   * Álbumes de proyecto y cuál se está mirando (HU-31).
+   * Enseñar la miniatura de la versión editada donde la haya (HU-34).
    *
-   * `activeAlbum` guarda el identificador y no el nombre porque el álbum se
-   * puede renombrar: con el nombre, cambiarlo dejaría la vista mirando a un
-   * proyecto que ya no se llama así.
+   * No es un filtro: se ven las mismas capturas, y las que no tienen edición
+   * salen como siempre. Es cambiar **qué cara** de cada captura se mira.
    */
-  let albums = $state<Album[]>([])
-  let activeAlbum = $state<number | null>(null)
-  /** Nombre que se está escribiendo para crear un álbum, o `null` si no se está creando. */
-  let draftAlbum = $state<string | null>(null)
-  /** Álbum cuyo nombre se está editando. */
-  let renamingAlbum = $state<number | null>(null)
+  let verEdiciones = $state(false)
+
+  // Al encender la vista se rellenan las miniaturas que falten —ediciones de
+  // antes de que existieran— y se relee para enseñarlas. Sin esto, esas
+  // capturas saldrían con el original y parecerían sin editar.
+  $effect(() => {
+    if (!verEdiciones) return
+    void refreshEditedThumbnails()
+      .then((hechas) => {
+        if (hechas > 0) void reload()
+      })
+      .catch((failure) => onerror(toAppError(failure)))
+  })
+  /**
+   * Qué captura está abierta en el visor, como índice en `visibles`, o `null`.
+   *
+   * Índice y no identificador porque el visor navega con las flechas por lo
+   * que la galería tiene en pantalla, en su mismo orden.
+   */
+  let viendo = $state<number | null>(null)
+
+  // --- Espacios de trabajo (HU-31) ---
+
+  /** El espacio en el que se está trabajando, si hay uno. */
+  const activo = $derived(espacios.find((each) => each.active) ?? null)
+
+  type Vista = 'espacio' | 'todo' | 'porEspacio'
+  /**
+   * Qué vista eligió el usuario, o `null` si no eligió ninguna.
+   *
+   * Sin elección, la vista la decide el espacio: con uno activo se enseña lo
+   * suyo, sin ninguno se enseña todo. Y al cambiar de espacio se vuelve a esa
+   * decisión automática —quien activa un espacio quiere ver ese espacio—, que
+   * es para lo que sirve el `null` en vez de un valor fijo.
+   */
+  let vistaElegida = $state<Vista | null>(null)
+  const vista = $derived<Vista>(
+    // «Este espacio» sin espacio activo no existe: se cae a «Todo».
+    vistaElegida !== null && vistaElegida !== 'espacio'
+      ? vistaElegida
+      : activo === null
+        ? 'todo'
+        : 'espacio',
+  )
+
+  let ultimoActivo: number | null = null
+  $effect(() => {
+    const ahora = activo?.id ?? null
+    if (ahora !== ultimoActivo) {
+      ultimoActivo = ahora
+      vistaElegida = null
+    }
+  })
+
+  /** Nombre que se está escribiendo para crear un espacio, o `null` si no se está creando. */
+  let draftEspacio = $state<string | null>(null)
+  /** Espacio cuyo nombre se está editando. */
+  let renombrando = $state<number | null>(null)
   let renameDraft = $state('')
   /**
    * Qué borrado está esperando confirmación (HU-31).
@@ -224,12 +311,39 @@
       .catch(() => (canRecognize = false))
   })
 
-  const open = $derived(captures.find((capture) => capture.id === openId) ?? null)
-  const filtered = $derived(
-    search.trim() !== '' || activeTag !== null || activeAlbum !== null || favoritesOnly,
+  /**
+   * Una sección de la vista por espacios: un espacio —o ninguno— y lo suyo.
+   *
+   * Cada sección pagina por su cuenta: una biblioteca con un espacio de mil
+   * capturas y cuatro de diez no puede traerse las mil para enseñar las cuatro
+   * secciones pequeñas.
+   */
+  interface Seccion {
+    espacio: Workspace | null
+    /** Cuántas hay en total, con los filtros puestos o no. */
+    total: number
+    capturas: Capture[]
+    hayMas: boolean
+    cargando: boolean
+  }
+  let secciones = $state<Seccion[]>([])
+  /** Cuántas capturas se traen de golpe por sección. Menos que en la rejilla plana: hay varias. */
+  const POR_SECCION = 24
+
+  /** Todo lo que está en pantalla, venga de la rejilla plana o de las secciones. */
+  const visibles = $derived(
+    vista === 'porEspacio' ? secciones.flatMap((seccion) => seccion.capturas) : captures,
   )
-  /** El álbum que se está mirando, si hay uno (HU-31). */
-  const album = $derived(albums.find((each) => each.id === activeAlbum) ?? null)
+  const open = $derived(visibles.find((capture) => capture.id === openId) ?? null)
+  const filtered = $derived(
+    search.trim() !== '' || activeTag !== null || favoritesOnly || rango !== null,
+  )
+
+  /** Nombre de un espacio por su identificador, para el detalle. */
+  function nombreDeEspacio(id: number | null): string {
+    if (id === null) return 'Ninguno'
+    return espacios.find((each) => each.id === id)?.name ?? 'Desconocido'
+  }
 
   // --- Traer imágenes que Snat no capturó (HU-25) ---
 
@@ -268,6 +382,8 @@
       const summary = await importImages(paths)
       importNote = describe(summary)
       await reload()
+      // Lo importado cayó en el espacio activo: su contador cambió.
+      oncambiaespacios()
     } catch (failure) {
       onerror(toAppError(failure))
     } finally {
@@ -313,6 +429,7 @@
         // En la importación explícita sí se dicen: ahí los eligió él.
         importNote = `${summary.imported} ${summary.imported === 1 ? 'imagen añadida' : 'imágenes añadidas'} desde la carpeta de capturas`
         await reload()
+        oncambiaespacios()
       })
       // Que el escaneo falle no puede dejar la galería inservible: lo que ya
       // estaba indexado se sigue viendo.
@@ -343,13 +460,25 @@
     }
   })
 
+  /**
+   * Qué espacios hay, como clave estable.
+   *
+   * La vista por espacios tiene que releerse cuando aparece o desaparece un
+   * espacio, pero no cada vez que `App` refresca los contadores: eso pasa
+   * después de cada acción, y la galería ya releyó por su cuenta.
+   */
+  const claveEspacios = $derived(espacios.map((each) => each.id).join(','))
+
   $effect(() => {
-    // Estas cinco lecturas son las que disparan una búsqueda nueva.
+    // Estas lecturas son las que disparan una búsqueda nueva.
     void search
     void activeTag
-    void activeAlbum
     void favoritesOnly
+    void rango
     void refresco
+    void vista
+    void activo?.id
+    if (vista === 'porEspacio') void claveEspacios
     void reload()
   })
 
@@ -372,13 +501,27 @@
   /** Elemento al final de la rejilla: cuando asoma, se pide la página siguiente. */
   let centinela = $state<HTMLElement | null>(null)
 
-  /** Los filtros vigentes, en el formato que espera el backend. */
-  function consulta() {
+  /** Los filtros comunes a cualquier vista: texto, etiqueta y favoritas. */
+  function filtrosComunes() {
     return {
       text: search.trim() === '' ? null : search,
       tag: activeTag,
-      album: activeAlbum,
       favoritesOnly,
+      from: rango?.from ?? null,
+      to: rango?.to ?? null,
+    }
+  }
+
+  /** El filtro que acota a un espacio, o a ninguno. */
+  function filtroDe(espacio: Workspace | null) {
+    return espacio === null ? { withoutWorkspace: true } : { workspace: espacio.id }
+  }
+
+  /** Los filtros de la rejilla plana, en el formato que espera el backend. */
+  function consulta() {
+    return {
+      ...filtrosComunes(),
+      ...(vista === 'espacio' && activo !== null ? filtroDe(activo) : {}),
     }
   }
 
@@ -399,9 +542,41 @@
     return { lista, llena }
   }
 
+  /** Trae la primera página de cada espacio, y de las que no están en ninguno. */
+  async function traeSecciones(): Promise<Seccion[]> {
+    const grupos: (Workspace | null)[] = [...espacios, null]
+    const [paginas, sinEspacio] = await Promise.all([
+      Promise.all(
+        grupos.map((grupo) =>
+          searchLibrary({ ...filtrosComunes(), ...filtroDe(grupo), limit: POR_SECCION, offset: 0 }),
+        ),
+      ),
+      countWithoutWorkspace(),
+    ])
+
+    return grupos.map((grupo, index) => {
+      const capturas = paginas[index] ?? []
+      return {
+        espacio: grupo,
+        total: grupo === null ? sinEspacio : grupo.total,
+        capturas,
+        hayMas: capturas.length === POR_SECCION,
+        cargando: false,
+      }
+    })
+  }
+
   async function reload() {
     loading = true
     try {
+      if (vista === 'porEspacio') {
+        const [lista, etiquetas] = await Promise.all([traeSecciones(), listTags()])
+        secciones = lista
+        tags = etiquetas
+        filtrosCargados = ''
+        return
+      }
+
       // Con los mismos filtros se vuelve a traer **lo que ya se veía**, no
       // solo la primera página: releer tras guardar una edición no puede
       // dejar al usuario otra vez arriba del todo con lo demás desaparecido.
@@ -409,23 +584,10 @@
       const cuantas = clave === filtrosCargados ? Math.max(PAGINA, captures.length) : PAGINA
       filtrosCargados = clave
 
-      const [paginas, etiquetas, albumes] = await Promise.all([
-        traePaginas(cuantas),
-        listTags(),
-        listAlbums(),
-      ])
+      const [paginas, etiquetas] = await Promise.all([traePaginas(cuantas), listTags()])
       captures = paginas.lista
       hayMas = paginas.llena
       tags = etiquetas
-      albums = albumes
-
-      // Si el álbum que se estaba mirando ya no está —lo borró esta misma
-      // pantalla, o otra ventana—, se vuelve a la biblioteca entera. Sin esto
-      // la galería se quedaría vacía filtrando por un álbum inexistente, sin
-      // nada en la interfaz que explicara por qué.
-      if (activeAlbum !== null && !albums.some((each) => each.id === activeAlbum)) {
-        activeAlbum = null
-      }
     } catch (failure) {
       onerror(toAppError(failure))
     } finally {
@@ -449,6 +611,28 @@
     }
   }
 
+  /** Trae la página siguiente de una sección de la vista por espacios. */
+  async function masDeSeccion(index: number) {
+    const seccion = secciones[index]
+    if (seccion === undefined || !seccion.hayMas || seccion.cargando) return
+
+    seccion.cargando = true
+    try {
+      const pagina = await searchLibrary({
+        ...filtrosComunes(),
+        ...filtroDe(seccion.espacio),
+        limit: POR_SECCION,
+        offset: seccion.capturas.length,
+      })
+      seccion.capturas = [...seccion.capturas, ...pagina]
+      seccion.hayMas = pagina.length === POR_SECCION
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      seccion.cargando = false
+    }
+  }
+
   // Bajar hasta el final pide la página siguiente sola. El botón se queda para
   // quien prefiera pedirla, y para cuando la rejilla cabe entera en pantalla y
   // el centinela ya está a la vista sin haber bajado nada.
@@ -463,11 +647,17 @@
     return () => observer.disconnect()
   })
 
-  /** Ejecuta una acción y refresca; los fallos se muestran sin romper la vista. */
+  /**
+   * Ejecuta una acción y refresca; los fallos se muestran sin romper la vista.
+   *
+   * Avisa también a `App`: casi todo lo que se hace aquí cambia cuántas
+   * capturas tiene cada espacio, y esos números los enseña la cabecera.
+   */
   async function act(run: () => Promise<unknown>) {
     try {
       await run()
       await reload()
+      oncambiaespacios()
     } catch (failure) {
       onerror(toAppError(failure))
     }
@@ -561,32 +751,51 @@
   function clearFilters() {
     search = ''
     activeTag = null
-    activeAlbum = null
     favoritesOnly = false
+    rango = null
   }
 
-  // --- Álbumes de proyecto (HU-31) ---
+  /** Abre una captura en el editor; el mismo camino desde la ficha y desde el visor. */
+  async function anota(id: number) {
+    editingId = id
+    try {
+      onedit(await editCapture(id))
+    } catch (failure) {
+      onerror(toAppError(failure))
+    } finally {
+      editingId = null
+    }
+  }
 
-  /** Crea el álbum que se está escribiendo y lo deja abierto. */
-  async function addAlbum() {
-    const name = (draftAlbum ?? '').trim()
+  /** Abre el visor sobre una captura de lo que hay en pantalla. */
+  function mira(id: number) {
+    const indice = visibles.findIndex((each) => each.id === id)
+    if (indice !== -1) viendo = indice
+  }
+
+  // --- Espacios de trabajo (HU-31) ---
+
+  /**
+   * Crea el espacio que se está escribiendo y **se pone a trabajar en él**.
+   *
+   * Es al revés que con los álbumes de antes, que se creaban sin abrirse. Un
+   * álbum se llenaba a mano, así que abrirlo vacío estorbaba; un espacio se
+   * abre para capturar dentro, y lo primero que quiere quien lo crea es que lo
+   * siguiente que capture caiga ahí. La galería vacía que resulta lo dice, y
+   * dice cómo traer lo anterior.
+   */
+  async function addEspacio() {
+    const name = (draftEspacio ?? '').trim()
     if (name === '') {
-      draftAlbum = null
+      draftEspacio = null
       return
     }
 
     try {
-      // **No se abre** nada más crearlo, aunque la tentación sea esa.
-      //
-      // Se probó al revés y el flujo salía roto: el álbum nace vacío, así que
-      // abrirlo deja la galería sin nada justo cuando el usuario va a elegir
-      // qué meter dentro. Habría que salir del álbum para poder llenarlo.
-      //
-      // Creándolo sin abrirlo, aparece en la fila y lo siguiente que se ve son
-      // las capturas de siempre, listas para marcar y mandar al álbum nuevo.
-      await createAlbum(name)
-      draftAlbum = null
-      await reload()
+      const id = await createWorkspace(name)
+      draftEspacio = null
+      await setActiveWorkspace(id)
+      oncambiaespacios()
     } catch (failure) {
       onerror(toAppError(failure))
     }
@@ -596,54 +805,53 @@
   async function saveRename(id: number) {
     const name = renameDraft.trim()
     if (name === '') {
-      renamingAlbum = null
+      renombrando = null
       return
     }
 
     try {
-      await renameAlbum(id, name)
-      renamingAlbum = null
-      await reload()
+      await renameWorkspace(id, name)
+      renombrando = null
+      oncambiaespacios()
     } catch (failure) {
       onerror(toAppError(failure))
     }
   }
 
   /**
-   * Borra el álbum abierto tras confirmarlo.
+   * Borra el espacio activo tras confirmarlo.
    *
    * La confirmación dice **lo que no va a pasar**: las capturas se quedan. Sin
-   * eso, «¿borrar el álbum?» delante de una cuadrícula de fotos se lee como si
-   * fuera a llevárselas.
+   * eso, «¿borrar el espacio?» delante de una cuadrícula de fotos se lee como
+   * si fuera a llevárselas.
    */
-  async function removeAlbum(target: Album) {
+  async function removeEspacio(target: Workspace) {
     const seguro = confirm(
-      `¿Borrar el álbum «${target.name}»?\n\n` +
+      `¿Borrar el espacio de trabajo «${target.name}»?\n\n` +
         `Sus ${target.total} ${target.total === 1 ? 'captura sigue' : 'capturas siguen'} ` +
-        `en la biblioteca: solo se deshace la agrupación.`,
+        `en la biblioteca, sin espacio: solo se deshace la agrupación.`,
     )
     if (!seguro) return
 
-    await act(() => deleteAlbum(target.id))
+    await act(() => deleteWorkspace(target.id))
   }
 
-  /** Mete lo marcado en un álbum. */
-  async function fileChosen(target: number) {
+  /** Pasa a trabajar en un espacio; desde la vista por espacios. */
+  async function trabajarEn(id: number) {
+    try {
+      await setActiveWorkspace(id)
+      oncambiaespacios()
+    } catch (failure) {
+      onerror(toAppError(failure))
+    }
+  }
+
+  /** Mueve lo marcado a un espacio, o lo saca de todos con `null`. */
+  async function moverMarcadas(target: number | null) {
     if (chosen.length === 0) return
 
     await act(async () => {
-      await addToAlbum(target, chosen)
-      chosen = []
-    })
-  }
-
-  /** Saca lo marcado del álbum que se está mirando. */
-  async function unfileChosen() {
-    if (activeAlbum === null || chosen.length === 0) return
-
-    const target = activeAlbum
-    await act(async () => {
-      await removeFromAlbum(target, chosen)
+      await moveToWorkspace(target, chosen)
       chosen = []
     })
   }
@@ -666,6 +874,7 @@
       chosen = []
       pendingDelete = null
       await reload()
+      oncambiaespacios()
 
       // Solo se avisa cuando el número no cuadra. Decir «30 de 30» cada vez
       // sería ruido; decir «28 de 30» y callarlo sería mentir.
@@ -682,11 +891,109 @@
   }
 </script>
 
+<!--
+  Una tarjeta de la rejilla. Es un fragmento y no un componente porque la usan
+  dos sitios de este mismo archivo —la rejilla plana y cada sección de la vista
+  por espacios— y comparte con ellos el estado de lo marcado y lo abierto.
+-->
+{#snippet tarjeta(capture: Capture)}
+  <!-- Qué cara se enseña: la editada solo si la vista está encendida y existe. -->
+  {@const editada = verEdiciones && capture.editedThumbnail !== null}
+  {@const miniatura = editada ? capture.editedThumbnail : capture.thumbnail}
+  <li class="card" class:selected={openId === capture.id}>
+    <label class="pick" title="Marcar para combinar, mover de espacio o quitar (HU-21, HU-31)">
+      <input
+        type="checkbox"
+        checked={chosen.includes(capture.id)}
+        onchange={() => toggleChosen(capture.id)}
+      />
+      {#if chosen.includes(capture.id)}
+        <span class="order data">{chosen.indexOf(capture.id) + 1}</span>
+      {/if}
+    </label>
+    <!--
+      Ver a tamaño real sin abrir el editor (HU-25): el botón de la esquina y
+      el doble clic sobre la miniatura hacen lo mismo. El clic sencillo sigue
+      abriendo la ficha, que es lo que siempre hizo.
+    -->
+    <button
+      type="button"
+      class="ver"
+      title="Ver a tamaño real"
+      aria-label="Ver a tamaño real la captura de {capture.source} del {whenOf(capture)}"
+      onclick={() => mira(capture.id)}
+    >
+      <Icono nombre="lupa" />
+    </button>
+    <button
+      type="button"
+      class="shot"
+      onclick={() => (openId = openId === capture.id ? null : capture.id)}
+      ondblclick={() => mira(capture.id)}
+      aria-label="Detalles de la captura de {capture.source} del {whenOf(capture)}"
+    >
+      {#if miniatura}
+        <img src={assetUrl(miniatura)} alt="" loading="lazy" />
+        {#if editada}
+          <!-- Dice qué cara se está viendo: sin esto, una anotación discreta
+               no se distingue del original a tamaño de miniatura. -->
+          <span class="sello-editada">Editada</span>
+        {/if}
+        <!--
+          La marca va encima de la miniatura, no dentro del archivo: así
+          la galería enseña la que está configurada ahora y apagarla la
+          quita de todas a la vez. Ver `Marca.svelte`.
+
+          Salvo en las que ya la llevan quemada dentro. A esas les puso el
+          logo una versión anterior reescribiendo el archivo, y ponerles
+          la capa encima enseñaría **dos marcas**: la que no se puede
+          quitar y la de ahora, casi en el mismo sitio y un poco
+          desplazadas. Se les respeta la que tienen.
+        -->
+        <Marca marca={capture.watermark === null ? marca : null} {logo} />
+      {:else}
+        <span class="missing">
+          <Icono nombre="sin-imagen" />
+          sin miniatura
+        </span>
+      {/if}
+    </button>
+
+    <div class="meta">
+      <span class="when data" title={capture.source}>
+        <Origen origen={capture.source} tamanyo={16} />
+        {whenOf(capture)}
+      </span>
+      <button
+        type="button"
+        class="star"
+        class:on={capture.favorite}
+        title={capture.favorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
+        aria-label={capture.favorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
+        aria-pressed={capture.favorite}
+        onclick={() => act(() => setFavorite(capture.id, !capture.favorite))}
+      >
+        <Icono nombre="favorito-chico" relleno={capture.favorite} />
+      </button>
+    </div>
+
+    {#if capture.tags.length > 0}
+      <p class="tags">
+        <Icono nombre="etiqueta" />
+        {capture.tags.join(' · ')}
+      </p>
+    {/if}
+  </li>
+{/snippet}
+
 <div class="library" class:dropping>
   {#if dropping}
     <!-- Sin esta señal, arrastrar sobre la ventana no da ninguna pista de que
          soltar vaya a hacer algo, y el gesto se queda sin descubrir. -->
-    <p class="drop-hint" role="status">Suelta las imágenes para añadirlas a la biblioteca</p>
+    <p class="drop-hint" role="status">
+      Suelta las imágenes para añadirlas
+      {activo === null ? 'a la biblioteca' : `al espacio «${activo.name}»`}
+    </p>
   {/if}
 
   <div class="filters">
@@ -711,6 +1018,19 @@
     >
       <Icono nombre="favorito-chico" relleno={favoritesOnly} />
       Favoritas
+    </button>
+
+    <FiltroFecha {rango} onelegir={(nuevo) => (rango = nuevo)} />
+
+    <button
+      type="button"
+      class="chip"
+      aria-pressed={verEdiciones}
+      title="Enseña la versión editada de las capturas que la tengan; las demás, como siempre"
+      onclick={() => (verEdiciones = !verEdiciones)}
+    >
+      <Icono nombre="editar" />
+      Ediciones
     </button>
 
     <button
@@ -743,86 +1063,99 @@
   </div>
 
   <!--
-    Los álbumes van en su propia fila y no mezclados con las etiquetas (HU-31).
+    Los espacios de trabajo van en su propia fila (HU-31): la vista que se usa y
+    lo que se puede hacer con el espacio activo.
 
-    Se parecen lo bastante como para confundirlos —los dos son botones que
-    filtran— y hacen cosas distintas: la etiqueta describe una captura, el álbum
-    reúne un proyecto. En la misma fila, «Rimac» etiqueta y «Rimac» álbum serían
-    dos botones idénticos con efectos distintos.
+    La vista son tres botones fijos y no un desplegable porque son tres y no
+    van a crecer: es una elección de **cómo** mirar, no de **qué** mirar. Qué
+    espacio se mira lo decide el selector de la cabecera, que es el mismo que
+    decide dónde caen las capturas.
   -->
-  <!--
-    Los álbumes van aparte de las etiquetas (HU-31): se parecen —los dos
-    filtran— pero la etiqueta describe una captura y el álbum reúne un proyecto.
+  <div class="filters espacios">
+    <span class="rotulo">Vista</span>
 
-    Y como las etiquetas, en un desplegable buscable en vez de un chip cada uno,
-    por el mismo motivo de que no escalaba. Renombrar y borrar dejaron de ser
-    acciones sobre un chip (doble clic sobre algo que ya no existe) y pasan a ser
-    botones fijos del álbum que se está mirando: aparecen solo cuando hay uno
-    activo, así que la barra no crece con el número de álbumes.
-  -->
-  <div class="filters albums">
-    <span class="rotulo">Álbumes</span>
-
-    {#if albums.length > 0}
-      <MenuBuscable
-        label="Álbum"
-        placeholder="Buscar álbum…"
-        opciones={albums.map((a) => ({ id: String(a.id), label: a.name, count: a.total }))}
-        selectedId={activeAlbum === null ? null : String(activeAlbum)}
-        onelegir={(id) => (activeAlbum = id === null ? null : Number(id))}
-      />
-    {/if}
-
-    {#if draftAlbum === null}
+    <div class="vistas" role="group" aria-label="Qué se enseña de la biblioteca">
+      {#if activo !== null}
+        <button
+          type="button"
+          class="chip"
+          aria-pressed={vista === 'espacio'}
+          title="Solo lo del espacio «{activo.name}», en el que estás trabajando"
+          onclick={() => (vistaElegida = 'espacio')}
+        >
+          Este espacio
+        </button>
+      {/if}
       <button
         type="button"
         class="chip"
-        title="Agrupa capturas por proyecto para ver solo las de uno"
-        onclick={() => (draftAlbum = '')}
+        aria-pressed={vista === 'todo'}
+        title="La biblioteca entera, de todos los espacios, mezclada por fecha"
+        onclick={() => (vistaElegida = 'todo')}
+      >
+        Todo
+      </button>
+      <button
+        type="button"
+        class="chip"
+        aria-pressed={vista === 'porEspacio'}
+        title="La biblioteca entera, separada en una sección por espacio"
+        onclick={() => (vistaElegida = 'porEspacio')}
+      >
+        Por espacio
+      </button>
+    </div>
+
+    {#if draftEspacio === null}
+      <button
+        type="button"
+        class="chip"
+        title="Abre un espacio de trabajo: lo que captures mientras esté activo caerá en él"
+        onclick={() => (draftEspacio = '')}
       >
         <Icono nombre="agregar-chico" />
-        Álbum
+        Espacio
       </button>
     {:else}
       <!-- svelte-ignore a11y_autofocus -->
       <input
-        class="new-album"
-        value={draftAlbum}
+        class="new-workspace"
+        value={draftEspacio}
         maxlength="60"
-        placeholder="Nombre del proyecto"
-        aria-label="Nombre del álbum nuevo"
+        placeholder="Nombre del espacio"
+        aria-label="Nombre del espacio de trabajo nuevo"
         autofocus
-        oninput={(event) => (draftAlbum = event.currentTarget.value)}
+        oninput={(event) => (draftEspacio = event.currentTarget.value)}
         onkeydown={(event) => {
-          if (event.key === 'Enter') void addAlbum()
-          if (event.key === 'Escape') draftAlbum = null
+          if (event.key === 'Enter') void addEspacio()
+          if (event.key === 'Escape') draftEspacio = null
         }}
-        onblur={() => void addAlbum()}
+        onblur={() => void addEspacio()}
       />
     {/if}
 
-    {#if album !== null}
-      {#if renamingAlbum === album.id}
+    {#if activo !== null}
+      {#if renombrando === activo.id}
         <input
-          class="new-album"
+          class="new-workspace"
           value={renameDraft}
           maxlength="60"
-          aria-label="Nuevo nombre del álbum"
+          aria-label="Nuevo nombre del espacio de trabajo"
           oninput={(event) => (renameDraft = event.currentTarget.value)}
           onkeydown={(event) => {
-            if (event.key === 'Enter') void saveRename(album.id)
-            if (event.key === 'Escape') renamingAlbum = null
+            if (event.key === 'Enter') void saveRename(activo.id)
+            if (event.key === 'Escape') renombrando = null
           }}
-          onblur={() => void saveRename(album.id)}
+          onblur={() => void saveRename(activo.id)}
         />
       {:else}
         <button
           type="button"
           class="chip"
-          title="Cambiar el nombre de «{album.name}»"
+          title="Cambiar el nombre de «{activo.name}»"
           onclick={() => {
-            renamingAlbum = album.id
-            renameDraft = album.name
+            renombrando = activo.id
+            renameDraft = activo.name
           }}
         >
           Renombrar
@@ -832,10 +1165,10 @@
       <button
         type="button"
         class="btn btn-sutil btn-compacto"
-        title="Deshace la agrupación. Las capturas se quedan en la biblioteca."
-        onclick={() => void removeAlbum(album)}
+        title="Deshace la agrupación. Las capturas se quedan en la biblioteca, sin espacio."
+        onclick={() => void removeEspacio(activo)}
       >
-        Borrar «{album.name}»
+        Borrar «{activo.name}»
       </button>
     {/if}
   </div>
@@ -845,34 +1178,24 @@
       <span class="rotulo">{chosen.length} marcada{chosen.length === 1 ? '' : 's'}</span>
 
       <!--
-        «Mover a un álbum» también era un botón por álbum, y crecía igual. Mismo
-        desplegable, en modo acción: no marca ninguno como activo —por eso
-        `selectedId={null}`— y cada elección mete las marcadas y cierra.
+        Mover a un espacio: el mismo desplegable buscable que las etiquetas, en
+        modo acción —no marca ninguno como activo, por eso `selectedId={null}`—
+        y cada elección mueve las marcadas y cierra. «Sin espacio» va al final
+        y es lo que antes era «sacar del álbum».
       -->
-      {#if albums.some((a) => a.id !== activeAlbum)}
-        <MenuBuscable
-          label="Mover a…"
-          placeholder="Buscar álbum…"
-          opciones={albums
-            .filter((a) => a.id !== activeAlbum)
-            .map((a) => ({ id: String(a.id), label: a.name, count: a.total }))}
-          selectedId={null}
-          onelegir={(id) => {
-            if (id !== null) void fileChosen(Number(id))
-          }}
-        />
-      {/if}
-
-      {#if album !== null}
-        <button
-          type="button"
-          class="chip"
-          title="Las saca de este álbum. Siguen en la biblioteca."
-          onclick={() => void unfileChosen()}
-        >
-          Sacar de «{album.name}»
-        </button>
-      {/if}
+      <MenuBuscable
+        label="Mover a…"
+        placeholder="Buscar espacio…"
+        vacio="No hay espacios todavía"
+        opciones={[
+          ...espacios.map((e) => ({ id: String(e.id), label: e.name, count: e.total })),
+          ...(espacios.length > 0 ? [{ id: 'ninguno', label: 'Sin espacio' }] : []),
+        ]}
+        selectedId={null}
+        onelegir={(id) => {
+          if (id !== null) void moverMarcadas(id === 'ninguno' ? null : Number(id))
+        }}
+      />
 
       <!--
         Las dos formas de deshacerse de una captura, cada una con su botón
@@ -924,6 +1247,7 @@
             await combineCaptures(chosen, { layout: 'row', align: 'center', gap: 16, padding: 16, background: [255, 255, 255, 255] })
             chosen = []
             await reload()
+            oncambiaespacios()
           } catch (failure) {
             onerror(toAppError(failure))
           } finally {
@@ -1001,7 +1325,7 @@
       </label>
     {/if}
 
-    {#if captures.length > 0}
+    {#if visibles.length > 0}
       <button
         type="button"
         class="chip"
@@ -1010,7 +1334,7 @@
         onclick={async () => {
           exporting = true
           try {
-            lastPdf = await exportPdf(captures.map((capture) => capture.id))
+            lastPdf = await exportPdf(visibles.map((capture) => capture.id))
           } catch (failure) {
             onerror(toAppError(failure))
           } finally {
@@ -1018,7 +1342,7 @@
           }
         }}
       >
-        {exporting ? 'Exportando…' : `PDF (${captures.length})`}
+        {exporting ? 'Exportando…' : `PDF (${visibles.length})`}
       </button>
     {/if}
   </div>
@@ -1182,8 +1506,74 @@
     </p>
   {/if}
 
-  {#if loading && captures.length === 0}
+  {#if loading && visibles.length === 0}
     <p class="note">Cargando la biblioteca…</p>
+  {:else if vista === 'porEspacio'}
+    <!--
+      La vista segregada: una sección por espacio, en el orden de la lista, y
+      al final las que no están en ninguno. Cada sección pagina por su cuenta.
+    -->
+    <div class="secciones">
+      {#each secciones as seccion, index (seccion.espacio?.id ?? 'ninguno')}
+        <section class="seccion" class:activa={seccion.espacio?.active === true}>
+          <header class="seccion-cabecera">
+            <h3 class="con-icono">
+              <Nerd nombre={seccion.espacio?.active ? 'espacio-activo' : 'espacio'} />
+              {seccion.espacio?.name ?? 'Sin espacio'}
+            </h3>
+            <span class="cuenta data">
+              {seccion.total} {seccion.total === 1 ? 'captura' : 'capturas'}
+            </span>
+            {#if seccion.espacio?.active}
+              <span class="pastilla">Trabajando aquí</span>
+            {:else if seccion.espacio !== null}
+              {@const id = seccion.espacio.id}
+              <button
+                type="button"
+                class="btn btn-sutil btn-compacto"
+                title="Pasar a trabajar en este espacio: lo que captures caerá aquí"
+                onclick={() => void trabajarEn(id)}
+              >
+                Trabajar aquí
+              </button>
+            {/if}
+          </header>
+
+          {#if seccion.capturas.length === 0}
+            <p class="note">
+              {#if filtered}
+                Nada de este espacio coincide con los filtros.
+              {:else if seccion.espacio === null}
+                Todas las capturas están en algún espacio.
+              {:else}
+                Vacío todavía.
+              {/if}
+            </p>
+          {:else}
+            <ul class="grid plana">
+              {#each seccion.capturas as capture (capture.id)}
+                {@render tarjeta(capture)}
+              {/each}
+
+              {#if seccion.hayMas}
+                <li class="mas">
+                  <span class="cuenta">{seccion.capturas.length} hasta aquí</span>
+                  <button
+                    type="button"
+                    class="chip"
+                    disabled={seccion.cargando}
+                    onclick={() => void masDeSeccion(index)}
+                  >
+                    <Icono nombre="chevron-abajo" />
+                    {seccion.cargando ? 'Cargando…' : 'Mostrar más'}
+                  </button>
+                </li>
+              {/if}
+            </ul>
+          {/if}
+        </section>
+      {/each}
+    </div>
   {:else if captures.length === 0}
     <div class="vacio placeholder">
       {#if filtered}
@@ -1192,6 +1582,19 @@
         <button type="button" class="btn btn-sutil" onclick={clearFilters}>
           <Icono nombre="filtrar-chico" />
           Quitar filtros
+        </button>
+      {:else if vista === 'espacio' && activo !== null}
+        <Nerd nombre="espacio-activo" tamanyo="28px" />
+        <p>El espacio «{activo.name}» está vacío.</p>
+        <p class="pista">
+          Lo que captures, importes o dibujes mientras estés trabajando aquí caerá en
+          este espacio.
+        </p>
+        <p class="pista">
+          Para traer capturas anteriores, ve a «Todo», márcalas y usa «Mover a…».
+        </p>
+        <button type="button" class="btn btn-sutil" onclick={() => (vistaElegida = 'todo')}>
+          Ver todo
         </button>
       {:else}
         <Icono nombre="biblioteca-grande" />
@@ -1210,67 +1613,7 @@
   {:else}
     <ul class="grid">
       {#each captures as capture (capture.id)}
-        <li class="card" class:selected={openId === capture.id}>
-          <label class="pick" title="Marcar para combinar, meter en un álbum o quitar (HU-21, HU-31)">
-            <input
-              type="checkbox"
-              checked={chosen.includes(capture.id)}
-              onchange={() => toggleChosen(capture.id)}
-            />
-            {#if chosen.includes(capture.id)}
-              <span class="order data">{chosen.indexOf(capture.id) + 1}</span>
-            {/if}
-          </label>
-          <button
-            type="button"
-            class="shot"
-            onclick={() => (openId = openId === capture.id ? null : capture.id)}
-            aria-label="Detalles de la captura de {capture.source} del {whenOf(capture)}"
-          >
-            {#if capture.thumbnail}
-              <img src={assetUrl(capture.thumbnail)} alt="" loading="lazy" />
-              <!--
-                La marca va encima de la miniatura, no dentro del archivo: así
-                la galería enseña la que está configurada ahora y apagarla la
-                quita de todas a la vez. Ver `Marca.svelte`.
-
-                Salvo en las que ya la llevan quemada dentro. A esas les puso el
-                logo una versión anterior reescribiendo el archivo, y ponerles
-                la capa encima enseñaría **dos marcas**: la que no se puede
-                quitar y la de ahora, casi en el mismo sitio y un poco
-                desplazadas. Se les respeta la que tienen.
-              -->
-              <Marca marca={capture.watermark === null ? marca : null} {logo} />
-            {:else}
-              <span class="missing">
-                <Icono nombre="sin-imagen" />
-                sin miniatura
-              </span>
-            {/if}
-          </button>
-
-          <div class="meta">
-            <span class="when data">{whenOf(capture)}</span>
-            <button
-              type="button"
-              class="star"
-              class:on={capture.favorite}
-              title={capture.favorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
-              aria-label={capture.favorite ? 'Quitar de favoritas' : 'Marcar como favorita'}
-              aria-pressed={capture.favorite}
-              onclick={() => act(() => setFavorite(capture.id, !capture.favorite))}
-            >
-              <Icono nombre="favorito-chico" relleno={capture.favorite} />
-            </button>
-          </div>
-
-          {#if capture.tags.length > 0}
-            <p class="tags">
-              <Icono nombre="etiqueta" />
-              {capture.tags.join(' · ')}
-            </p>
-          {/if}
-        </li>
+        {@render tarjeta(capture)}
       {/each}
 
       <!--
@@ -1299,7 +1642,7 @@
     {@const owner = open}
     <aside class="detail">
       <header>
-        <h3>{owner.source}</h3>
+        <h3 class="con-icono"><Origen origen={owner.source} /> {owner.source}</h3>
         <button type="button" class="btn btn-sutil btn-compacto" onclick={() => (openId = null)} aria-label="Cerrar">
           ✕
         </button>
@@ -1309,6 +1652,7 @@
         <div><dt>Fecha</dt><dd class="data">{whenOf(owner)}</dd></div>
         <div><dt>Tamaño</dt><dd class="data">{owner.width} × {owner.height} px</dd></div>
         <div><dt>Archivo</dt><dd class="data">{sizeOf(owner)}</dd></div>
+        <div><dt>Espacio</dt><dd>{nombreDeEspacio(owner.workspace)}</dd></div>
       </dl>
 
       <p class="path data selectable" title={owner.path}>{owner.path}</p>
@@ -1385,18 +1729,18 @@
         {/if}
         <button
           type="button"
+          class="btn btn-compacto"
+          title="Ver la captura entera, y su versión editada si la tiene, sin abrir el editor"
+          onclick={() => mira(owner.id)}
+        >
+          <Icono nombre="lupa" />
+          Ver
+        </button>
+        <button
+          type="button"
           disabled={editingId === owner.id}
           title="Abre la captura en el editor para anotarla"
-          onclick={async () => {
-            editingId = owner.id
-            try {
-              onedit(await editCapture(owner.id))
-            } catch (failure) {
-              onerror(toAppError(failure))
-            } finally {
-              editingId = null
-            }
-          }}
+          onclick={() => void anota(owner.id)}
           class="btn btn-compacto"
         >
           <Icono nombre="editar" />
@@ -1499,6 +1843,22 @@
       </div>
     </aside>
   {/if}
+
+  {#if viendo !== null}
+    <Visor
+      capturas={visibles}
+      indice={viendo}
+      {marca}
+      {logo}
+      {onerror}
+      onclose={() => (viendo = null)}
+      onnavegar={(indice) => (viendo = indice)}
+      onanotar={(id) => {
+        viendo = null
+        void anota(id)
+      }}
+    />
+  {/if}
 </div>
 
 <style>
@@ -1562,7 +1922,7 @@
     padding-left: calc(var(--space-3) + 20px + var(--space-2));
   }
 
-  /* Álbumes de proyecto (HU-31). */
+  /* Espacios de trabajo (HU-31). */
 
   /* El rótulo dice de qué es la fila: sin él, dos filas de botones redondos
      seguidas parecen la misma lista partida en dos. */
@@ -1573,7 +1933,14 @@
     letter-spacing: 0.06em;
   }
 
-  .new-album {
+  /* Los tres botones de la vista van pegados, como una sola pieza con tres
+     posiciones: así se lee que son excluyentes y no tres acciones sueltas. */
+  .vistas {
+    display: inline-flex;
+    gap: 2px;
+  }
+
+  .new-workspace {
     width: 18ch;
     padding: var(--space-1) var(--space-3);
     background: var(--surface-1);
@@ -1654,6 +2021,57 @@
     padding: 0;
     overflow-y: auto;
     list-style: none;
+  }
+
+  /*
+   * La vista por espacios (HU-31): lo que se desplaza es el conjunto de
+   * secciones, no cada rejilla. Con cada rejilla desplazándose por su cuenta
+   * habría cinco barras de scroll, una por espacio, y ninguna sería la de la
+   * página.
+   */
+  .secciones {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+    overflow-y: auto;
+    min-height: 0;
+  }
+
+  .grid.plana {
+    overflow: visible;
+  }
+
+  .seccion {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  /* La cabecera de la sección lleva una línea por debajo, que es lo que separa
+     un espacio del siguiente cuando las dos rejillas tienen el mismo aspecto. */
+  .seccion-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    align-items: baseline;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* El espacio en el que se trabaja lleva la línea en rojo: es el único de la
+     lista en el que va a entrar algo. */
+  .seccion.activa .seccion-cabecera {
+    border-bottom-color: var(--snat-red);
+  }
+
+  .seccion-cabecera h3 {
+    margin: 0;
+    font-size: var(--text-base, 1rem);
+  }
+
+  .seccion-cabecera .cuenta {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
   /* El pie de la rejilla: cuántas se ven y cómo pedir más (incidencia 0007). */
@@ -1741,8 +2159,48 @@
     font-size: var(--text-xs);
   }
 
+  /* El botón de ver, en la esquina opuesta a la casilla. Casi invisible hasta
+     que el ratón pasa por la tarjeta: en una rejilla de sesenta, sesenta lupas
+     fijas serían más ruido que ayuda. */
+  .ver {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+    z-index: 1;
+    display: flex;
+    padding: 2px;
+    background: color-mix(in srgb, var(--surface-1) 85%, transparent);
+    border: none;
+    border-radius: var(--radius);
+    color: var(--text-secondary);
+    opacity: 0;
+    transition: opacity var(--salida);
+  }
+
+  .card:hover .ver,
+  .ver:focus-visible {
+    opacity: 1;
+  }
+
+  .ver:hover {
+    color: var(--text-primary);
+  }
+
   .card.selected .shot {
     border-color: var(--snat-red);
+  }
+
+  /* El sello de «Editada», abajo a la izquierda de la miniatura: lejos de la
+     casilla y de la lupa, y fuera de la esquina donde suele ir la marca. */
+  .sello-editada {
+    position: absolute;
+    bottom: var(--space-1);
+    left: var(--space-1);
+    padding: 1px var(--space-2);
+    background: color-mix(in srgb, var(--surface-1) 85%, transparent);
+    border-radius: 999px;
+    color: var(--snat-red-text);
+    font-size: var(--text-xs);
   }
 
   .shot img {
@@ -1768,6 +2226,9 @@
   }
 
   .when {
+    display: inline-flex;
+    gap: var(--space-1);
+    align-items: center;
     color: var(--text-secondary);
     font-size: var(--text-xs);
   }
@@ -1895,6 +2356,7 @@
   }
 
   .note {
+    margin: 0;
     color: var(--text-secondary);
   }
 
