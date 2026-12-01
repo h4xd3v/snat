@@ -1,0 +1,50 @@
+/*
+ * La fuente de glifos de Nerd Fonts, recortada a lo que usa la interfaz.
+ *
+ * Es la segunda iconografía de Snat, junto al sprite de Fluent (ADR 0022):
+ * Fluent para las acciones, esto para lo que Fluent no tiene —lenguajes,
+ * aplicaciones, marcas—. Las dos cautelas que el ADR 0022 pide a una fuente de
+ * iconos están aquí:
+ *
+ *   - `font-display: block`: mientras carga no se pinta nada, nunca un carácter
+ *     de relleno de otra fuente. Y carga del propio bundle, así que es cuestión
+ *     de milisegundos y no depende de que el usuario tenga nada instalado.
+ *   - el `<span class="nerd">` lleva siempre `aria-hidden`: un glifo de uso
+ *     privado no se lee en voz alta, y el texto que lo acompaña es el que manda.
+ */
+@font-face {
+  font-family: 'Symbols Nerd Font UI';
+  src: url('./nerd-ui.woff') format('woff');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+/*
+ * Un glifo, dimensionado como un icono y no como una letra: una caja fija de
+ * 1,25 em para que todos ocupen lo mismo al lado del texto, y el dibujo un poco
+ * más grande que el cuerpo porque los glifos de Nerd vienen pensados para la
+ * celda de una terminal y a 1 em se ven pequeños junto a un icono Fluent de 20.
+ */
+.nerd {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 1.25em;
+  font-family: 'Symbols Nerd Font UI';
+  font-weight: 400;
+  font-style: normal;
+  font-size: 1.15em;
+  line-height: 1;
+  /* Sin ligaduras ni ajustes: cada glifo es uno y va solo. */
+  font-feature-settings: 'liga' 0, 'kern' 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* El glifo se pinta desde el atributo, no desde el contenido: así no entra en
+   el texto que se selecciona, se copia o se lee con `textContent`. */
+.nerd::before {
+  content: attr(data-glifo);
+}

@@ -1,0 +1,143 @@
+# Glifos de Nerd Fonts Symbols que usa la interfaz de Snat.
+#
+# Única fuente de verdad: la lee `tools/nerd-gen.py`, que recorta la fuente a
+# solo estos glifos (`ui/src/lib/icons/nerd-ui.woff`, unos pocos KB en vez de
+# 2,5 MB) y escribe la tabla tipada `ui/src/lib/icons/nerd.generated.ts`. Si
+# añades una línea aquí y ejecutas el generador, el glifo ya está disponible en
+# la interfaz como <Nerd nombre="…">.
+#
+# Columnas, separadas por espacios:
+#
+#   nombre   Vocabulario de Snat. Es lo que se escribe en <Nerd nombre="…">.
+#            ASCII, kebab-case, con prefijo por familia: lenguaje-, app-,
+#            origen-, destino-, ajuste-, espacio…
+#   nerd     Nombre del glifo en Nerd Fonts, tal como lo lleva la tabla `cmap`
+#            del TTF (`dev-rust`, `md-google_chrome`, `cod-terminal_bash`…).
+#            El generador falla si no existe: no se adivinan puntos de código.
+#
+# Cuándo un glifo de Nerd y cuándo un icono de Fluent: ver ADR 0022. En corto,
+# Fluent para las acciones y el mobiliario de la interfaz; Nerd para lo que
+# Fluent no tiene ni va a tener: lenguajes de programación, aplicaciones y
+# marcas, y símbolos de terminal.
+
+# --- Lenguajes de las imágenes de código (HU-39). Devicons o Seti, el que más
+#     se parezca al logotipo real; `texto` no tiene logotipo.
+lenguaje-texto        md-text_box_outline
+lenguaje-ts           seti-typescript
+lenguaje-js           seti-javascript
+lenguaje-rust         dev-rust
+lenguaje-python       dev-python
+lenguaje-sql          dev-database
+lenguaje-json         cod-json
+lenguaje-yaml         dev-yaml
+lenguaje-bash         cod-terminal_bash
+lenguaje-powershell   cod-terminal_powershell
+lenguaje-html         dev-html5
+lenguaje-css          dev-css3
+lenguaje-java         dev-java
+lenguaje-csharp       dev-csharp
+lenguaje-go           dev-go
+
+# --- Aplicaciones, para el origen de una captura de ventana. La lista es la de
+#     lo que se ve en un escritorio Windows corriente; `app-generica` es la de
+#     cualquier otra. Material Design cuando lo tiene, que es el trazo más
+#     uniforme; si no, Devicons.
+app-chrome            md-google_chrome
+app-firefox           md-firefox
+app-edge              md-microsoft_edge
+app-opera             md-opera
+app-vscode            md-microsoft_visual_studio_code
+app-visualstudio      dev-visualstudio
+app-intellij          dev-intellij
+app-pycharm           dev-pycharm
+app-sublime           dev-sublime
+app-neovim            dev-neovim
+app-terminal          md-console
+app-powershell        cod-terminal_powershell
+app-cmd               cod-terminal_cmd
+app-explorador        md-folder_open_outline
+app-word              md-microsoft_word
+app-excel             md-microsoft_excel
+app-powerpoint        md-microsoft_powerpoint
+app-outlook           md-microsoft_outlook
+app-onenote           md-microsoft_onenote
+app-teams             md-microsoft_teams
+app-slack             md-slack
+app-discord           md-discord
+app-telegram          fa-telegram
+app-whatsapp          md-whatsapp
+app-spotify           md-spotify
+app-steam             md-steam
+app-obsidian          custom-obsidian
+app-notion            dev-notion
+app-figma             dev-figma
+app-photoshop         dev-photoshop
+app-gimp              linux-gimp
+app-thunderbird       linux-thunderbird
+app-vlc               md-vlc
+app-youtube           md-youtube
+app-gmail             md-gmail
+app-drive             md-google_drive
+app-onedrive          md-microsoft_onedrive
+app-dropbox           md-dropbox
+app-postman           dev-postman
+app-dbeaver           dev-dbeaver
+app-calculadora       md-calculator
+app-windows           md-microsoft_windows
+app-generica          md-application_outline
+
+# --- Orígenes de captura que no son una aplicación ni tienen icono Fluent.
+origen-combinada      md-image_multiple_outline
+origen-importada      md-import
+
+# --- Destinos de «enviar a» (HU-27) que Fluent no cubre.
+destino-correo        md-email_outline
+destino-enlace        md-link_variant
+destino-abrir         md-open_in_new
+
+# --- Espacios de trabajo (HU-31): un maletín, que es trabajo, y no una carpeta.
+espacio               md-briefcase_outline
+espacio-activo        md-briefcase_check_outline
+
+# --- Las secciones de Ajustes, una señal por bloque.
+ajuste-captura        md-camera_outline
+ajuste-terminar       md-tray_arrow_down
+ajuste-marca          md-watermark
+ajuste-grabar         md-video_outline
+ajuste-enlace         md-cloud_upload_outline
+ajuste-guardar        md-folder_outline
+ajuste-atajos         md-keyboard_outline
+ajuste-arranque       md-power
+
+# --- Biblioteca y visor.
+filtro-fecha          md-calendar_range_outline
+visor-ajustar         md-fit_to_screen_outline
+visor-real            md-magnify_plus_outline
+
+# --- Imágenes de código.
+codigo-estilo         md-palette_outline
+
+# --- Sellos del editor (HU-16). Estos no son cromo de la interfaz: se estampan
+#     en la imagen, y el nombre se guarda en las ediciones, así que no se
+#     renombran. Siempre la variante maciza: un sello de trazo fino se pierde
+#     sobre una captura.
+sello-correcto        md-check_circle
+sello-incorrecto      md-close_circle
+sello-prohibido       md-cancel
+sello-info            md-information
+sello-duda            md-help_circle
+sello-alerta          md-alert_circle
+sello-corazon         md-heart
+sello-me-gusta        md-thumb_up
+sello-no-me-gusta     md-thumb_down
+sello-idea            md-lightbulb_on
+sello-bicho           md-bug
+sello-cohete          md-rocket_launch
+sello-fuego           md-fire
+sello-bandera         md-flag
+sello-candado         md-lock
+sello-chincheta       md-pin
+sello-flecha-arriba   md-arrow_up_bold
+sello-flecha-abajo    md-arrow_down_bold
+sello-flecha-izquierda md-arrow_left_bold
+sello-flecha-derecha  md-arrow_right_bold
