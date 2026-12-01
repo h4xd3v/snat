@@ -16,7 +16,7 @@
  * botón enseña exactamente lo que se va a pintar, porque sale de aquí.
  */
 
-import type { StampGlyph } from './model'
+import type { SelloTrazado } from './model'
 
 /**
  * Lo que `trazaElSello` necesita de un lienzo.
@@ -47,7 +47,7 @@ export interface Lienzo {
  * El contexto llega ya escalado, así que aquí se piensa en proporciones y no en
  * píxeles.
  */
-export function trazaElSello(context: Lienzo, glyph: StampGlyph): void {
+export function trazaElSello(context: Lienzo, glyph: SelloTrazado): void {
   context.beginPath()
 
   switch (glyph) {
@@ -265,7 +265,7 @@ class Grabadora implements Lienzo {
  * defecto en canvas y también en SVG. Dejarla como viene es justamente lo que
  * hace que el botón y el lienzo pinten lo mismo.
  */
-export function pathDelSello(glyph: StampGlyph): string {
+export function pathDelSello(glyph: SelloTrazado): string {
   const grabadora = new Grabadora()
   trazaElSello(grabadora, glyph)
   return grabadora.d

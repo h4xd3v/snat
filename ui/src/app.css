@@ -52,6 +52,21 @@ body {
   text-transform: uppercase;
 }
 
+/* Texto con un icono delante —Fluent o Nerd—, alineados por el centro. Lo usan
+   los títulos de sección y las etiquetas que llevan el logotipo del origen. */
+.con-icono {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* En una etiqueta de sección el glifo va un punto más grande que las versalitas,
+   que son pequeñas, y sin el espaciado de letras, que lo descolocaría. */
+.eyebrow .nerd {
+  font-size: 1.5em;
+  letter-spacing: 0;
+}
+
 /* Cifras: siempre en la cara de datos y con cifras tabulares, para que las
    dimensiones no bailen al cambiar de captura. */
 .data {

@@ -319,9 +319,21 @@ impl OutputConfig {
     }
 
     /// Ruta completa del archivo destino para una captura.
+    ///
+    /// Es la ruta **nominal**: determinista y sin mirar el disco, para poder
+    /// probarla. Quien vaya a escribir usa [`OutputConfig::free_path`].
     #[must_use]
     pub fn resolve_path(&self, now: DateTime<Local>, app: Option<&str>) -> PathBuf {
         self.directory.join(self.resolve_filename(now, app))
+    }
+
+    /// Ruta destino para una captura que **no pise** a otra ya guardada.
+    ///
+    /// La nominal de [`OutputConfig::resolve_path`] y, si ya hay un archivo
+    /// ahí, la siguiente libre con ` (2)`, ` (3)`… Ver [`paths::unique_path`].
+    #[must_use]
+    pub fn free_path(&self, now: DateTime<Local>, app: Option<&str>) -> PathBuf {
+        paths::unique_path(&self.resolve_path(now, app))
     }
 }
 

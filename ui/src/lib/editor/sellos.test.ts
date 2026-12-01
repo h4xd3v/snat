@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import type { StampGlyph } from './model'
+import type { SelloTrazado } from './model'
 import { pathDelSello, trazaElSello, type Lienzo } from './sellos'
 
-const SELLOS: StampGlyph[] = ['tick', 'cross', 'warning', 'star', 'skull']
+const SELLOS: SelloTrazado[] = ['tick', 'cross', 'warning', 'star', 'skull']
 
 /** Un `Lienzo` que anota las llamadas, para comprobar qué se le pide. */
 function espia() {

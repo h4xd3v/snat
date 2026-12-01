@@ -160,6 +160,13 @@ function paint(
   context.save()
   context.translate(drawn.width / 2, drawn.height / 2)
   context.rotate((placement.turns % 4) * (Math.PI / 2))
+  // Un lienzo reduce por omisión con calidad `low`, que es bilineal a secas: al
+  // encoger una captura a menos de la mitad para que quepa en la ventana se
+  // salta píxeles y el texto sale dentado. `high` promedia todos los que caen
+  // en cada píxel de destino. Va dentro del `save` porque Konva no lo repone
+  // al redimensionar el lienzo, y aquí se fija en cada pintado.
+  context.setAttr('imageSmoothingEnabled', true)
+  context.setAttr('imageSmoothingQuality', 'high')
   context.drawImage(
     picture,
     region.x,

@@ -1,12 +1,14 @@
 <script lang="ts">
   /** Barra del editor: herramienta, estilo, historial y salida. */
   import Icono from '../icons/Icono.svelte'
+  import Nerd from '../icons/Nerd.svelte'
   import { pathDelSello } from './sellos'
   import type { NombreDeIcono } from '../icons/nombres.generated'
   import type { ExportTargets } from '../ipc'
   import type { SimplifyDetail } from '../types'
   import {
     MAX_VIEW_ZOOM,
+    esSelloNerd,
     stepViewZoom,
     type Effects,
     type RegionMode,
@@ -167,7 +169,7 @@
     {
       id: 'stamp',
       label: 'Sello',
-      hint: 'Pone un icono de un clic (M): visto, aspa, aviso o estrella',
+      hint: 'Pone un icono de un clic (M): visto, aspa, aviso, flechas y más',
       icono: 'sello',
     },
 
@@ -258,6 +260,29 @@
     { id: 'warning', label: 'Aviso' },
     { id: 'star', label: 'Estrella' },
     { id: 'skull', label: 'Peligro' },
+    // De aquí en adelante son glifos de Nerd Fonts: el botón pinta el mismo
+    // carácter de la misma fuente que el lienzo, así que también enseña lo que
+    // se va a estampar.
+    { id: 'sello-correcto', label: 'Correcto' },
+    { id: 'sello-incorrecto', label: 'Incorrecto' },
+    { id: 'sello-prohibido', label: 'Prohibido' },
+    { id: 'sello-alerta', label: 'Alerta' },
+    { id: 'sello-info', label: 'Información' },
+    { id: 'sello-duda', label: 'Duda' },
+    { id: 'sello-idea', label: 'Idea' },
+    { id: 'sello-corazon', label: 'Corazón' },
+    { id: 'sello-me-gusta', label: 'Me gusta' },
+    { id: 'sello-no-me-gusta', label: 'No me gusta' },
+    { id: 'sello-bicho', label: 'Fallo' },
+    { id: 'sello-cohete', label: 'Lanzamiento' },
+    { id: 'sello-fuego', label: 'Urgente' },
+    { id: 'sello-bandera', label: 'Bandera' },
+    { id: 'sello-candado', label: 'Candado' },
+    { id: 'sello-chincheta', label: 'Chincheta' },
+    { id: 'sello-flecha-arriba', label: 'Flecha arriba' },
+    { id: 'sello-flecha-abajo', label: 'Flecha abajo' },
+    { id: 'sello-flecha-izquierda', label: 'Flecha izquierda' },
+    { id: 'sello-flecha-derecha', label: 'Flecha derecha' },
   ]
 
   const stamping = $derived(tool === 'stamp')
@@ -276,8 +301,20 @@
   const masking = $derived(tool === 'blur' || tool === 'pixelate' || tool === 'redact')
   const reversible = $derived(tool === 'blur' || tool === 'pixelate')
 
-  /** Paleta de la guía de estilo, más los colores que se leen sobre cualquier fondo. */
-  const COLORS = ['#E63946', '#F1FAEE', '#0D1B2A', '#F4A261', '#2A9D8F', '#457B9D']
+  /**
+   * Dos filas de diez: arriba la paleta de la guía de estilo y los neutros,
+   * abajo los colores vivos de anotar. El hueco que falta en la segunda fila
+   * es el del color a medida.
+   */
+  const COLORS = [
+    '#E63946', '#F1FAEE', '#0D1B2A', '#F4A261', '#2A9D8F', '#457B9D',
+    '#FFFFFF', '#000000', '#8E9AAF', '#8D5A3B',
+    '#FFD60A', '#FF8C00', '#FF4D8D', '#D6249F', '#8B5CF6', '#2563EB',
+    '#00B4D8', '#22C55E', '#A3E635',
+  ]
+
+  /** El color elegido, si no es ninguno de la paleta: lo enseña la muestra a medida. */
+  const aMedida = $derived(COLORS.includes(style.color) ? null : style.color)
 
   /** Grosores en píxeles de la imagen. */
   const WIDTHS = [2, 4, 8, 14]
@@ -343,7 +380,7 @@
     {/each}
   </div>
 
-  <div class="group" role="group" aria-label="Color">
+  <div class="group colores" role="group" aria-label="Color">
     {#each COLORS as color (color)}
       <button
         type="button"
@@ -356,6 +393,32 @@
         onclick={() => onstyle({ ...style, color })}
       ></button>
     {/each}
+    <!--
+      `onchange` y no `oninput`: con una anotación seleccionada cada cambio de
+      estilo entra en el historial, y arrastrar por el selector dejaría un
+      deshacer por cada tono por el que pasa el ratón.
+
+      En mayúsculas porque el selector las da en minúsculas y la paleta está en
+      mayúsculas: elegir a mano un color que ya es de la paleta tiene que
+      marcar su muestra, no la de «a medida».
+    -->
+    <label
+      class="swatch a-medida"
+      class:active={aMedida !== null}
+      class:vacia={aMedida === null}
+      style={aMedida === null ? undefined : `--swatch: ${aMedida}`}
+      title={aMedida === null ? 'Otro color…' : `Color ${aMedida}. Pulsa para cambiarlo`}
+    >
+      <input
+        type="color"
+        aria-label="Otro color"
+        value={style.color}
+        onchange={(e) => onstyle({ ...style, color: e.currentTarget.value.toUpperCase() })}
+      />
+      {#if aMedida === null}
+        <span aria-hidden="true">+</span>
+      {/if}
+    </label>
   </div>
 
   <div class="group" role="group" aria-label="Grosor">
@@ -393,7 +456,7 @@
     nunca lo que ya estaba.
   -->
   {#if stamping}
-    <div class="group" role="group" aria-label="Sello">
+    <div class="group sellos" role="group" aria-label="Sello">
       {#each STAMPS as item (item.id)}
         <button
           type="button"
@@ -409,9 +472,13 @@
             sin `fill-rule`: los huecos están calados por sentido de giro, que es
             lo que resuelve la regla `nonzero` de por defecto.
           -->
-          <svg class="sello" viewBox="-1 -1 2 2" aria-hidden="true" focusable="false">
-            <path d={pathDelSello(item.id)} fill="currentColor" />
-          </svg>
+          {#if esSelloNerd(item.id)}
+            <Nerd nombre={item.id} tamanyo="18px" />
+          {:else}
+            <svg class="sello" viewBox="-1 -1 2 2" aria-hidden="true" focusable="false">
+              <path d={pathDelSello(item.id)} fill="currentColor" />
+            </svg>
+          {/if}
         </button>
       {/each}
     </div>
@@ -756,6 +823,62 @@
     /* El anillo separa la muestra activa del fondo sin taparle el color. */
     outline: 2px solid var(--text-primary);
     outline-offset: 2px;
+  }
+
+  /* Veinte muestras en fila ocupaban media barra. En dos filas caben en el
+     ancho que antes llevaban diez, y el hueco deja sitio al anillo de la activa. */
+  .colores {
+    display: grid;
+    grid-template-columns: repeat(10, 20px);
+    gap: 6px;
+  }
+
+  /* La muestra a medida es el propio selector: el `input` ocupa toda la
+     muestra, invisible, para que pulsarla abra el diálogo del sistema sin
+     enseñar el recuadro que el navegador le pone a un `type="color"`. */
+  .a-medida {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .a-medida.vacia {
+    background: none;
+    border-style: dashed;
+  }
+
+  .a-medida:hover {
+    color: var(--text-primary);
+    border-color: var(--text-primary);
+  }
+
+  .a-medida input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .a-medida:focus-within {
+    outline: 2px solid var(--snat-red);
+    outline-offset: 2px;
+  }
+
+  /* Veinticinco sellos no caben en una línea junto al resto de la barra: el
+     grupo se parte en filas en vez de empujar la salida fuera de la ventana. */
+  .sellos {
+    flex-wrap: wrap;
+    max-width: 440px;
   }
 
   .width {

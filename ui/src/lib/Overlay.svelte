@@ -14,6 +14,8 @@
    * `toDesktop` y `toCss` son el único puente entre ambos. Todo lo que se envía
    * al backend va en coordenadas de escritorio; todo lo que se pinta, en CSS.
    */
+  import Nerd from './icons/Nerd.svelte'
+  import { nerdDeAplicacion } from './icons/origen'
   import { cancelOverlay, finishRegionCapture, finishWindowCapture } from './ipc'
   import { assetUrl } from './ipc'
   import type { OverlayContext, Rect, WindowInfo } from './types'
@@ -286,7 +288,12 @@
         <span class="dims">{measured.width} × {measured.height}</span>
       {/if}
       {#if mode === 'window' && hovered && !dragging}
-        <span class="window-name">{hovered.title.trim() || hovered.appName}</span>
+        <!-- El logotipo de la aplicación delante del título (ADR 0022): el overlay
+             no monta el sprite de Fluent, así que aquí solo pintan glifos. -->
+        <span class="window-name">
+          <Nerd nombre={nerdDeAplicacion(hovered.appName)} />
+          {hovered.title.trim() || hovered.appName}
+        </span>
       {/if}
     </div>
   {/if}
@@ -391,6 +398,9 @@
     position: absolute;
     top: -26px;
     left: 0;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
     max-width: 100%;
     padding: 2px 7px;
     overflow: hidden;

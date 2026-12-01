@@ -224,7 +224,8 @@ impl Recording {
         settings.validate()?;
 
         let binary = crate::ffmpeg::resolve()?;
-        let output = settings.resolve_path(chrono::Local::now());
+        // Que dos grabaciones en el mismo segundo no se pisen (incidencia 0009).
+        let output = snat_core::paths::unique_path(&settings.resolve_path(chrono::Local::now()));
         if let Some(parent) = output.parent() {
             std::fs::create_dir_all(parent).map_err(|err| RecordError::io(parent, err))?;
         }

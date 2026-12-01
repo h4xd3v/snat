@@ -44,6 +44,7 @@
     LIVE_SOURCE,
   } from './shapes'
   import Icono from '../icons/Icono.svelte'
+  import { FAMILIA_NERD_UI } from '../icons/nerd-familias'
   import Marca from '../Marca.svelte'
   import Toolbar from './Toolbar.svelte'
 
@@ -457,6 +458,15 @@
       attachStageHandlers(stage)
       fit()
       render()
+
+      // Los sellos de glifo se pintan con `fillText`, y un lienzo no espera a
+      // la fuente: si aún no ha llegado dibuja el cuadrado de «no existe». El
+      // CSS solo la pide cuando algún elemento la usa, y una edición guardada
+      // con sellos puede abrirse antes de que eso pase.
+      void document.fonts
+        .load(`16px '${FAMILIA_NERD_UI}'`)
+        .then(() => shapeLayer?.batchDraw())
+        .catch(() => {})
 
       observer = new ResizeObserver(fit)
       observer.observe(element)

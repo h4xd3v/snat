@@ -10,11 +10,13 @@
   import Countdown from './lib/Countdown.svelte'
   import Editor from './lib/editor/Editor.svelte'
   import Icono from './lib/icons/Icono.svelte'
+  import Nerd from './lib/icons/Nerd.svelte'
   import Sprite from './lib/icons/SpriteGenerado.svelte'
   import type { NombreDeIcono } from './lib/icons/nombres.generated'
   import Codigo from './lib/codigo/Codigo.svelte'
   import { leeFragmento, type Fragmento } from './lib/codigo/fragmento'
   import Library from './lib/Library.svelte'
+  import MenuBuscable from './lib/MenuBuscable.svelte'
   import MonitorMap from './lib/MonitorMap.svelte'
   import Panorama from './lib/Panorama.svelte'
   import Presets from './lib/Presets.svelte'
@@ -28,7 +30,9 @@
     getConfig,
     listLogos,
     listMonitors,
+    listWorkspaces,
     saveConfig,
+    setActiveWorkspace,
     startRegionCapture,
     startWindowCapture,
     subscribe,
@@ -40,6 +44,7 @@
     type Config,
     type Logo,
     type MonitorInfo,
+    type Workspace,
   } from './lib/types'
 
   type View = 'capture' | 'library' | 'codigo' | 'presets' | 'settings'
@@ -115,6 +120,37 @@
   /** Segundos que quedan de temporizador, o `null` si no hay ninguno en marcha. */
   let countdown = $state<number | null>(null)
 
+  /**
+   * Los espacios de trabajo y cuál está activo (HU-31).
+   *
+   * Viven aquí y no en la galería porque el espacio activo no es un filtro de
+   * la biblioteca: es **dónde caen las capturas que se hagan ahora**, vengan de
+   * esta ventana, de un atajo o de la bandeja. Por eso el selector va en la
+   * cabecera, a la vista desde cualquier pestaña, y la galería recibe la lista
+   * hecha en vez de pedirla por su cuenta.
+   */
+  let espacios = $state<Workspace[]>([])
+  const espacioActivo = $derived(espacios.find((each) => each.active) ?? null)
+
+  async function cargaEspacios() {
+    try {
+      espacios = await listWorkspaces()
+    } catch {
+      // Sin biblioteca no hay espacios; la galería ya lo explica por su lado.
+      espacios = []
+    }
+  }
+
+  /** Cambia el espacio en el que se trabaja; `null` es trabajar en ninguno. */
+  async function cambiaEspacio(id: number | null) {
+    try {
+      await setActiveWorkspace(id)
+      await cargaEspacios()
+    } catch (failure) {
+      error = toAppError(failure)
+    }
+  }
+
   const selected = $derived(monitors.find((m) => m.id === selectedId) ?? null)
 
   /**
@@ -157,6 +193,7 @@
 
   $effect(() => {
     void load()
+    void cargaEspacios()
 
     // La bandeja y los atajos capturan sin pasar por esta ventana; los eventos
     // son la única forma de enterarse.
@@ -172,6 +209,9 @@
         // el editor desde ella. Con el editor cerrado sí: la captura llegó de
         // un atajo o de la bandeja y el resultado es lo que hay que ver.
         if (!editing) view = 'capture'
+        // La captura entró en el espacio activo: el contador de la cabecera
+        // tiene que reflejarlo.
+        void cargaEspacios()
         // La captura llegó de un atajo o de la bandeja; si el usuario pidió
         // editarlas, el editor es lo que tiene que encontrarse al mirar.
         //
@@ -331,6 +371,25 @@
       {/if}
     </div>
 
+    <!--
+      El espacio de trabajo activo (HU-31). Está en la cabecera porque manda
+      sobre lo que pase en cualquier pestaña: lo que se capture, importe o
+      dibuje mientras está puesto cae dentro. Volver a elegir el activo lo quita
+      y se pasa a trabajar en ninguno.
+    -->
+    <div class="espacio" title="Lo que captures ahora caerá en este espacio de trabajo">
+      <!-- Un maletín y no una carpeta: un espacio es trabajo, no un sitio (ADR 0022). -->
+      <Nerd nombre={espacioActivo === null ? 'espacio' : 'espacio-activo'} tamanyo="18px" />
+      <MenuBuscable
+        label="Sin espacio de trabajo"
+        placeholder="Buscar espacio…"
+        vacio="Crea un espacio en la biblioteca"
+        opciones={espacios.map((e) => ({ id: String(e.id), label: e.name, count: e.total }))}
+        selectedId={espacioActivo === null ? null : String(espacioActivo.id)}
+        onelegir={(id) => void cambiaEspacio(id === null ? null : Number(id))}
+      />
+    </div>
+
     <nav>
       {#each VIEWS as item (item.id)}
         <!--
@@ -481,6 +540,8 @@
         marca={config?.watermark ?? null}
         logo={logoDeLaMarca}
         {refresco}
+        {espacios}
+        oncambiaespacios={cargaEspacios}
         onerror={(failure) => (error = failure)}
         oneditcode={(id, snippet) => editaElCodigo(id, snippet)}
         onedit={(result) => {
@@ -554,6 +615,15 @@
   .mark {
     width: 28px;
     height: 28px;
+  }
+
+  /* El selector del espacio, entre la marca y las pestañas: el icono dice qué
+     es y el color apagado lo deja como contexto, no como una acción más. */
+  .espacio {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    color: var(--text-muted);
   }
 
   h1 {

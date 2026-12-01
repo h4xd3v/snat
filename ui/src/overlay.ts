@@ -3,6 +3,7 @@ import { mount } from 'svelte'
 import Overlay from './lib/Overlay.svelte'
 import type { OverlayContext } from './lib/types'
 import './overlay.css'
+import './lib/icons/nerd.css'
 
 /**
  * El backend inyecta el contexto antes de que cargue este script, para que el

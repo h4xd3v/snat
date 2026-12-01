@@ -50,7 +50,10 @@ pub enum CaptureError {
     },
 
     /// La región pedida no se solapa con ningún monitor.
-    #[error("la región {region:?} queda fuera del escritorio")]
+    #[error(
+        "la región de {}×{} en ({}, {}) queda fuera del escritorio",
+        .region.width, .region.height, .region.x, .region.y
+    )]
     RegionOutsideDesktop {
         /// Región solicitada, en coordenadas del escritorio virtual.
         region: Rect,

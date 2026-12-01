@@ -13,6 +13,8 @@
  * editable después de crearla. La imagen solo se aplana al exportar.
  */
 
+import type { NombreNerd } from '../icons/nerd.generated'
+
 /** Un punto en píxeles de la imagen capturada, no de la pantalla. */
 export interface Point {
   x: number
@@ -154,8 +156,23 @@ export interface Stamp extends Common {
   glyph: StampGlyph
 }
 
+/** Los sellos que se trazan con geometría propia. Ver `sellos.ts`. */
+export type SelloTrazado = 'tick' | 'cross' | 'warning' | 'star' | 'skull'
+
+/**
+ * Los sellos que son un glifo de Nerd Fonts: la familia `sello-` de
+ * `glifos.lista`. El nombre es lo que se guarda en la edición, no el punto de
+ * código, que puede cambiar con la versión de la fuente.
+ */
+export type SelloNerd = Extract<NombreNerd, `sello-${string}`>
+
 /** Los sellos disponibles. */
-export type StampGlyph = 'tick' | 'cross' | 'warning' | 'star' | 'skull'
+export type StampGlyph = SelloTrazado | SelloNerd
+
+/** `true` si el sello se pinta como glifo de la fuente y no como trazado. */
+export function esSelloNerd(glyph: StampGlyph): glyph is SelloNerd {
+  return glyph.startsWith('sello-')
+}
 
 /** Anotación de texto, anclada por su esquina superior izquierda. */
 export interface TextNote extends Common {

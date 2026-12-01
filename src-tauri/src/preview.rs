@@ -20,7 +20,7 @@ const MAX_AGE: Duration = Duration::from_secs(2 * 60 * 60);
 ///
 /// Se enumeran en vez de borrar todo lo que haya: `%TEMP%\snat` es una carpeta
 /// con nombre corriente y no conviene que Snat barra ahí lo que no ha puesto.
-const OURS: [&str; 2] = ["png", "mp4"];
+const OURS: [&str; 6] = ["png", "jpg", "jpeg", "bmp", "webp", "mp4"];
 
 /// Directorio de vistas previas: `%TEMP%\snat`.
 ///
@@ -78,6 +78,38 @@ pub fn stage_video(video: &Path) -> Result<PathBuf> {
     let staged = dir.join(format!("preview_{stem}_{stamp}.mp4"));
 
     std::fs::copy(video, &staged)
+        .map_err(|source| AppError::Preview { path: staged.display().to_string(), source })?;
+
+    Ok(staged)
+}
+
+/// Copia una imagen a `%TEMP%\snat` para que el WebView pueda enseñarla entera.
+///
+/// Es lo que necesita el visor de la biblioteca (HU-25): ver una captura a
+/// tamaño real sin pasar por el editor. Se copia **tal cual**, sin decodificar
+/// ni recodificar: para enseñarla basta el archivo, y un PNG de un escritorio
+/// 4K tarda en volver a codificarse lo bastante como para que el visor se
+/// sienta lento al pasar de una a otra.
+///
+/// La extensión se conserva porque el navegador la usa para saber qué es, y
+/// [`purge_stale`] la conoce para poder recogerla luego.
+///
+/// # Errors
+///
+/// Devuelve [`AppError::Preview`] si la carpeta o la copia no se pueden crear.
+pub fn stage_image(image: &Path) -> Result<PathBuf> {
+    let dir = dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|source| AppError::Preview { path: dir.display().to_string(), source })?;
+
+    let stem = image.file_stem().map_or_else(|| "imagen".into(), |stem| stem.to_string_lossy());
+    let extension = image
+        .extension()
+        .map_or_else(|| "png".to_owned(), |ext| ext.to_string_lossy().to_ascii_lowercase());
+    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S%.3f");
+    let staged = dir.join(format!("preview_{stem}_{stamp}.{extension}"));
+
+    std::fs::copy(image, &staged)
         .map_err(|source| AppError::Preview { path: staged.display().to_string(), source })?;
 
     Ok(staged)

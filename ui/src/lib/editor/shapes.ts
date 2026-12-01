@@ -10,8 +10,11 @@
 
 import Konva from 'konva'
 
+import { FAMILIA_NERD_UI } from '../icons/nerd-familias'
+import { GLIFO_NERD } from '../icons/nerd.generated'
 import {
   anchorOf,
+  esSelloNerd,
   hasMagnifierFrame,
   readableInk,
   stampRadius,
@@ -362,9 +365,14 @@ function stampNode(annotation: Stamp): Konva.Shape {
     stroke: outline,
     strokeWidth: Math.max(1, radius / 12),
     sceneFunc: (context, shape) => {
+      const { glyph } = annotation
+      if (esSelloNerd(glyph)) {
+        glifoDelSello(context, GLIFO_NERD[glyph], radius, ink, outline)
+        return
+      }
       context.save()
       context.scale(radius, radius)
-      trazaElSello(context, annotation.glyph)
+      trazaElSello(context, glyph)
       context.restore()
       context.fillStrokeShape(shape)
     },
@@ -382,6 +390,40 @@ function stampNode(annotation: Stamp): Konva.Shape {
   // y sin esto su recuadro de selección sería un punto.
   node.getSelfRect = centeredSelfRect(radius)
   return node
+}
+
+/**
+ * Pinta un sello que es un glifo de Nerd Fonts, centrado en el origen.
+ *
+ * Se centra por la tinta medida y no con `textAlign`/`textBaseline`: esos
+ * centran la caja de la letra, y cada glifo ocupa un trozo distinto de la suya,
+ * así que un corazón y una flecha saldrían descolocados uno respecto del otro
+ * y respecto del círculo por el que se agarran.
+ *
+ * El contorno va antes que el relleno para que no se coma el dibujo: a la
+ * inversa, medio grosor de trazo quedaría por dentro del glifo.
+ */
+function glifoDelSello(
+  context: Konva.Context,
+  glifo: string,
+  radius: number,
+  ink: string,
+  outline: string,
+) {
+  context.font = `${Math.round(radius * 2)}px '${FAMILIA_NERD_UI}'`
+  context.textAlign = 'left'
+  context.textBaseline = 'alphabetic'
+
+  const medida = context.measureText(glifo)
+  const x = (medida.actualBoundingBoxLeft - medida.actualBoundingBoxRight) / 2
+  const y = (medida.actualBoundingBoxAscent - medida.actualBoundingBoxDescent) / 2
+
+  context.lineJoin = 'round'
+  context.lineWidth = Math.max(2, radius / 6)
+  context.strokeStyle = outline
+  context.strokeText(glifo, x, y)
+  context.fillStyle = ink
+  context.fillText(glifo, x, y)
 }
 
 const HIGHLIGHT_OPACITY = 0.45

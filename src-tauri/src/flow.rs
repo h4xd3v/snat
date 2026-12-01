@@ -260,7 +260,8 @@ pub fn deliver(shot: &Screenshot, config: &Config, delivery: Delivery) -> Result
     let preview_path = preview::write(visible)?;
 
     let (saved_path, saved_bytes) = if delivery.save {
-        let target = config.output.resolve_path(shot.captured_at(), Some(shot.source().label()));
+        // `free_path`: dos capturas en el mismo segundo no se pisan (incidencia 0009).
+        let target = config.output.free_path(shot.captured_at(), Some(shot.source().label()));
         // `shot` y no `visible`: el original, limpio.
         shot.save_to(&target, config.output.format, config.output.jpeg_quality)?;
 

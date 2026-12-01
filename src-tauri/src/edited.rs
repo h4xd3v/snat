@@ -72,6 +72,29 @@ pub fn write(id: i64, shot: &Screenshot) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// Escribe la miniatura de la imagen editada y devuelve su ruta (HU-34).
+///
+/// Va a la misma carpeta que las miniaturas de los originales, con un nombre
+/// que no puede chocar con ellas: aquellas se llaman como el archivo de la
+/// captura, y esta lleva el identificador de la ficha.
+///
+/// Devuelve `None` si algo falla: la galería sabe enseñar la del original en su
+/// lugar, y no vale la pena que guardar la edición falle por una miniatura.
+pub fn write_thumbnail(id: i64, shot: &Screenshot) -> Option<PathBuf> {
+    let dir = snat_core::paths::thumbnails_dir().ok()?;
+    snat_core::paths::ensure_dir(&dir).ok()?;
+
+    let path = dir.join(format!("editada_{id}.png"));
+    let thumbnail = shot.thumbnail(crate::library::THUMBNAIL_SIDE);
+    match thumbnail.save_to(&path, snat_core::ImageFormat::Png, 100) {
+        Ok(()) => Some(path),
+        Err(err) => {
+            tracing::warn!(?err, path = %path.display(), "no se pudo escribir la miniatura editada");
+            None
+        }
+    }
+}
+
 /// Borra la imagen editada de una captura. Los fallos se ignoran: es una copia
 /// derivada y la ficha ya no la señala.
 pub fn forget(edited: Option<&Path>) {
