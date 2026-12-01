@@ -902,23 +902,23 @@ prueba(
 )
 
 prueba(
-  'un álbum agrupa capturas y enseña solo las suyas',
-  'HU-31: álbumes de proyecto, elegidos desde un desplegable buscable',
+  'un espacio de trabajo enseña solo lo suyo, y se ve todo por espacios',
+  'HU-31: espacios de trabajo con vista propia, combinada y segregada',
   async (app) => {
-    // El recorrido que describió el usuario: abre un proyecto, marca lo suyo,
-    // lo mete, y ve solo eso. Reescrita para el desplegable: etiquetas y álbumes
-    // dejaron de ser un chip cada uno —no escalaba— y pasaron a MenuBuscable.
+    // El recorrido que describió el usuario: abre un espacio y se pone a
+    // trabajar en él, mueve lo suyo dentro, mira solo eso; y la biblioteca
+    // entera sigue estando, mezclada o separada por espacio.
     if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
     if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
       throw new Error('la biblioteca salió vacía; haz alguna captura antes')
 
     const nombre = `Prueba de uso ${process.pid}`
 
-    // Cerrar cualquier campo de crear álbum que dejara abierto una pasada
-    // anterior: si está abierto, en su sitio no está el botón «+ Álbum» y el
+    // Cerrar cualquier campo de crear espacio que dejara abierto una pasada
+    // anterior: si está abierto, en su sitio no está el botón «+ Espacio» y el
     // primer paso falla por un estado que no es de esta prueba.
     await app.evalua(`(() => {
-      const campo = document.querySelector('.new-album')
+      const campo = document.querySelector('.new-workspace')
       if (campo) campo.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
       return true
     })()`)
@@ -940,24 +940,31 @@ prueba(
       op.click()
       return true
     })()`
-
-    // Crear el álbum.
-    //
-    // Por `title` y no por texto: el botón lleva un icono y la etiqueta «Álbum»,
-    // y buscar por texto chocaría con el desplegable de álbumes, que empieza
-    // igual. El título es el único rótulo que distingue a este.
-    const creaAlbum = `(() => {
-      const b = document.querySelector('button[title^="Agrupa capturas por proyecto"]')
+    // Pulsa el botón de vista con ese texto exacto.
+    const pulsaVista = (texto) => `(() => {
+      const b = [...document.querySelectorAll('.vistas button')]
+        .find((b) => b.textContent.trim() === ${JSON.stringify(texto)})
       if (!b) return false
       b.click()
       return true
     })()`
-    if (!(await app.evalua(creaAlbum))) throw new Error('no hay botón para crear un álbum')
-    if (!(await app.evalua(espera("document.querySelector('.new-album') !== null", 5))))
-      throw new Error('no apareció el campo del nombre del álbum')
+
+    const total = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+
+    // Crear el espacio. Por `title` y no por texto: el botón lleva un icono y
+    // la etiqueta «Espacio», que comparte con medio vocabulario de la fila.
+    const creaEspacio = `(() => {
+      const b = document.querySelector('button[title^="Abre un espacio de trabajo"]')
+      if (!b) return false
+      b.click()
+      return true
+    })()`
+    if (!(await app.evalua(creaEspacio))) throw new Error('no hay botón para crear un espacio')
+    if (!(await app.evalua(espera("document.querySelector('.new-workspace') !== null", 5))))
+      throw new Error('no apareció el campo del nombre del espacio')
 
     await app.evalua(`(() => {
-      const campo = document.querySelector('.new-album')
+      const campo = document.querySelector('.new-workspace')
       campo.focus()
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
       set.call(campo, ${JSON.stringify(nombre)})
@@ -966,53 +973,73 @@ prueba(
       return true
     })()`)
 
-    // Que se creó se comprueba abriendo el desplegable de álbumes y buscándolo.
-    if (!(await app.evalua(espera(abreMenu('Álbum'), 8))))
-      throw new Error('no hay desplegable de álbumes')
-    const estaEnLaLista = `[...document.querySelectorAll('.menu .panel .opcion .texto')]
-      .some((t) => t.textContent.includes(${JSON.stringify(nombre)}))`
-    if (!(await app.evalua(espera(estaEnLaLista, 8)))) {
-      const hay = await app.evalua(
-        `JSON.stringify([...document.querySelectorAll('.menu .panel .opcion .texto')].map((t) => t.textContent.trim()))`,
-      )
-      throw new Error(`el álbum no salió en el desplegable; hay: ${hay}`)
+    // Crearlo es ponerse a trabajar en él: la cabecera lo enseña y la galería
+    // pasa a «Este espacio», que está vacío.
+    const activoEnCabecera = `document.querySelector('header .espacio .disparador .texto')?.textContent.includes(${JSON.stringify(nombre)})`
+    if (!(await app.evalua(espera(activoEnCabecera, 8)))) {
+      const hay = await app.evalua(`document.querySelector('header .espacio .disparador .texto')?.textContent`)
+      throw new Error(`crear el espacio no lo dejó activo en la cabecera; dice: ${hay}`)
     }
-    // Cerrar el desplegable antes de seguir: el fondo tapa la galería.
-    await app.evalua(`document.querySelector('.menu .fondo')?.click()`)
+    if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li.card').length === 0`, 8))))
+      throw new Error('el espacio recién creado tenía que verse vacío')
 
     try {
-      const total = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+      // Ir a «Todo», marcar la primera captura y moverla con «Mover a…».
+      if (!(await app.evalua(pulsaVista('Todo')))) throw new Error('no hay botón de vista «Todo»')
+      // Quince segundos y no ocho: volver a «Todo» relee la primera página
+      // entera, y con otra instancia de Snat abierta sobre la misma biblioteca
+      // se vio tardar más de ocho una vez.
+      if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li.card').length === ${total}`, 15)))) {
+        const ahora = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+        throw new Error(`«Todo» tenía que volver a enseñar las ${total} y enseña ${ahora}`)
+      }
 
-      // Marcar la primera captura y meterla con el desplegable «Mover a…».
       await app.evalua(`(() => {
         document.querySelector('.grid > li.card .pick input[type=checkbox]').click()
         return true
       })()`)
       if (!(await app.evalua(espera(abreMenu('Mover a'), 5))))
-        throw new Error('marcar una captura no ofrece moverla a un álbum')
+        throw new Error('marcar una captura no ofrece moverla a un espacio')
       if (!(await app.evalua(espera(eligeOpcion(nombre), 5))))
-        throw new Error('el álbum no aparece en «Mover a…»')
+        throw new Error('el espacio no aparece en «Mover a…»')
 
-      // Filtrar por ese álbum y comprobar que la galería se queda con una.
-      if (!(await app.evalua(espera(abreMenu('Álbum'), 5))))
-        throw new Error('no se pudo reabrir el desplegable de álbumes')
-      if (!(await app.evalua(espera(eligeOpcion(nombre), 5))))
-        throw new Error('el álbum no aparece para filtrar')
-
+      // «Este espacio» enseña una sola.
+      if (!(await app.evalua(espera(pulsaVista('Este espacio'), 5))))
+        throw new Error('con un espacio activo tiene que haber vista «Este espacio»')
       if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li.card').length === 1`, 8)))) {
         const ahora = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
-        throw new Error(`ver el álbum tenía que enseñar 1 de las ${total} y enseña ${ahora}`)
+        throw new Error(`ver el espacio tenía que enseñar 1 de las ${total} y enseña ${ahora}`)
+      }
+
+      // «Por espacio» separa: una sección lleva el nombre del espacio con una
+      // captura, y los contadores de todas las secciones suman la biblioteca
+      // entera. Se miran los contadores y no las tarjetas: cada sección pagina
+      // por su cuenta y enseña solo su primera página.
+      if (!(await app.evalua(pulsaVista('Por espacio')))) throw new Error('no hay vista «Por espacio»')
+      const seccion = `[...document.querySelectorAll('.seccion')]
+        .find((s) => s.querySelector('h3')?.textContent.trim() === ${JSON.stringify(nombre)})`
+      if (!(await app.evalua(espera(`(${seccion})?.querySelectorAll('li.card').length === 1`, 8))))
+        throw new Error('la vista por espacios no enseña la sección del espacio con su captura')
+      const contadores = JSON.parse(
+        await app.evalua(`JSON.stringify([...document.querySelectorAll('.seccion-cabecera .cuenta')]
+          .map((c) => parseInt(c.textContent.trim(), 10)))`),
+      )
+      const suma = contadores.reduce((a, b) => a + b, 0)
+      if (suma < total) {
+        throw new Error(`las secciones suman ${suma} capturas (${contadores.join(' + ')}) y la biblioteca tiene al menos ${total}`)
       }
     } finally {
-      // Borrar el álbum pase lo que pase. Con uno activo el botón «Borrar «…»»
-      // es fijo; si el filtro no quedó puesto, se elige antes.
+      // Borrar el espacio pase lo que pase. Con uno activo el botón «Borrar «…»»
+      // es fijo en la fila de espacios; si dejó de estar activo, se activa
+      // desde la cabecera antes.
       await app.evalua(`window.confirm = () => true`)
-      const borrar = `[...document.querySelectorAll('.albums button')]
+      const borrar = `[...document.querySelectorAll('.espacios button')]
         .find((b) => b.textContent.trim().startsWith('Borrar «'))`
       if (!(await app.evalua(`${borrar} !== undefined`))) {
-        await app.evalua(abreMenu('Álbum'))
+        await app.evalua(abreMenu('Sin espacio'))
         await app.evalua(espera('true', 1))
         await app.evalua(eligeOpcion(nombre))
+        await app.evalua(espera(`${borrar} !== undefined`, 5))
       }
       await app.evalua(`(${borrar})?.click()`)
       await app.evalua(espera('true', 1))
@@ -1021,11 +1048,204 @@ prueba(
 )
 
 prueba(
-  'la barra de filtros no crece con el número de etiquetas ni de álbumes',
+  'el visor enseña una captura entera sin abrir el editor',
+  'HU-25: modo visualizar, con original y editada',
+  async (app) => {
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
+      throw new Error('la biblioteca salió vacía; haz alguna captura antes')
+
+    // El botón de la esquina de la primera tarjeta.
+    if (!(await app.evalua(`(() => {
+      const b = document.querySelector('.grid > li.card .ver')
+      if (!b) return false
+      b.click()
+      return true
+    })()`)))
+      throw new Error('la tarjeta no tiene botón de ver')
+
+    // La imagen tiene que **cargar**, no solo estar en el DOM: si la copia
+    // temporal no llegara o el ámbito del protocolo `asset:` no la alcanzara,
+    // el <img> existiría igual, con cero píxeles.
+    const cargada = `(() => {
+      const img = document.querySelector('.visor .marco img')
+      return img !== null && img.complete && img.naturalWidth > 0
+    })()`
+    if (!(await app.evalua(espera(cargada, 10)))) {
+      const estado = await app.evalua(`JSON.stringify({
+        visor: document.querySelector('.visor') !== null,
+        img: document.querySelector('.visor img')?.getAttribute('src') ?? null,
+      })`)
+      throw new Error(`el visor no enseñó la imagen: ${estado}`)
+    }
+
+    try {
+      // Pasar a la siguiente cambia el contador «n / total».
+      const contador = `document.querySelector('.visor .quien')?.textContent.match(/(\\d+) \\/ (\\d+)/)?.[1]`
+      const antes = await app.evalua(contador)
+      await app.evalua(`document.querySelector('.visor .flecha.siguiente')?.click()`)
+      if (!(await app.evalua(espera(`${contador} === String(Number(${JSON.stringify(antes)}) + 1)`, 5))))
+        throw new Error('la flecha de siguiente no pasó a la siguiente captura')
+      if (!(await app.evalua(espera(cargada, 10)))) throw new Error('la siguiente no llegó a cargar')
+
+      // «Tamaño real» tiene que cambiar el modo, y volver.
+      await app.evalua(`[...document.querySelectorAll('.visor .acciones .chip')]
+        .find((b) => b.textContent.trim() === 'Tamaño real')?.click()`)
+      if (!(await app.evalua(espera(`document.querySelector('.visor .escena.real') !== null`, 3))))
+        throw new Error('«Tamaño real» no cambió el modo del visor')
+    } finally {
+      // Escape cierra el visor, pase lo que pase.
+      await app.evalua(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+      if (!(await app.evalua(espera(`document.querySelector('.visor') === null`, 5))))
+        throw new Error('Escape no cerró el visor')
+    }
+  },
+)
+
+prueba(
+  'los glifos de Nerd Fonts se pintan, en la biblioteca y en el código',
+  'ADR 0022: iconografía mixta; la fuente recortada carga y la completa llega al código',
+  async (app) => {
+    // Lo que se comprueba es lo que el ADR anterior temía de una fuente de
+    // iconos: que no cargue y se vean cuadrados. La fuente de la interfaz tiene
+    // que estar lista, y cada glifo tiene que ocupar sitio.
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
+      throw new Error('la biblioteca salió vacía; haz alguna captura antes')
+
+    if (!(await app.evalua(espera(`document.fonts.check("12px 'Symbols Nerd Font UI'")`, 8))))
+      throw new Error('la fuente recortada de Nerd Fonts no cargó en la interfaz')
+
+    const glifos = JSON.parse(
+      await app.evalua(`JSON.stringify([...document.querySelectorAll('.nerd')].slice(0, 20).map((g) => {
+        const r = g.getBoundingClientRect()
+        // El glifo va en el atributo y lo pinta un ::before: el texto del
+        // elemento tiene que seguir vacío, para no colarse en lo que se copia.
+        return { ancho: Math.round(r.width), texto: (g.dataset.glifo ?? '').length, sucio: g.textContent.trim().length }
+      }))`),
+    )
+    if (glifos.length === 0) throw new Error('la biblioteca no pinta ningún glifo de Nerd')
+    const vacios = glifos.filter((g) => g.ancho === 0 || g.texto === 0)
+    if (vacios.length > 0) throw new Error(`${vacios.length} glifos sin ancho o sin carácter: ${JSON.stringify(vacios)}`)
+    if (glifos.some((g) => g.sucio > 0)) throw new Error('un glifo se coló en el texto del elemento')
+
+    // Y la pantalla de código carga la fuente completa, para el texto pegado.
+    if (!(await app.evalua(ve('Código')))) throw new Error('no hay pestaña Código')
+    if (!(await app.evalua(espera(`document.fonts.check("12px 'Symbols Nerd Font Mono'")`, 15))))
+      throw new Error('la fuente completa de Nerd Fonts no llegó a la pantalla de código')
+  },
+)
+
+prueba(
+  'la galería se puede mirar en su versión editada',
+  'HU-34: la vista «Ediciones» enseña la miniatura editada donde la hay',
+  async (app) => {
+    // Se comprueba la propiedad que no depende de los datos: encender la vista
+    // no quita ni añade capturas —no es un filtro— y las que tienen edición
+    // llevan el sello. Si en esta biblioteca no hay ninguna editada, el sello
+    // no sale y eso es correcto.
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
+      throw new Error('la biblioteca salió vacía; haz alguna captura antes')
+    const total = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+
+    const boton = `[...document.querySelectorAll('.filters .chip')].find((b) => b.textContent.trim() === 'Ediciones')`
+    if (!(await app.evalua(`${boton} !== undefined`))) throw new Error('no hay botón «Ediciones» en la barra')
+
+    await app.evalua(`(${boton}).click()`)
+    try {
+      if (!(await app.evalua(espera(`(${boton}).getAttribute('aria-pressed') === 'true'`, 5))))
+        throw new Error('«Ediciones» no quedó encendido')
+      await app.evalua(espera('true', 2))
+      const ahora = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+      if (ahora !== total) throw new Error(`«Ediciones» cambió el número de capturas: ${total} → ${ahora}`)
+
+      const sellos = await app.evalua(`document.querySelectorAll('.grid > li.card .sello-editada').length`)
+      const conMiniatura = await app.evalua(`document.querySelectorAll('.grid > li.card img').length`)
+      if (sellos > conMiniatura) throw new Error(`hay ${sellos} sellos y ${conMiniatura} miniaturas`)
+    } finally {
+      await app.evalua(`(${boton})?.click()`)
+      await app.evalua(espera(`(${boton}).getAttribute('aria-pressed') === 'false'`, 5))
+    }
+  },
+)
+
+prueba(
+  'la biblioteca se puede acotar por fechas',
+  'HU-25: filtro por rango de fechas, con atajos relativos',
+  async (app) => {
+    if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
+    if (!(await app.evalua(espera("document.querySelectorAll('.grid > li.card').length > 0"))))
+      throw new Error('la biblioteca salió vacía; haz alguna captura antes')
+    const total = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+
+    // Por `title` y no por texto: con un rango puesto el botón dice el rango.
+    const abreFecha = `(() => {
+      const b = document.querySelector('.filters button[title="Solo las capturas de un periodo"]')
+      if (!b) return false
+      b.click()
+      return true
+    })()`
+    if (!(await app.evalua(abreFecha))) throw new Error('no hay botón «Fecha» en la barra')
+
+    try {
+      // Un rango a medida que lo abarca todo tiene que enseñar lo mismo que sin
+      // filtro. No se usa «Hoy» para esto: a esta altura de la tanda la
+      // biblioteca puede no tener ninguna captura de hoy —las de la batería
+      // llegan en los casos siguientes y se retiran al final—, y un cero sería
+      // correcto y parecería un fallo.
+      const hoyISO = new Date().toISOString().slice(0, 10)
+      const aplicaRango = `(() => {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+        const [desde, hasta] = document.querySelectorAll('[role=dialog] input[type=date]')
+        if (!desde || !hasta) return false
+        set.call(desde, '2000-01-01')
+        desde.dispatchEvent(new Event('input', { bubbles: true }))
+        set.call(hasta, ${JSON.stringify(hoyISO)})
+        hasta.dispatchEvent(new Event('input', { bubbles: true }))
+        const b = [...document.querySelectorAll('[role=dialog] button')].find((b) => b.textContent.trim() === 'Aplicar')
+        if (!b) return false
+        b.click()
+        return true
+      })()`
+      if (!(await app.evalua(espera(aplicaRango, 5)))) throw new Error('el panel de fecha no tiene los campos a medida')
+
+      const pulsado = `[...document.querySelectorAll('.filters .chip')]
+        .some((b) => b.getAttribute('aria-pressed') === 'true' && b.textContent.includes('–'))`
+      if (!(await app.evalua(espera(pulsado, 5)))) throw new Error('el filtro de fecha no quedó puesto')
+      if (!(await app.evalua(espera(`document.querySelectorAll('.grid > li.card').length === ${total}`, 8)))) {
+        const ahora = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+        throw new Error(`un rango que lo abarca todo enseña ${ahora} y sin filtro había ${total}`)
+      }
+
+      // Y un atajo relativo acota: «Última hora» no puede enseñar más que todo.
+      await app.evalua(abreFecha)
+      const eligeHora = `(() => {
+        const b = [...document.querySelectorAll('[role=dialog] .atajos .chip')].find((b) => b.textContent.trim() === 'Última hora')
+        if (!b) return false
+        b.click()
+        return true
+      })()`
+      if (!(await app.evalua(espera(eligeHora, 5)))) throw new Error('el panel de fecha no ofrece «Última hora»')
+      await app.evalua(espera('true', 1))
+      const hora = await app.evalua(`document.querySelectorAll('.grid > li.card').length`)
+      if (hora > total) throw new Error(`«Última hora» enseña ${hora} y sin filtro había ${total}`)
+    } finally {
+      // Quitar el filtro para no dejar la galería acotada a los casos siguientes.
+      await app.evalua(`[...document.querySelectorAll('.filters button')]
+        .find((b) => b.textContent.trim() === 'Quitar filtros')?.click()`)
+      await app.evalua(espera(`document.querySelector('.filters button[title="Solo las capturas de un periodo"]')?.textContent.trim() === 'Fecha'`, 5))
+    }
+  },
+)
+
+prueba(
+  'la barra de filtros no crece con el número de etiquetas ni de espacios',
   'HU-31/26: el filtro es un desplegable de tamaño fijo, no una fila de chips',
   async (app) => {
     // El defecto reportado: «las etiquetas y los álbumes se van agregando en la
-    // misma ventana… la interfaz se va llenando y no es escalable». Lo que se
+    // misma ventana…» —hoy los álbumes son espacios de trabajo, y vale igual—:
+    // «la interfaz se va llenando y no es escalable». Lo que se
     // comprueba es la propiedad que lo arregla: los botones de la barra son un
     // número fijo, no uno por dato.
     if (!(await app.evalua(ve('Biblioteca')))) throw new Error('no hay pestaña Biblioteca')
@@ -1048,16 +1268,17 @@ prueba(
       })()`),
     )
 
-    // Los desplegables son a lo sumo tres —etiqueta, álbum, mover a— y aparecen
-    // solo si hay datos o selección. Lo que no puede pasar es que haya decenas.
+    // Los desplegables son a lo sumo tres —fecha, etiqueta y mover a— y los
+    // dos últimos aparecen solo si hay datos o selección. Lo que no puede pasar
+    // es que haya decenas.
     if (conteo.desplegables > 3) {
       throw new Error(
         `la barra tiene ${conteo.desplegables} desplegables; deberían ser como mucho 3 ` +
-          '(etiqueta, álbum, mover a)',
+          '(fecha, etiqueta, mover a)',
       )
     }
 
-    // Y ninguna etiqueta o álbum debe estar suelto en la barra como chip con
+    // Y ninguna etiqueta o espacio debe estar suelto en la barra como chip con
     // contador: si el desplegable funciona, viven dentro de su panel.
     const chipsSueltos = await app.evalua(
       `[...document.querySelectorAll('.filters > button.chip')]
@@ -1066,7 +1287,7 @@ prueba(
     if (chipsSueltos > 0) {
       throw new Error(
         `hay ${chipsSueltos} chips con contador sueltos en la barra: las etiquetas o ` +
-          'los álbumes se están pintando en fila otra vez',
+          'los espacios se están pintando en fila otra vez',
       )
     }
   },

@@ -97,7 +97,7 @@ POR_MODULO: dict[str, str] = {
     "query": "HU-25",
     "schema": "HU-25",
     "library": "HU-25",
-    "album": "HU-31",
+    "workspace": "HU-31",
     "ocr": "HU-23",
     # El crate del OCR tiene sus pruebas en el módulo raíz, que se llama `tests`
     # como el de todos los demás; se resuelve por el nombre del binario.
@@ -167,17 +167,20 @@ POR_NOMBRE: tuple[tuple[str | None, str, str], ...] = (
     ("query", "tag", "HU-26"),
     ("schema", "tag", "HU-26"),
     ("entry", "tag", "HU-26"),
-    # HU-31 · Álbumes de proyecto
+    # HU-31 · Espacios de trabajo (antes álbumes)
     #
-    # Las tablas y el filtro de los álbumes viven en los módulos de la
+    # Las tablas y el filtro de los espacios viven en los módulos de la
     # biblioteca, que son de la HU-25. Sin estas líneas, las pruebas que
-    # comprueban que un álbum no se lleva sus capturas contarían como cobertura
+    # comprueban que un espacio no se lleva sus capturas contarían como cobertura
     # de la galería.
     ("schema", "album", "HU-31"),
+    ("schema", "espacio", "HU-31"),
+    ("schema", "workspace", "HU-31"),
     # HU-34 · La imagen editada vive en la biblioteca, junto al documento.
     ("schema", "imagen_editada", "HU-34"),
-    ("query", "album", "HU-31"),
-    ("library", "album", "HU-31"),
+    ("query", "workspace", "HU-31"),
+    ("library", "workspace", "HU-31"),
+    ("library", "espacio", "HU-31"),
 )
 
 # --- Mapeo de grupo de pruebas del frontend a historia ---

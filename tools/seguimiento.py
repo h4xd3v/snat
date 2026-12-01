@@ -468,17 +468,28 @@ HISTORIAS: list[Historia] = [
         "2026-08-21", "2026-08-21", "2026-08-21", "7b2816f", "",
     ),
     Historia(
-        "HU-31", "3 · Biblioteca", "Álbumes de proyecto y borrado en lote",
-        "Agrupar capturas en álbumes con nombre para trabajar por proyecto, ver "
-        "solo las de uno, y marcar varias a la vez para quitarlas o borrarlas.",
-        "Una captura puede estar en varios álbumes; ver un álbum enseña solo lo "
-        "suyo; marcar varias y borrarlas pide confirmación y distingue quitar "
-        "del índice de borrar el archivo; vaciar un álbum no borra sus imágenes.",
+        "HU-31", "3 · Biblioteca", "Espacios de trabajo y borrado en lote",
+        "Trabajar dentro de un espacio con nombre: lo que se capture cae en él y "
+        "la galería enseña solo lo suyo; ver la biblioteca entera mezclada o "
+        "segregada por espacio; y marcar varias a la vez para quitarlas o borrarlas.",
+        "Una captura está en un espacio o en ninguno; lo que entra con un espacio "
+        "activo cae en él; «Este espacio» enseña solo lo suyo, «Todo» la "
+        "biblioteca entera y «Por espacio» una sección por espacio; marcar varias "
+        "y borrarlas pide confirmación y distingue quitar del índice de borrar el "
+        "archivo; borrar un espacio no borra sus imágenes.",
         "Completada", "Sí",
-        "Pruebas de esquema, de la API de álbumes, del filtro y del camino "
-        "feliz completo, más una prueba de uso sobre la aplicación construida",
-        "2026-08-29", "2026-08-29", "2026-08-27", "",
-        "Pedida por el usuario: «de la biblioteca crear álbumes, ya que ciertas "
+        "Pruebas de esquema —incluida la migración de álbumes a espacios—, de la "
+        "API de espacios, del filtro y del camino feliz completo, más una prueba "
+        "de uso sobre la aplicación construida",
+        "2026-08-29", "2026-11-21", "2026-08-27", "",
+        "Rehecha el 2026-11-21 como espacios de trabajo a petición del usuario: "
+        "«que mejor exista la función de workspace que me permita trabajar bajo "
+        "un espacio de trabajo para ver solo los items que tengo sobre mi espacio "
+        "de trabajo», con vista combinada y segregada. El álbum agrupaba después "
+        "y una captura podía estar en varios; el espacio es dónde se está, así "
+        "que una captura está en uno o en ninguno y lo nuevo cae en el activo. "
+        "Ver ADR 0021. "
+        "Nació como álbumes, pedidos así: «de la biblioteca crear álbumes, ya que ciertas "
         "imágenes las voy a trabajar en proyectos y solo quiero tener vista de "
         "ese proyecto, además de la opción de seleccionar y eliminar». "
         "La duda que quedaba abierta era si un álbum es algo más que una "
