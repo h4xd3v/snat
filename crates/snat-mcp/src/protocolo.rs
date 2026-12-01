@@ -50,6 +50,9 @@ pub trait Catalogo {
 pub struct Identidad {
     pub nombre: &'static str,
     pub version: &'static str,
+    /// Lo que el cliente le enseña al modelo antes de la primera llamada: el
+    /// flujo entre herramientas y la advertencia de privacidad.
+    pub instrucciones: &'static str,
 }
 
 /// Atiende una línea de entrada y devuelve la línea de respuesta, si la hay.
@@ -64,9 +67,19 @@ pub fn atiende(linea: &str, identidad: &Identidad, catalogo: &dyn Catalogo) -> O
         Err(err) => return Some(error(Value::Null, -32700, &format!("JSON ilegible: {err}"))),
     };
 
+    // Un mensaje es un objeto. Una lista sería un lote de JSON-RPC, que MCP no
+    // usa y esto no atiende; un número o una cadena no son nada. Antes se
+    // descartaban **sin contestar** y el cliente se quedaba esperando.
+    if !mensaje.is_object() {
+        return Some(error(
+            Value::Null,
+            -32600,
+            "se esperaba un objeto JSON-RPC; los lotes no se admiten",
+        ));
+    }
+
     let metodo = mensaje.get("method").and_then(Value::as_str).unwrap_or("");
     let id = mensaje.get("id").cloned();
-    let parametros = mensaje.get("params").cloned().unwrap_or_else(|| json!({}));
 
     // Una notificación no lleva `id`. `initialized` es la única que importa, y
     // lo que hay que hacer con ella es exactamente nada.
@@ -78,6 +91,12 @@ pub fn atiende(linea: &str, identidad: &Identidad, catalogo: &dyn Catalogo) -> O
     if metodo.is_empty() {
         return Some(error(id, -32600, "falta el método"));
     }
+
+    let parametros = match mensaje.get("params") {
+        None | Some(Value::Null) => json!({}),
+        Some(valor) if valor.is_object() => valor.clone(),
+        Some(_) => return Some(error(id, -32602, "«params» tiene que ser un objeto")),
+    };
 
     match metodo {
         "initialize" => Some(exito(id, saludo(&parametros, identidad))),
@@ -102,6 +121,7 @@ fn saludo(parametros: &Value, identidad: &Identidad) -> Value {
         // Solo herramientas: este servidor no ofrece recursos ni prompts.
         "capabilities": { "tools": {} },
         "serverInfo": { "name": identidad.nombre, "version": identidad.version },
+        "instructions": identidad.instrucciones,
     })
 }
 
@@ -110,7 +130,15 @@ fn llamada(id: Value, parametros: &Value, catalogo: &dyn Catalogo) -> String {
     let Some(nombre) = parametros.get("name").and_then(Value::as_str) else {
         return error(id, -32602, "la llamada no dice qué herramienta");
     };
-    let argumentos = parametros.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    // `arguments` es un objeto o no viene. Cualquier otra cosa es un error de
+    // protocolo, no «ningún argumento»: tomarlo como `{}` hacía que `capturar`
+    // con `"arguments": "cadena"` capturara la pantalla con los valores por
+    // defecto, que es lo último que puede hacer una herramienta que la ve.
+    let argumentos = match parametros.get("arguments") {
+        None | Some(Value::Null) => json!({}),
+        Some(valor) if valor.is_object() => valor.clone(),
+        Some(_) => return error(id, -32602, "«arguments» tiene que ser un objeto"),
+    };
 
     match catalogo.llama(nombre, &argumentos) {
         Ok(contenido) => exito(id, json!({ "content": contenido, "isError": false })),
@@ -125,6 +153,13 @@ fn llamada(id: Value, parametros: &Value, catalogo: &dyn Catalogo) -> String {
             }),
         ),
     }
+}
+
+/// El error para una línea que no llegó a ser un mensaje: demasiado larga o
+/// que no es texto. Sin `id`, porque no se pudo leer ninguno.
+#[must_use]
+pub fn rechazo(motivo: &str) -> String {
+    error(Value::Null, -32600, motivo)
 }
 
 /// Una respuesta correcta, ya serializada.
@@ -163,7 +198,11 @@ mod tests {
     }
 
     fn pide(linea: &str) -> Option<Value> {
-        let identidad = Identidad { nombre: "prueba", version: "0.0.0" };
+        let identidad = Identidad {
+            nombre: "prueba",
+            version: "0.0.0",
+            instrucciones: "cuidado con la pantalla",
+        };
         atiende(linea, &identidad, &CatalogoFalso).map(|texto| {
             serde_json::from_str(&texto).expect("la respuesta tiene que ser JSON válido")
         })
@@ -188,6 +227,53 @@ mod tests {
                 .unwrap();
 
         assert_eq!(respuesta["result"]["protocolVersion"], *VERSIONES.last().unwrap());
+    }
+
+    #[test]
+    fn el_saludo_lleva_las_instrucciones() {
+        let respuesta =
+            pide(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#).unwrap();
+        assert_eq!(respuesta["result"]["instructions"], "cuidado con la pantalla");
+    }
+
+    #[test]
+    fn un_lote_o_un_valor_suelto_se_contesta_con_error_y_no_con_silencio() {
+        // Antes el cliente se quedaba esperando una respuesta que no llegaba.
+        for malo in [r#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#, "42", r#""hola""#, "null"] {
+            let respuesta = pide(malo).unwrap_or_else(|| panic!("{malo} se quedó sin respuesta"));
+            assert_eq!(respuesta["error"]["code"], -32600, "{malo}");
+            assert!(respuesta["id"].is_null());
+        }
+    }
+
+    #[test]
+    fn unos_params_que_no_son_objeto_son_un_error_de_protocolo() {
+        let respuesta =
+            pide(r#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":"saluda"}"#).unwrap();
+        assert_eq!(respuesta["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn unos_arguments_que_no_son_objeto_no_llegan_a_la_herramienta() {
+        // El hallazgo P0: `"arguments":"cadena"` se tomaba como `{}` y la
+        // herramienta corría con sus valores por defecto.
+        for malo in [r#""cadena""#, "7", "[1]", "true"] {
+            let linea = format!(
+                r#"{{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{{"name":"saluda","arguments":{malo}}}}}"#
+            );
+            let respuesta = pide(&linea).unwrap();
+            assert_eq!(respuesta["error"]["code"], -32602, "{malo}");
+            assert!(respuesta.get("result").is_none(), "{malo} llegó a la herramienta");
+        }
+    }
+
+    #[test]
+    fn unos_arguments_nulos_cuentan_como_ninguno() {
+        let respuesta = pide(
+            r#"{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"saluda","arguments":null}}"#,
+        )
+        .unwrap();
+        assert_eq!(respuesta["result"]["content"][0]["text"], "{}");
     }
 
     #[test]

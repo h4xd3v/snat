@@ -22,6 +22,7 @@ mod library;
 mod logos;
 mod overlay;
 mod preview;
+mod puente;
 mod share;
 mod state;
 mod tray;
@@ -72,6 +73,7 @@ fn main() {
             }
 
             library::install(handle);
+            puente::install(handle);
             tray::install(handle)?;
 
             // Un atajo ocupado por otra aplicación no debe impedir el arranque:
@@ -116,6 +118,7 @@ fn main() {
             commands::combine_captures,
             commands::build_slideshow,
             commands::edit_capture,
+            commands::stage_capture,
             commands::cameras,
             commands::upload_target,
             commands::upload_capture,
@@ -140,19 +143,23 @@ fn main() {
             commands::remove_tag,
             commands::save_edits,
             commands::save_edited_image,
+            commands::refresh_edited_thumbnails,
             commands::save_code_image,
             commands::save_snippet,
+            commands::puente_respuesta,
+            commands::puente_error,
             commands::discard_edits,
             commands::copy_capture_original,
             commands::copy_capture_edited,
             commands::forget_capture,
             commands::forget_captures,
-            commands::list_albums,
-            commands::create_album,
-            commands::rename_album,
-            commands::delete_album,
-            commands::add_to_album,
-            commands::remove_from_album,
+            commands::list_workspaces,
+            commands::create_workspace,
+            commands::rename_workspace,
+            commands::delete_workspace,
+            commands::set_active_workspace,
+            commands::move_to_workspace,
+            commands::count_without_workspace,
             commands::import_images,
             commands::scan_capture_folder,
             commands::list_logos,

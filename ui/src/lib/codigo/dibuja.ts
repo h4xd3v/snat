@@ -24,13 +24,40 @@
  */
 
 import {
+  ANCHO_MINIMO_PANEL,
+  celdas,
   distribuye,
+  envuelveLineas,
   TIPOGRAFIA,
   type Distribucion,
   type Fragmento,
 } from './fragmento'
+import { GLIFO_NERD } from '../icons/nerd.generated'
+import { FAMILIA_NERD_MONO } from '../icons/nerd-familias'
+import { LENGUAJES } from './lenguajes'
 import { resalta, type Linea } from './resaltado'
 import { BOTONES_MAC, TEMAS } from './temas'
+
+/**
+ * El título de la barra, con el logotipo del lenguaje delante si se puede pintar.
+ *
+ * El logotipo es un glifo de Nerd Fonts, y solo sale cuando la fuente
+ * monoespaciada de glifos está cargada (ver `nerd-mono.ts`): pintarlo sin ella
+ * dejaría un cuadrado en la barra de cada imagen. Dos espacios de separación,
+ * que en una tipografía monoespaciada son una celda de aire.
+ */
+export function tituloConLogotipo(fragmento: Fragmento): string {
+  if (fragmento.titulo === '') return ''
+  if (typeof document === 'undefined' || !('fonts' in document)) return fragmento.titulo
+  let hay = false
+  try {
+    hay = document.fonts.check(`12px '${FAMILIA_NERD_MONO}'`)
+  } catch {
+    hay = false
+  }
+  if (!hay) return fragmento.titulo
+  return `${GLIFO_NERD[LENGUAJES[fragmento.lenguaje].icono]}  ${fragmento.titulo}`
+}
 
 /**
  * Lo que avanza un carácter con la tipografía y el cuerpo dados.
@@ -49,16 +76,34 @@ export function avanceDe(contexto: CanvasRenderingContext2D, cuerpo: number): nu
  * Deja el lienzo del tamaño exacto de la imagen: quien quiera enseñarlo más
  * pequeño lo hace con CSS.
  */
-export function componeEn(lienzo: HTMLCanvasElement, fragmento: Fragmento): Distribucion {
+export function componeEn(lienzo: HTMLCanvasElement, fragmento: Fragmento, escala = 1): Distribucion {
   const contexto = lienzo.getContext('2d')
   if (contexto === null) throw new Error('el lienzo no dio contexto 2D')
 
-  const lineas = resalta(fragmento.codigo, fragmento.lenguaje)
-  const reparto = distribuye(fragmento, avanceDe(contexto, fragmento.cuerpo), lineas)
+  const avance = avanceDe(contexto, fragmento.cuerpo)
+  const lineasOriginales = resalta(fragmento.codigo, fragmento.lenguaje)
 
-  lienzo.width = reparto.ancho
-  lienzo.height = reparto.alto
-  // Cambiar el tamaño del lienzo reinicia el contexto, tipografía incluida.
+  let lineas = lineasOriginales
+  let numerosOriginales: number[] | undefined
+
+  if (fragmento.ancho_maximo > 0) {
+    const { cuerpo, margen, numeros } = fragmento
+    const relleno = Math.round(cuerpo * 1.25)
+    const digitos = String(Math.max(1, lineasOriginales.length)).length
+    const canal = numeros ? Math.round(avance * (digitos + 2)) : 0
+    const anchoEfectivo = Math.max(fragmento.ancho_maximo, ANCHO_MINIMO_PANEL + margen * 2)
+    const anchoDelPanel = anchoEfectivo - margen * 2
+    const maxColumnas = Math.max(10, Math.floor((anchoDelPanel - canal - relleno * 2) / avance))
+    const envueltas = envuelveLineas(lineasOriginales, maxColumnas)
+    lineas = envueltas.lineas
+    numerosOriginales = envueltas.numerosOriginales
+  }
+
+  const reparto = distribuye(fragmento, avance, lineas, numerosOriginales)
+
+  lienzo.width = reparto.ancho * escala
+  lienzo.height = reparto.alto * escala
+  if (escala !== 1) contexto.scale(escala, escala)
   contexto.font = `${fragmento.cuerpo}px ${TIPOGRAFIA}`
 
   pinta(contexto, fragmento, lineas, reparto)
@@ -73,14 +118,16 @@ export function pinta(
   reparto: Distribucion,
 ): void {
   const tema = TEMAS[fragmento.tema]
-  const { panel, radio, barra, relleno, interlineado, avance } = reparto
+  const { panel, radio, barra, relleno } = reparto
 
   contexto.textBaseline = 'top'
   contexto.textAlign = 'left'
 
-  // --- El papel.
+  // --- El papel, con esquinas redondeadas para que al incrustar la imagen en
+  // un PPTX o PDF las esquinas sean transparentes y no cuadradas.
+  camino(contexto, 0, 0, reparto.ancho, reparto.alto, radio)
   contexto.fillStyle = tema.papel
-  contexto.fillRect(0, 0, reparto.ancho, reparto.alto)
+  contexto.fill()
 
   // --- El panel, con su sombra si hay margen donde proyectarla.
   //
@@ -134,11 +181,27 @@ export function pinta(
       contexto.textBaseline = 'middle'
       contexto.font = `${Math.round(fragmento.cuerpo * 0.85)}px ${TIPOGRAFIA}`
       contexto.fillStyle = tema.tenue
-      contexto.fillText(
-        fragmento.titulo,
-        panel.x + panel.ancho / 2,
-        panel.y + Math.round(barra / 2),
-      )
+
+      const titulo = tituloConLogotipo(fragmento)
+      const botones =
+        fragmento.marco === 'mac' ? Math.round(fragmento.cuerpo * 3.4) : relleno
+      const anchoDisponible = panel.ancho - botones * 2
+      const partes = parteTitulo(contexto, titulo, anchoDisponible)
+      const altoPorLinea = Math.round(fragmento.cuerpo * 1.3)
+      const altoTotal = partes.length * altoPorLinea
+      const y0 =
+        panel.y +
+        Math.round((barra - altoTotal) / 2) +
+        Math.round(altoPorLinea / 2)
+
+      for (let i = 0; i < partes.length; i++) {
+        contexto.fillText(
+          partes[i]!,
+          panel.x + panel.ancho / 2,
+          y0 + i * altoPorLinea,
+        )
+      }
+
       contexto.restore()
     }
   }
@@ -168,36 +231,167 @@ export function pinta(
   contexto.stroke()
   contexto.restore()
 
-  // --- Los números de línea, alineados a la derecha de su columna.
+  pintaLineas(contexto, fragmento, lineas, reparto)
+}
+
+/**
+ * Pinta las líneas de código y los números de línea.
+ *
+ * Factorizado de `pinta()` para que la vista HTTP pueda dibujar el código
+ * de cada mitad sin el marco ni el fondo.
+ */
+export function pintaLineas(
+  contexto: CanvasRenderingContext2D,
+  fragmento: Fragmento,
+  lineas: Linea[],
+  reparto: Distribucion,
+): void {
+  const tema = TEMAS[fragmento.tema]
+  const { panel, canal, interlineado, avance } = reparto
+
   contexto.font = `${fragmento.cuerpo}px ${TIPOGRAFIA}`
-  if (reparto.canal > 0) {
+  contexto.textBaseline = 'top'
+  contexto.textAlign = 'left'
+
+  if (canal > 0) {
     contexto.save()
     contexto.textAlign = 'right'
     contexto.fillStyle = tema.tenue
     for (let indice = 0; indice < lineas.length; indice += 1) {
-      contexto.fillText(
-        String(indice + 1),
-        panel.x + reparto.canal - Math.round(avance),
-        reparto.codigo.y + indice * interlineado,
-      )
+      const numOriginal = reparto.numerosOriginales[indice] ?? 0
+      if (numOriginal > 0) {
+        contexto.fillText(
+          String(numOriginal),
+          panel.x + canal - Math.round(avance),
+          reparto.codigo.y + indice * interlineado,
+        )
+      }
     }
     contexto.restore()
   }
 
-  // --- El código, trozo a trozo.
   for (const [indice, linea] of lineas.entries()) {
     let columna = 0
     const y = reparto.codigo.y + indice * interlineado
 
     for (const trozo of linea) {
-      // Un trozo de solo espacios no pinta nada, pero sí ocupa columnas.
       if (trozo.texto.trim() !== '') {
         contexto.fillStyle = tema.colores[trozo.clase]
-        contexto.fillText(trozo.texto, reparto.codigo.x + columna * avance, y)
+        pintaTrozo(contexto, trozo.texto, reparto.codigo.x, columna, y, avance, fragmento.cuerpo)
       }
-      columna += trozo.texto.length
+      columna += celdas(trozo.texto)
     }
   }
+}
+
+/** Parte el título en líneas que caben en el ancho dado, por palabras. */
+export function parteTitulo(
+  contexto: CanvasRenderingContext2D,
+  texto: string,
+  anchoMaximo: number,
+): string[] {
+  if (anchoMaximo <= 0 || contexto.measureText(texto).width <= anchoMaximo) return [texto]
+
+  const palabras = texto.split(' ')
+  const lineas: string[] = []
+  let actual = ''
+
+  for (const palabra of palabras) {
+    const prueba = actual === '' ? palabra : `${actual} ${palabra}`
+    if (contexto.measureText(prueba).width <= anchoMaximo) {
+      actual = prueba
+    } else {
+      if (actual !== '') lineas.push(actual)
+      if (contexto.measureText(palabra).width > anchoMaximo) {
+        let fragmento = ''
+        for (const c of palabra) {
+          if (
+            fragmento !== '' &&
+            contexto.measureText(fragmento + c).width > anchoMaximo
+          ) {
+            lineas.push(fragmento)
+            fragmento = c
+          } else {
+            fragmento += c
+          }
+        }
+        actual = fragmento
+      } else {
+        actual = palabra
+      }
+    }
+  }
+  if (actual !== '') lineas.push(actual)
+  return lineas.length > 0 ? lineas : ['']
+}
+
+/** `true` si el carácter es un glifo de Nerd Fonts: las áreas de uso privado. */
+function esGlifo(codigo: number): boolean {
+  return (codigo >= 0xe000 && codigo <= 0xf8ff) || (codigo >= 0xf0000 && codigo <= 0x10fffd)
+}
+
+/**
+ * Pinta un trozo, celda a celda donde hace falta.
+ *
+ * Los glifos de Nerd Fonts no miden lo que una letra de Cascadia: la fuente de
+ * respaldo tiene su propia anchura de celda, y pintarlos dentro de la misma
+ * cadena empujaba lo que venía detrás fuera de su columna —el punto de
+ * `lib.rs` quedaba tapado por la «r»—. Cada glifo se pinta por separado,
+ * encajado y centrado en su celda; el texto normal sigue yendo en tiradas,
+ * que es lo que mantiene el espaciado de la tipografía.
+ */
+function pintaTrozo(
+  contexto: CanvasRenderingContext2D,
+  texto: string,
+  x0: number,
+  columnaInicial: number,
+  y: number,
+  avance: number,
+  cuerpo: number,
+): void {
+  let columna = columnaInicial
+  let tirada = ''
+  let inicioTirada = columna
+
+  const vuelca = () => {
+    if (tirada !== '') {
+      contexto.fillText(tirada, x0 + inicioTirada * avance, y)
+      tirada = ''
+    }
+  }
+
+  for (const caracter of texto) {
+    if (esGlifo(caracter.codePointAt(0) ?? 0)) {
+      vuelca()
+      pintaGlifo(contexto, caracter, x0 + columna * avance, y, avance, cuerpo)
+      columna += 1
+      inicioTirada = columna
+    } else {
+      if (tirada === '') inicioTirada = columna
+      tirada += caracter
+      columna += 1
+    }
+  }
+  vuelca()
+}
+
+/** Un glifo solo, encogido si hace falta para que quepa en una celda, y centrado. */
+function pintaGlifo(
+  contexto: CanvasRenderingContext2D,
+  glifo: string,
+  x: number,
+  y: number,
+  avance: number,
+  cuerpo: number,
+): void {
+  const fuente = contexto.font
+  let ancho = contexto.measureText(glifo).width
+  if (ancho > avance && ancho > 0) {
+    contexto.font = `${Math.max(1, Math.floor(cuerpo * (avance / ancho)))}px ${TIPOGRAFIA}`
+    ancho = contexto.measureText(glifo).width
+  }
+  contexto.fillText(glifo, x + Math.max(0, (avance - ancho) / 2), y)
+  contexto.font = fuente
 }
 
 /**
@@ -207,7 +401,7 @@ export function pinta(
  * igual en cualquier versión del WebView: `roundRect` es reciente, y una imagen
  * que unas veces sale con esquinas y otras no es peor que trazar cuatro arcos.
  */
-function camino(
+export function camino(
   contexto: CanvasRenderingContext2D,
   x: number,
   y: number,

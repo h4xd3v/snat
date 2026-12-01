@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  celdas,
   COLUMNAS_MINIMAS,
   CUERPO,
   distribuye,
@@ -71,10 +72,10 @@ describe('leer un fragmento guardado (HU-39)', () => {
 
 describe('la geometría de la imagen (HU-39)', () => {
   it('el ancho sale de la línea más larga', () => {
-    const corto = reparte('ab')
-    const largo = reparte('ab\n' + 'x'.repeat(COLUMNAS_MINIMAS + 20))
+    const corto = reparte('x'.repeat(74))
+    const largo = reparte('x'.repeat(74) + '\n' + 'x'.repeat(94))
 
-    expect(largo.columnas).toBe(COLUMNAS_MINIMAS + 20)
+    expect(largo.columnas).toBe(94)
     expect(largo.ancho).toBeGreaterThan(corto.ancho)
   })
 
@@ -90,8 +91,9 @@ describe('la geometría de la imagen (HU-39)', () => {
   })
 
   it('sin números no hay columna de números', () => {
-    const con = reparte('a\nb', { numeros: true })
-    const sin = reparte('a\nb', { numeros: false })
+    const codigo = 'x'.repeat(74) + '\nb'
+    const con = reparte(codigo, { numeros: true })
+    const sin = reparte(codigo, { numeros: false })
 
     expect(sin.canal).toBe(0)
     expect(con.canal).toBeGreaterThan(0)
@@ -129,11 +131,14 @@ describe('la geometría de la imagen (HU-39)', () => {
     expect(reparto.alto - reparto.panel.alto).toBe(48)
   })
 
-  it('un título largo ensancha el panel para que no se corte', () => {
-    const corto = reparte('a', { titulo: 'a.ts' })
-    const largo = reparte('a', { titulo: 'un-nombre-de-archivo-larguisimo-de-verdad.ts' })
+  it('un título largo hace la barra más alta en vez de ensanchar el panel', () => {
+    const codigo = 'x'.repeat(74)
+    const corto = reparte(codigo, { titulo: 'a.ts' })
+    const largo = reparte(codigo, { titulo: 'un-nombre-de-archivo-larguisimo-que-no-cabe-en-una-linea-y-necesita-envolver-el-texto-de-verdad-porque-es-demasiado-largo.ts' })
 
-    expect(largo.panel.ancho).toBeGreaterThan(corto.panel.ancho)
+    expect(largo.panel.ancho).toBe(corto.panel.ancho)
+    expect(largo.barra).toBeGreaterThanOrEqual(corto.barra)
+    expect(largo.barraLineas).toBeGreaterThan(corto.barraLineas)
   })
 
   it('sin marco, el título no cambia nada: no hay dónde ponerlo', () => {
@@ -179,5 +184,14 @@ describe('la geometría de la imagen (HU-39)', () => {
     expect(reparto.lineas).toBe(1)
     expect(reparto.ancho).toBeGreaterThan(0)
     expect(reparto.alto).toBeGreaterThan(0)
+  })
+})
+
+describe('celdas', () => {
+  it('cuenta un glifo del plano suplementario como una sola celda', () => {
+    // Los de Material van en U+F0000 y ocupan dos unidades UTF-16.
+    expect('\u{f02af}'.length).toBe(2)
+    expect(celdas('a\u{f02af}b')).toBe(3)
+    expect(celdas('')).toBe(0)
   })
 })

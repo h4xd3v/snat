@@ -143,7 +143,7 @@ pub fn guarda(
 fn ruta_nueva(config: &Config, cuando: chrono::DateTime<chrono::Local>) -> PathBuf {
     let mut salida = config.output.clone();
     salida.format = ImageFormat::Png;
-    salida.resolve_path(cuando, Some(CaptureSource::Code.label()))
+    salida.free_path(cuando, Some(CaptureSource::Code.label()))
 }
 
 #[cfg(test)]

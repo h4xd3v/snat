@@ -23,6 +23,7 @@
  * [`resalta`], no esta tabla.
  */
 
+import type { NombreNerd } from '../icons/nerd.generated'
 import type { Clase } from './resaltado'
 
 /** Una regla extra: lo que el analizador genérico no sabe ver. */
@@ -43,6 +44,11 @@ export interface Regla {
 export interface Lenguaje {
   /** Nombre que se enseña en el desplegable. */
   nombre: string
+  /**
+   * Su logotipo, de Nerd Fonts (ADR 0022). Va junto al selector y en la barra
+   * de título de la imagen; `lenguaje-texto` para lo que no tiene logotipo.
+   */
+  icono: NombreNerd
   /** Extensiones de archivo que delatan este lenguaje, sin el punto. */
   extensiones: string[]
   /** Palabras reservadas. */
@@ -84,6 +90,7 @@ export interface Lenguaje {
 /** Valores por defecto, para que cada entrada declare solo lo suyo. */
 const BASE: Lenguaje = {
   nombre: '',
+  icono: 'lenguaje-texto',
   extensiones: [],
   palabras: [],
   tipos: [],
@@ -122,6 +129,7 @@ export const LENGUAJES = {
     ...BASE,
     ...LLAVES,
     nombre: 'TypeScript',
+    icono: 'lenguaje-ts',
     extensiones: ['ts', 'tsx', 'mts', 'cts'],
     palabras: [
       'abstract', 'as', 'async', 'await', 'break', 'case', 'catch', 'class', 'const',
@@ -145,6 +153,7 @@ export const LENGUAJES = {
     ...BASE,
     ...LLAVES,
     nombre: 'JavaScript',
+    icono: 'lenguaje-js',
     extensiones: ['js', 'jsx', 'mjs', 'cjs'],
     palabras: [
       'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'default',
@@ -164,6 +173,7 @@ export const LENGUAJES = {
     ...BASE,
     ...LLAVES,
     nombre: 'Rust',
+    icono: 'lenguaje-rust',
     extensiones: ['rs'],
     palabras: [
       'as', 'async', 'await', 'break', 'const', 'continue', 'crate', 'dyn', 'else', 'enum',
@@ -192,6 +202,7 @@ export const LENGUAJES = {
   python: {
     ...BASE,
     nombre: 'Python',
+    icono: 'lenguaje-python',
     extensiones: ['py', 'pyi'],
     palabras: [
       'and', 'as', 'assert', 'async', 'await', 'break', 'case', 'class', 'continue', 'def',
@@ -219,6 +230,7 @@ export const LENGUAJES = {
   sql: {
     ...BASE,
     nombre: 'SQL',
+    icono: 'lenguaje-sql',
     extensiones: ['sql'],
     palabras: [
       'add', 'all', 'alter', 'and', 'as', 'asc', 'begin', 'between', 'by', 'case', 'cast',
@@ -243,6 +255,7 @@ export const LENGUAJES = {
   json: {
     ...BASE,
     nombre: 'JSON',
+    icono: 'lenguaje-json',
     extensiones: ['json', 'jsonc', 'webmanifest'],
     literales: ['true', 'false', 'null'],
     cadenas: ['"'],
@@ -252,6 +265,7 @@ export const LENGUAJES = {
   yaml: {
     ...BASE,
     nombre: 'YAML',
+    icono: 'lenguaje-yaml',
     extensiones: ['yml', 'yaml'],
     literales: ['true', 'false', 'null', 'yes', 'no', 'on', 'off'],
     lineaComentario: ['#'],
@@ -267,6 +281,7 @@ export const LENGUAJES = {
   bash: {
     ...BASE,
     nombre: 'Bash',
+    icono: 'lenguaje-bash',
     extensiones: ['sh', 'bash', 'zsh'],
     palabras: [
       'break', 'case', 'cd', 'continue', 'declare', 'do', 'done', 'elif', 'else', 'esac',
@@ -282,6 +297,7 @@ export const LENGUAJES = {
   powershell: {
     ...BASE,
     nombre: 'PowerShell',
+    icono: 'lenguaje-powershell',
     extensiones: ['ps1', 'psm1', 'psd1'],
     palabras: [
       'begin', 'break', 'catch', 'class', 'continue', 'do', 'dynamicparam', 'else', 'elseif',
@@ -309,6 +325,7 @@ export const LENGUAJES = {
   html: {
     ...BASE,
     nombre: 'HTML',
+    icono: 'lenguaje-html',
     extensiones: ['html', 'htm', 'svelte', 'vue', 'xml', 'svg'],
     bloqueComentario: [['<!--', '-->']],
     cadenas: ['"', "'"],
@@ -324,6 +341,7 @@ export const LENGUAJES = {
   css: {
     ...BASE,
     nombre: 'CSS',
+    icono: 'lenguaje-css',
     extensiones: ['css', 'scss', 'less'],
     bloqueComentario: [['/*', '*/']],
     cadenas: ['"', "'"],
@@ -346,6 +364,7 @@ export const LENGUAJES = {
     ...BASE,
     ...LLAVES,
     nombre: 'Java',
+    icono: 'lenguaje-java',
     extensiones: ['java'],
     palabras: [
       'abstract', 'break', 'case', 'catch', 'class', 'const', 'continue', 'default', 'do',
@@ -366,6 +385,7 @@ export const LENGUAJES = {
     ...BASE,
     ...LLAVES,
     nombre: 'C#',
+    icono: 'lenguaje-csharp',
     extensiones: ['cs'],
     palabras: [
       'abstract', 'as', 'async', 'await', 'base', 'break', 'case', 'catch', 'class', 'const',
@@ -387,6 +407,7 @@ export const LENGUAJES = {
     ...BASE,
     ...LLAVES,
     nombre: 'Go',
+    icono: 'lenguaje-go',
     extensiones: ['go'],
     palabras: [
       'break', 'case', 'chan', 'const', 'continue', 'default', 'defer', 'else', 'fallthrough',
@@ -401,15 +422,33 @@ export const LENGUAJES = {
     literales: ['true', 'false', 'nil', 'iota'],
     cadenasLargas: [['`', '`']],
   },
+
+  http: {
+    ...BASE,
+    nombre: 'HTTP',
+    icono: 'lenguaje-texto',
+    extensiones: ['http'],
+    palabras: [
+      'GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS', 'CONNECT', 'TRACE',
+    ],
+    literales: ['true', 'false', 'null'],
+    cadenas: ['"', "'"],
+    reglas: [
+      { patron: /HTTP\/[\d.]+/y, clase: 'tipo' },
+      { patron: /[A-Za-z][\w-]*(?=\s*:)/y, clase: 'tipo' },
+      { patron: /\/[\w./?&=%#@!$+~,;*()-]*/y, clase: 'cadena' },
+    ],
+    generico: true,
+  },
 } satisfies Record<string, Lenguaje>
 
 /** Identificador de un lenguaje de la tabla. */
 export type IdDeLenguaje = keyof typeof LENGUAJES
 
 /** Los lenguajes para el desplegable, con «Texto sin resaltar» primero. */
-export const LISTA_DE_LENGUAJES: { id: IdDeLenguaje; nombre: string }[] = (
+export const LISTA_DE_LENGUAJES: { id: IdDeLenguaje; nombre: string; icono: NombreNerd }[] = (
   Object.keys(LENGUAJES) as IdDeLenguaje[]
-).map((id) => ({ id, nombre: LENGUAJES[id].nombre }))
+).map((id) => ({ id, nombre: LENGUAJES[id].nombre, icono: LENGUAJES[id].icono }))
 
 /**
  * El lenguaje que delata un nombre de archivo, o `null` si no lo delata.

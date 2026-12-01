@@ -23,7 +23,15 @@
   import { copyCapture, saveCodeImage, saveSnippet } from '../ipc'
   import { toAppError, type AppError, type ImagenDeCodigo } from '../types'
   import Icono from '../icons/Icono.svelte'
+  import Nerd from '../icons/Nerd.svelte'
+  import { asegurarNerdMono } from '../icons/nerd-mono'
   import { aPng, componeEn } from './dibuja'
+  import {
+    vistaHttpNueva,
+    componeHttpEn,
+    type VistaHttp,
+    type DistribucionHttp,
+  } from './http'
   import {
     CODIGO_DE_MUESTRA,
     CUERPO,
@@ -64,6 +72,15 @@
   let guardando = $state(false)
   let copiando = $state(false)
   let aviso = $state<string | null>(null)
+  /** Factor de escala para el lienzo: al menos 2× para que el texto no pixelee. */
+  const escala = typeof window !== 'undefined' ? Math.max(2, window.devicePixelRatio || 2) : 2
+  /** «codigo» o «http»: qué tipo de imagen se está creando. */
+  let modo = $state<'codigo' | 'http'>('codigo')
+  /** El lenguaje que había antes de entrar en HTTP, para restaurarlo al salir. */
+  let lenguajeAnteDeHttp = $state<IdDeLenguaje>('ts')
+  /** Estado de la vista HTTP (petición + respuesta). */
+  let vista = $state<VistaHttp>(vistaHttpNueva())
+  let repartoHttp = $state<DistribucionHttp | null>(null)
   /** La última imagen guardada, para poder copiarla sin volver a guardarla. */
   let ultima = $state<ImagenDeCodigo | null>(null)
   /**
@@ -86,26 +103,71 @@
   $effect(() => {
     fragmento = desde(inicial)
     manual = inicial !== null
+    if (inicial !== null) modo = 'codigo'
     ultima = null
     aviso = null
   })
+
+  /**
+   * `true` cuando la fuente de glifos del código está lista (ADR 0022).
+   *
+   * Se pide al entrar en la pantalla y solo entonces: son 2,5 MB que no hacen
+   * falta en ninguna otra. El lienzo se compone sin esperar, y en cuanto la
+   * fuente llega se vuelve a componer para que los glifos del texto pegado —y
+   * el logotipo del lenguaje en la barra— aparezcan donde iban cuadrados.
+   */
+  let glifosListos = $state(false)
+  $effect(() => {
+    void asegurarNerdMono().then((lista) => (glifosListos = lista))
+  })
+
+  /** El logotipo del lenguaje elegido, junto al selector. */
+  const iconoDelLenguaje = $derived(
+    LISTA_DE_LENGUAJES.find((each) => each.id === fragmento.lenguaje)?.icono ?? 'lenguaje-texto',
+  )
 
   // Y en cuanto algo cambia, se vuelve a componer. Es barato: unas decenas de
   // líneas de `fillText` por fotograma.
   $effect(() => {
     if (lienzo === null) return
+    void glifosListos
     try {
-      reparto = componeEn(lienzo, {
-        codigo: fragmento.codigo,
-        lenguaje: fragmento.lenguaje,
-        tema: fragmento.tema,
-        marco: fragmento.marco,
-        titulo: fragmento.titulo,
-        numeros: fragmento.numeros,
-        cuerpo: fragmento.cuerpo,
-        margen: fragmento.margen,
-        sombra: fragmento.sombra,
-      })
+      if (modo === 'http') {
+        const r = componeHttpEn(lienzo, {
+          peticion: vista.peticion,
+          respuesta: vista.respuesta,
+          lenguaje: fragmento.lenguaje,
+          tema: fragmento.tema,
+          marco: fragmento.marco,
+          titulo: fragmento.titulo,
+          numeros: fragmento.numeros,
+          cuerpo: fragmento.cuerpo,
+          margen: fragmento.margen,
+          sombra: fragmento.sombra,
+          ancho_maximo: 0,
+        }, escala)
+        repartoHttp = r
+        lienzo.style.width = `${r.ancho}px`
+        lienzo.style.height = ''
+        reparto = null
+      } else {
+        const r = componeEn(lienzo, {
+          codigo: fragmento.codigo,
+          lenguaje: fragmento.lenguaje,
+          tema: fragmento.tema,
+          marco: fragmento.marco,
+          titulo: fragmento.titulo,
+          numeros: fragmento.numeros,
+          cuerpo: fragmento.cuerpo,
+          margen: fragmento.margen,
+          sombra: fragmento.sombra,
+          ancho_maximo: 0,
+        }, escala)
+        reparto = r
+        lienzo.style.width = `${r.ancho}px`
+        lienzo.style.height = ''
+        repartoHttp = null
+      }
     } catch (failure) {
       onerror(toAppError(failure))
     }
@@ -138,16 +200,22 @@
     guardando = true
     aviso = null
     try {
-      const json = JSON.stringify(fragmento)
       const png = await aPng(lienzo)
 
-      if (editando !== null) {
+      if (modo === 'http') {
+        const imagen = await saveCodeImage(png, null)
+        ultima = imagen
+        aviso = 'Imagen HTTP guardada en la biblioteca'
+        onguardado(imagen)
+      } else if (editando !== null) {
+        const json = JSON.stringify(fragmento)
         await saveSnippet(editando, json)
         const imagen = await saveCodeImage(png, editando)
         ultima = imagen
         aviso = 'Imagen actualizada en la biblioteca'
         onguardado(imagen)
       } else {
+        const json = JSON.stringify(fragmento)
         const imagen = await saveCodeImage(png, null)
         await saveSnippet(imagen.id, json)
         ultima = imagen
@@ -183,27 +251,74 @@
     }
   }
 
-  const vacio = $derived(fragmento.codigo.trim() === '')
+  const vacio = $derived(
+    modo === 'http'
+      ? vista.peticion.trim() === '' && vista.respuesta.trim() === ''
+      : fragmento.codigo.trim() === '',
+  )
 </script>
 
 <div class="codigo">
   <section class="mandos">
-    <h2 class="eyebrow">El código</h2>
+    <div class="modo-selector">
+      <button
+        type="button"
+        class="btn btn-sutil modo-opcion"
+        class:modo-activo={modo === 'codigo'}
+        onclick={() => { modo = 'codigo'; fragmento.lenguaje = lenguajeAnteDeHttp }}
+      >
+        <Icono nombre="codigo" />
+        Código
+      </button>
+      <button
+        type="button"
+        class="btn btn-sutil modo-opcion"
+        class:modo-activo={modo === 'http'}
+        onclick={() => { lenguajeAnteDeHttp = fragmento.lenguaje; modo = 'http'; fragmento.lenguaje = 'http' }}
+      >
+        <Icono nombre="capturar" />
+        HTTP
+      </button>
+    </div>
 
-    <textarea
-      class="campo fuente"
-      rows="14"
-      spellcheck="false"
-      placeholder="Pega aquí el código"
-      aria-label="Código que se va a dibujar"
-      bind:value={fragmento.codigo}
-    ></textarea>
+    {#if modo === 'http'}
+      <h2 class="eyebrow">Request</h2>
+      <textarea
+        class="campo fuente"
+        rows="7"
+        spellcheck="false"
+        placeholder="Pega aquí la petición HTTP"
+        aria-label="Petición HTTP"
+        bind:value={vista.peticion}
+      ></textarea>
 
-    <h2 class="eyebrow">Cómo se ve</h2>
+      <h2 class="eyebrow">Response</h2>
+      <textarea
+        class="campo fuente"
+        rows="7"
+        spellcheck="false"
+        placeholder="Pega aquí la respuesta HTTP"
+        aria-label="Respuesta HTTP"
+        bind:value={vista.respuesta}
+      ></textarea>
+    {:else}
+      <h2 class="eyebrow">El código</h2>
+      <textarea
+        class="campo fuente"
+        rows="14"
+        spellcheck="false"
+        placeholder="Pega aquí el código"
+        aria-label="Código que se va a dibujar"
+        bind:value={fragmento.codigo}
+      ></textarea>
+    {/if}
+
+    <h2 class="eyebrow con-icono"><Nerd nombre="codigo-estilo" /> Cómo se ve</h2>
 
     <label class="row">
       <span class="name">Lenguaje</span>
       <span class="control">
+        <Nerd nombre={iconoDelLenguaje} tamanyo="20px" />
         <select
           class="campo"
           value={fragmento.lenguaje}
@@ -316,9 +431,11 @@
   <section class="salida">
     <div class="cabecera">
       <h2 class="eyebrow">Vista previa</h2>
-      {#if reparto !== null}
+      {#if modo === 'http' && repartoHttp !== null}
+        <span class="medida data">{repartoHttp.ancho * escala} × {repartoHttp.alto * escala} px</span>
+      {:else if reparto !== null}
         <span class="medida data">
-          {reparto.ancho} × {reparto.alto} px · {reparto.lineas}
+          {reparto.ancho * escala} × {reparto.alto * escala} px · {reparto.lineas}
           {reparto.lineas === 1 ? 'línea' : 'líneas'}
         </span>
       {/if}
@@ -328,7 +445,7 @@
       <canvas bind:this={lienzo}></canvas>
     </div>
 
-    {#if editando !== null}
+    {#if editando !== null && modo === 'codigo'}
       <p class="pista">
         Estás cambiando el código de una imagen que ya está en la biblioteca: al
         guardar se reescribe <strong>ese mismo archivo</strong> y la ficha
@@ -346,6 +463,8 @@
         <Icono nombre="guardar" />
         {#if guardando}
           Guardando…
+        {:else if modo === 'http'}
+          Guardar imagen HTTP
         {:else if editando !== null}
           Actualizar la imagen
         {:else}
@@ -406,10 +525,18 @@
 
   .fuente {
     width: 100%;
-    font-family: var(--font-data);
+    /* Con la fuente de glifos de respaldo: lo que se pega de una terminal se
+       ve igual en el cuadro que en la imagen, y no como cuadrados (ADR 0022). */
+    font-family: var(--font-data), 'Symbols Nerd Font Mono';
     font-size: var(--text-sm);
     line-height: 1.5;
     resize: vertical;
+    /* El body lleva user-select: none para que la app no parezca una web; en
+       WebView2 eso se hereda a los textarea creados con {#if} y les impide
+       recibir el foco o la entrada de teclado. */
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
   }
 
   .row {
@@ -499,6 +626,9 @@
   .marco canvas {
     max-width: 100%;
     height: auto;
+    /* Se enseña reducido y el texto tiene que seguir leyéndose: suave, nunca
+       `pixelated`. */
+    image-rendering: auto;
     box-shadow: var(--sombra-1);
   }
 
@@ -512,5 +642,27 @@
   .aviso {
     color: var(--text-secondary);
     font-size: var(--text-sm);
+  }
+
+  .modo-selector {
+    display: flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+    background: var(--surface-1);
+    border-radius: var(--radius);
+  }
+
+  .modo-opcion {
+    flex: 1;
+    justify-content: center;
+    border-radius: var(--radius);
+    font-size: var(--text-sm);
+    transition: background 0.15s, color 0.15s;
+  }
+
+  .modo-activo {
+    background: var(--surface-2);
+    color: var(--text-primary);
+    font-weight: 600;
   }
 </style>

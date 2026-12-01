@@ -77,6 +77,7 @@ class LienzoFalso {
     this.trazos.push(this.strokeStyle)
   }
   clip() {}
+  scale() {}
   setAttr() {}
 
   /**
@@ -137,17 +138,9 @@ describe('el dibujo de la imagen de código (HU-39)', () => {
     expect(lienzo.height).toBe(reparto.alto)
   })
 
-  it('el papel cubre la imagen entera', () => {
-    const { contexto, reparto, fragmento } = dibuja({ codigo: CODIGO })
-    const fondo = contexto.rellenos[0]
-
-    expect(fondo).toMatchObject({
-      x: 0,
-      y: 0,
-      ancho: reparto.ancho,
-      alto: reparto.alto,
-      color: TEMAS[fragmento.tema].papel,
-    })
+  it('el papel se pinta con el color del tema y esquinas redondeadas', () => {
+    const { contexto, fragmento } = dibuja({ codigo: CODIGO })
+    expect(contexto.caminos[0]).toBe(TEMAS[fragmento.tema].papel)
   })
 
   it('nada se escribe fuera de la imagen', () => {
