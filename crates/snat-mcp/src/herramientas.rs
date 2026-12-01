@@ -62,6 +62,13 @@ const LIMITE_POR_DEFECTO: u32 = 20;
 /// Cuántas como mucho por llamada: para más, se pagina con `salto`.
 const LIMITE_MAXIMO: u32 = 200;
 
+/// Límite de caracteres por campo de texto (codigo, peticion, respuesta).
+/// Superar este límite devuelve un error indicando cuántos caracteres hay y cuántos caben.
+const LIMITE_CARACTERES: u32 = 12_000;
+
+/// Largo mínimo de una cadena continua para considerarla candidata a redacción.
+const UMBRAL_REDACCION: usize = 80;
+
 /// Lo que el agente debería saber antes de usar esto. Va en el `initialize`.
 pub const INSTRUCCIONES: &str = "Snat captura la pantalla del usuario y consulta su \
     biblioteca de capturas. Privacidad: «capturar» ve lo que haya en pantalla en ese \
@@ -134,6 +141,8 @@ const FORMA_GENERAR: Forma = &[
     ("ancho_maximo", Tipo::Entero),
     ("devolver_imagen", Tipo::Logico),
     ("lado_maximo", Tipo::Entero),
+    ("redactar", Tipo::Logico),
+    ("limite_caracteres", Tipo::Entero),
 ];
 
 const FORMA_HTTP: Forma = &[
@@ -150,6 +159,8 @@ const FORMA_HTTP: Forma = &[
     ("ancho_maximo", Tipo::Entero),
     ("devolver_imagen", Tipo::Logico),
     ("lado_maximo", Tipo::Entero),
+    ("redactar", Tipo::Logico),
+    ("limite_caracteres", Tipo::Entero),
 ];
 
 /// Desenvuelve las líneas de continuación indentadas: si una línea empieza con
@@ -175,6 +186,122 @@ fn desenvuelve(contenido: &str) -> String {
         }
     }
     resultado.join("\n")
+}
+
+/// Redacta automáticamente tokens largos, claves API y cadenas base64 en texto HTTP.
+///
+/// - Tokens JWT (`Bearer eyJ...`): muestra cabecera y últimos 8 caracteres.
+/// - Cadenas base64 o hexadecimales largas (>80 chars sin espacios): se
+///   truncan dejando el principio, el final y `(N chars)`.
+/// - JSON en una sola línea (>200 chars empezando con `{` o `[`): lo formatea
+///   con indentación.
+///
+/// Las secciones envueltas en `{{keep}}...{{/keep}}` se preservan intactas.
+fn redacta(contenido: &str) -> String {
+    let mut resultado = String::with_capacity(contenido.len());
+    let mut pendiente = contenido;
+
+    while !pendiente.is_empty() {
+        // Buscar marcador {{keep}}
+        if let Some(inicio) = pendiente.find("{{keep}}") {
+            // Redactar lo que hay antes del marcador
+            resultado.push_str(&redacta_bloque(&pendiente[..inicio]));
+            let despues = &pendiente[inicio + 8..]; // saltar "{{keep}}"
+            if let Some(fin) = despues.find("{{/keep}}") {
+                // Preservar el contenido protegido tal cual
+                resultado.push_str(&despues[..fin]);
+                pendiente = &despues[fin + 9..]; // saltar "{{/keep}}"
+            } else {
+                // Sin cierre: preservar todo lo que queda
+                resultado.push_str(despues);
+                break;
+            }
+        } else {
+            resultado.push_str(&redacta_bloque(pendiente));
+            break;
+        }
+    }
+
+    resultado
+}
+
+/// Redacta un bloque de texto sin marcadores de protección.
+///
+/// Se parte por `\n` y no con `lines()`: así el salto final del bloque se
+/// conserva y lo que va antes de un `{{keep}}` no se pega a lo protegido.
+fn redacta_bloque(texto: &str) -> String {
+    texto.split('\n').map(redacta_linea).collect::<Vec<String>>().join("\n")
+}
+
+/// Redacta una sola línea: busca JWT, base64, hex y JSON inline.
+fn redacta_linea(linea: &str) -> String {
+    // JWT: Bearer eyJ<header>.<payload>.<signature>
+    if let Some(pos) = linea.find("Bearer ") {
+        let resto = &linea[pos + 7..];
+        if resto.starts_with("eyJ") {
+            let token_fin = resto
+                .find(|c: char| c.is_whitespace() || c == '"' || c == '\'')
+                .unwrap_or(resto.len());
+            let token = &resto[..token_fin];
+            // Solo ASCII: así cortar los últimos 8 bytes nunca parte un carácter.
+            if token.len() > UMBRAL_REDACCION && token.contains('.') && token.is_ascii() {
+                let ultimos = &token[token.len() - 8..];
+                let truncado = format!("eyJ…{} (JWT, {} chars)", ultimos, token.len());
+                return format!("{}Bearer {}{}", &linea[..pos], truncado, &resto[token_fin..]);
+            }
+        }
+    }
+
+    // JSON inline largo: una línea que empieza con { o [ y tiene >200 chars
+    let recortada = linea.trim();
+    if (recortada.starts_with('{') || recortada.starts_with('[')) && recortada.len() > 200 {
+        if let Ok(valor) = serde_json::from_str::<Value>(recortada) {
+            if let Ok(formateado) = serde_json::to_string_pretty(&valor) {
+                return formateado;
+            }
+        }
+    }
+
+    // Buscar cadenas base64 o hex largas dentro de la línea
+    let es_base64_o_hex = |b: u8| -> bool {
+        b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=' || b == b'-' || b == b'_'
+    };
+    let mut resultado = String::with_capacity(linea.len());
+    let mut i = 0;
+    let bytes = linea.as_bytes();
+
+    while i < bytes.len() {
+        if es_base64_o_hex(bytes[i]) {
+            // Detectar secuencia larga de caracteres base64/hex
+            let inicio = i;
+            while i < bytes.len() && es_base64_o_hex(bytes[i]) {
+                i += 1;
+            }
+            // El fragmento es ASCII puro, así que bytes y caracteres coinciden.
+            let fragmento = &linea[inicio..i];
+            let letras = fragmento.bytes().filter(u8::is_ascii_alphabetic).count();
+            if fragmento.len() > UMBRAL_REDACCION && letras > fragmento.len() / 3 {
+                let primeros = &fragmento[..16];
+                let ultimos = &fragmento[fragmento.len() - 8..];
+                resultado.push_str(&format!(
+                    "{}…{} ({} chars)",
+                    primeros,
+                    ultimos,
+                    fragmento.len()
+                ));
+            } else {
+                resultado.push_str(fragmento);
+            }
+        } else {
+            // Se copia el carácter entero, no el byte: una tilde o una «ñ»
+            // ocupan varios bytes y copiarlos de uno en uno las rompería.
+            let Some(caracter) = linea[i..].chars().next() else { break };
+            resultado.push(caracter);
+            i += caracter.len_utf8();
+        }
+    }
+
+    resultado
 }
 
 /// Las herramientas, con la configuración del usuario ya leída.
@@ -443,6 +570,22 @@ impl Herramientas {
         let codigo = cadena_literal(argumentos, "codigo")?
             .ok_or("hace falta «codigo»: el texto del bloque de código")?;
 
+        let limite = entero(argumentos, "limite_caracteres")?
+            .map(|v| v as usize)
+            .unwrap_or(LIMITE_CARACTERES as usize);
+        let largo = codigo.chars().count();
+        if limite > 0 && largo > limite {
+            return Err(format!(
+                "el código tiene {largo} caracteres y el límite es {limite}; \
+                 reduce el contenido o sube «limite_caracteres» (0 = sin límite)",
+            ));
+        }
+
+        // `logico` da `false` si falta, y aquí el valor por defecto es `true`;
+        // el tipo ya lo comprobó `comprueba`.
+        let redactar_auto = argumentos.get("redactar").and_then(Value::as_bool).unwrap_or(true);
+        let codigo = if redactar_auto { redacta(&codigo) } else { codigo };
+
         // Se pasa al WebView solo lo que el agente proporcionó; `leeFragmento`
         // en TypeScript aplica los valores por defecto y el acotado.
         let mut fragmento = serde_json::Map::new();
@@ -549,6 +692,27 @@ impl Herramientas {
             .ok_or("hace falta «peticion»: el texto de la petición HTTP")?;
         let respuesta = cadena_literal(argumentos, "respuesta")?
             .ok_or("hace falta «respuesta»: el texto de la respuesta HTTP")?;
+
+        let limite = entero(argumentos, "limite_caracteres")?
+            .map(|v| v as usize)
+            .unwrap_or(LIMITE_CARACTERES as usize);
+        let largo_peticion = peticion.chars().count();
+        let largo_respuesta = respuesta.chars().count();
+        let total = largo_peticion + largo_respuesta;
+        if limite > 0 && total > limite {
+            return Err(format!(
+                "petición ({largo_peticion} chars) + respuesta ({largo_respuesta} chars) = \
+                 {total} total; el límite es {limite}. Reduce el contenido, usa \
+                 {{{{keep}}}}…{{{{/keep}}}} para proteger secciones, o sube \
+                 «limite_caracteres» (0 = sin límite)",
+            ));
+        }
+
+        // `logico` da `false` si falta, y aquí el valor por defecto es `true`;
+        // el tipo ya lo comprobó `comprueba`.
+        let redactar_auto = argumentos.get("redactar").and_then(Value::as_bool).unwrap_or(true);
+        let peticion = if redactar_auto { redacta(&peticion) } else { peticion };
+        let respuesta = if redactar_auto { redacta(&respuesta) } else { respuesta };
 
         let mut vista = serde_json::Map::new();
         vista.insert("peticion".to_owned(), Value::String(desenvuelve(&peticion)));
@@ -978,6 +1142,20 @@ impl Catalogo for Herramientas {
                             "default": LADO_POR_DEFECTO,
                             "description": "Lado mayor de la imagen incrustada, en píxeles.",
                         },
+                        "redactar": {
+                            "type": "boolean", "default": true,
+                            "description": "Redacta automáticamente tokens JWT, cadenas base64 y \
+                                            claves API largas. Para proteger secciones que no se \
+                                            deben redactar, envuélvelas en {{keep}}…{{/keep}} en \
+                                            el texto. Con false se desactiva toda redacción.",
+                        },
+                        "limite_caracteres": {
+                            "type": "integer", "minimum": 0, "maximum": 100000,
+                            "default": LIMITE_CARACTERES,
+                            "description": "Máximo de caracteres del código. Si se supera, la \
+                                            herramienta devuelve un error con el conteo exacto en \
+                                            vez de generar una imagen ilegible. Con 0 no hay límite.",
+                        },
                     },
                     "required": ["codigo"],
                     "additionalProperties": false,
@@ -1070,6 +1248,21 @@ impl Catalogo for Herramientas {
                             "type": "integer", "minimum": 16, "maximum": LADO_MAXIMO,
                             "default": LADO_POR_DEFECTO,
                             "description": "Lado mayor de la imagen incrustada, en píxeles.",
+                        },
+                        "redactar": {
+                            "type": "boolean", "default": true,
+                            "description": "Redacta automáticamente tokens JWT, cadenas base64 y \
+                                            claves API largas. Para proteger secciones que no se \
+                                            deben redactar, envuélvelas en {{keep}}…{{/keep}} en \
+                                            el texto. Con false se desactiva toda redacción.",
+                        },
+                        "limite_caracteres": {
+                            "type": "integer", "minimum": 0, "maximum": 100000,
+                            "default": LIMITE_CARACTERES,
+                            "description": "Máximo de caracteres de petición + respuesta sumadas. \
+                                            Si se supera, la herramienta devuelve un error con el \
+                                            conteo exacto en vez de generar una imagen ilegible. \
+                                            Con 0 no hay límite.",
                         },
                     },
                     "required": ["peticion", "respuesta"],
@@ -1485,6 +1678,30 @@ mod tests {
             en_esquema.sort();
             assert_eq!(en_forma, en_esquema, "{nombre}");
         }
+    }
+
+    #[test]
+    fn redacta_lo_largo_y_respeta_lo_protegido() {
+        let secreto = "Ab1".repeat(40);
+
+        // Una cadena larga se trunca y dice cuánto medía.
+        let redactado = redacta(&format!("X-Api-Key: {secreto}"));
+        assert!(redactado.contains("(120 chars)"), "{redactado}");
+        assert!(!redactado.contains(&secreto), "{redactado}");
+
+        // Un JWT conserva solo el final.
+        let jwt = format!("eyJ{secreto}.{secreto}.{secreto}");
+        let redactado = redacta(&format!("Authorization: Bearer {jwt}"));
+        assert!(redactado.contains("(JWT, "), "{redactado}");
+        assert!(!redactado.contains(&jwt), "{redactado}");
+
+        // Lo protegido pasa intacto y no se pega a la línea anterior.
+        let redactado = redacta(&format!("GET / HTTP/1.1\n{{{{keep}}}}{secreto}{{{{/keep}}}}\nfin"));
+        assert_eq!(redactado, format!("GET / HTTP/1.1\n{secreto}\nfin"));
+
+        // El texto corriente, con tildes, no se toca.
+        let texto = "Petición de autenticación: ¿año? ñandú\nsegunda línea\n";
+        assert_eq!(redacta(texto), texto);
     }
 
     #[test]

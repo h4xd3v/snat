@@ -10,6 +10,26 @@ sube la menor; una corrección sola sube el parche; la mayor queda para cuando
 Snat deje de ser una vista previa. El instalador lleva la versión en el nombre,
 así que dos instaladores distintos no pueden llamarse igual.
 
+## 0.20.0 — 2026-11-30
+
+**Nuevo: redacción automática de tokens y límite de caracteres en imágenes.**
+Pedido así: «pego el texto completo de una request con JWT y JSON grandes; quiero
+que se redacten automáticamente pero poder proteger lo que sí quiero mostrar».
+
+Las herramientas `generar_codigo` y `generar_http` del MCP ahora:
+
+- **Redactan automáticamente** tokens JWT (`Bearer eyJ…`), cadenas base64 y
+  hexadecimales largas, y formatean JSON inline compactado. La redacción se
+  activa por defecto y se desactiva con `redactar: false`.
+- **Protegen secciones específicas** con marcadores `{{keep}}…{{/keep}}`:
+  lo que esté dentro no se toca, el resto se redacta normalmente. Útil para
+  mostrar solo las partes relevantes de un token o una respuesta grande.
+- **Limitan los caracteres** con `limite_caracteres` (por defecto 12 000).
+  Si el contenido supera el límite, la herramienta devuelve un error con el
+  conteo exacto en vez de generar una imagen ilegible. Con `0` no hay límite.
+- Informan al agente del límite y el conteo para que pueda avisar al usuario
+  antes de generar la imagen.
+
 ## 0.6.0 — 2026-11-23
 
 **Nuevo: iconografía mixta con Nerd Fonts Symbols (ADR 0022).** Pedido así:
