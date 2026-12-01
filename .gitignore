@@ -31,3 +31,11 @@ desktop.ini
 
 # Python: los guiones de tools/ dejan cache al importarse.
 __pycache__/
+
+# Claude Code — configuración local del asistente, no del proyecto.
+.claude/
+.agents/
+
+# Archivos binarios y temporales que no son parte del proyecto.
+*.zip
+RESUMEN-CONSOLIDADO.md
