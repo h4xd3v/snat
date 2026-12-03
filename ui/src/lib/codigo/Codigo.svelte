@@ -144,7 +144,7 @@
           cuerpo: fragmento.cuerpo,
           margen: fragmento.margen,
           sombra: fragmento.sombra,
-          ancho_maximo: 0,
+          ancho_maximo: vista.ancho_maximo,
         }, escala)
         repartoHttp = r
         lienzo.style.width = `${r.ancho}px`
@@ -161,7 +161,7 @@
           cuerpo: fragmento.cuerpo,
           margen: fragmento.margen,
           sombra: fragmento.sombra,
-          ancho_maximo: 0,
+          ancho_maximo: fragmento.ancho_maximo,
         }, escala)
         reparto = r
         lienzo.style.width = `${r.ancho}px`
@@ -291,6 +291,10 @@
         aria-label="Petición HTTP"
         bind:value={vista.peticion}
       ></textarea>
+      <div class="contador" class:contador-alerta={vista.peticion.length + vista.respuesta.length > 12000}>
+        <span class="data">{vista.peticion.length.toLocaleString()}</span>
+        <span class="contador-label"> caracteres en petición</span>
+      </div>
 
       <h2 class="eyebrow">Response</h2>
       <textarea
@@ -301,6 +305,12 @@
         aria-label="Respuesta HTTP"
         bind:value={vista.respuesta}
       ></textarea>
+      <div class="contador" class:contador-alerta={vista.peticion.length + vista.respuesta.length > 12000}>
+        <span class="data">{vista.respuesta.length.toLocaleString()}</span>
+        <span class="contador-label"> caracteres en respuesta ·
+          total: <span class="data">{(vista.peticion.length + vista.respuesta.length).toLocaleString()}</span> / 12 000
+        </span>
+      </div>
     {:else}
       <h2 class="eyebrow">El código</h2>
       <textarea
@@ -311,6 +321,10 @@
         aria-label="Código que se va a dibujar"
         bind:value={fragmento.codigo}
       ></textarea>
+      <div class="contador" class:contador-alerta={fragmento.codigo.length > 12000}>
+        <span class="data">{fragmento.codigo.length.toLocaleString()}</span>
+        <span class="contador-label"> / 12 000 caracteres</span>
+      </div>
     {/if}
 
     <h2 class="eyebrow con-icono"><Nerd nombre="codigo-estilo" /> Cómo se ve</h2>
@@ -593,6 +607,30 @@
 
   .hint code {
     font-family: var(--font-data);
+  }
+
+  /* Contador de caracteres bajo cada textarea: discreto hasta que se pasa del
+     límite del servidor MCP (12 000), y entonces se pone en rojo. */
+  .contador {
+    display: flex;
+    align-items: center;
+    gap: 0.15em;
+    font-size: var(--text-xs);
+    color: var(--text-tertiary, var(--text-muted));
+    margin-top: calc(-1 * var(--space-2));
+    padding-inline: var(--space-1);
+  }
+
+  .contador .data {
+    font-family: var(--font-data);
+  }
+
+  .contador-alerta {
+    color: var(--danger, #f87171);
+  }
+
+  .contador-label {
+    white-space: nowrap;
   }
 
   .cabecera {
