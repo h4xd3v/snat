@@ -615,13 +615,14 @@ impl Herramientas {
         let sombra = argumentos.get("sombra").cloned().unwrap_or(Value::Bool(false));
         fragmento.insert("sombra".to_owned(), sombra);
         let ancho_maximo = entero(argumentos, "ancho_maximo")?.unwrap_or(720);
-        if ancho_maximo > 0 {
-            fragmento.insert("ancho_maximo".to_owned(), Value::Number(ancho_maximo.into()));
-        }
+        fragmento.insert("ancho_maximo".to_owned(), Value::Number(ancho_maximo.into()));
 
         let fragmento = Value::Object(fragmento);
         let devolver = logico(argumentos, "devolver_imagen")?;
-        let lado = lado_pedido(argumentos)?;
+        let lado = entero(argumentos, "lado_maximo")?.unwrap_or(LADO_POR_DEFECTO);
+        let lado = if (16..=LADO_MAXIMO).contains(&lado) { lado } else {
+            return Err(format!("«lado_maximo» tiene que estar entre 16 y {LADO_MAXIMO}, y vale {lado}"));
+        };
 
         let puerto = lee_puerto_del_puente()?;
 
@@ -739,13 +740,14 @@ impl Herramientas {
         let sombra = argumentos.get("sombra").cloned().unwrap_or(Value::Bool(false));
         vista.insert("sombra".to_owned(), sombra);
         let ancho_maximo = entero(argumentos, "ancho_maximo")?.unwrap_or(1200);
-        if ancho_maximo > 0 {
-            vista.insert("ancho_maximo".to_owned(), Value::Number(ancho_maximo.into()));
-        }
+        vista.insert("ancho_maximo".to_owned(), Value::Number(ancho_maximo.into()));
 
         let vista = Value::Object(vista);
         let devolver = logico(argumentos, "devolver_imagen")?;
-        let lado = lado_pedido(argumentos)?;
+        let lado = entero(argumentos, "lado_maximo")?.unwrap_or(LADO_POR_DEFECTO);
+        let lado = if (16..=LADO_MAXIMO).contains(&lado) { lado } else {
+            return Err(format!("«lado_maximo» tiene que estar entre 16 y {LADO_MAXIMO}, y vale {lado}"));
+        };
 
         let puerto = lee_puerto_del_puente()?;
 
